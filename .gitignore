@@ -72,3 +72,4 @@ frost_example
 /CMakeUserPresets.json
 # Default CMake build directory.
 /build
+xconfigure.sh

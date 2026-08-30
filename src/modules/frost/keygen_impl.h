@@ -12,8 +12,35 @@
 #include "../../../include/secp256k1_frost.h"
 
 #include "keygen.h"
+#include "../../eckey.h"
 #include "../../ecmult.h"
 #include "../../util.h"
+
+/* Initializes SHA256 with the BIP 445 "BIP0445/trusted/keygen" tag. */
+static void secp256k1_frost_sha256_tagged_trusted_keygen(const secp256k1_hash_ctx *hash_ctx, secp256k1_sha256 *sha) {
+    secp256k1_sha256_initialize_tagged(hash_ctx, sha, (const unsigned char *)"BIP0445/trusted/keygen", sizeof("BIP0445/trusted/keygen") - 1);
+}
+
+/* Derives the i-th (1 <= i <= t-1) trusted-dealer polynomial coefficient as
+ *   a_i = tagged_hash("BIP0445/trusted/keygen", thresh_sk32 || ser32(i)).
+ * Returns 0 if the hash output is zero or overflows the curve order (which can
+ * only happen with negligible probability). */
+static int secp256k1_frost_derive_coefficient(const secp256k1_hash_ctx *hash_ctx, secp256k1_scalar *out, const unsigned char *thresh_sk32, uint32_t i) {
+    secp256k1_sha256 sha;
+    unsigned char buf[4];
+    unsigned char hash32[32];
+    int overflow;
+
+    secp256k1_frost_sha256_tagged_trusted_keygen(hash_ctx, &sha);
+    secp256k1_sha256_write(hash_ctx, &sha, thresh_sk32, 32);
+    secp256k1_write_be32(buf, i);
+    secp256k1_sha256_write(hash_ctx, &sha, buf, sizeof(buf));
+    secp256k1_sha256_finalize(hash_ctx, &sha, hash32);
+    secp256k1_memclear_explicit(buf, sizeof(buf));
+    secp256k1_scalar_set_b32(out, hash32, &overflow);
+    secp256k1_memclear_explicit(hash32, sizeof(hash32));
+    return !overflow && !secp256k1_scalar_is_zero(out);
+}
 
 static const unsigned char secp256k1_frost_tweak_cache_magic[4] = { 0x8d, 0x86, 0xb5, 0x01 };
 
@@ -176,6 +203,150 @@ static int secp256k1_frost_derive_thresh_pubkey(secp256k1_gej *out, const uint32
     }
     /* The threshold public key must not be the point at infinity. */
     return !secp256k1_gej_is_infinity(out);
+}
+
+int secp256k1_frost_trusted_dealer_keygen(const secp256k1_context *ctx, unsigned char *secshares32, secp256k1_pubkey *thresh_pk, secp256k1_pubkey *pubshares, size_t n_participants, uint32_t threshold, const unsigned char *threshold_seckey32) {
+    /* At most SECP256K1_FROST_MAX_PARTICIPANTS - 1 coefficients */
+    secp256k1_scalar coeffs[SECP256K1_FROST_MAX_PARTICIPANTS - 1];
+    secp256k1_scalar secret, share, x;
+    secp256k1_gej pkj;
+    secp256k1_ge pk;
+    size_t i, j;
+    int overflow;
+    int ret = 0;
+
+    VERIFY_CHECK(ctx != NULL);
+    ARG_CHECK(secshares32 != NULL);
+    ARG_CHECK(thresh_pk != NULL);
+    ARG_CHECK(pubshares != NULL);
+    ARG_CHECK(threshold_seckey32 != NULL);
+    ARG_CHECK(secp256k1_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx));
+
+    if (n_participants < 1 || n_participants > SECP256K1_FROST_MAX_PARTICIPANTS) {
+        return 0;
+    }
+    if (threshold < 1 || (size_t)threshold > n_participants) {
+        return 0;
+    }
+    /* Ensure that the outputs are unusable if this function fails. */
+    memset(secshares32, 0, n_participants * 32);
+    memset(thresh_pk, 0, sizeof(*thresh_pk));
+    memset(pubshares, 0, n_participants * sizeof(*pubshares));
+
+    secp256k1_scalar_set_b32(&secret, threshold_seckey32, &overflow);
+    if (overflow || secp256k1_scalar_is_zero(&secret)) {
+        goto cleanup;
+    }
+
+    /* The coefficients a_1, ..., a_{t-1} (a_1 is the highest-degree term) are
+     * derived deterministically from the threshold secret key. */
+    for (i = 0; i + 1 < threshold; i++) {
+        if (!secp256k1_frost_derive_coefficient(secp256k1_get_hash_context(ctx), &coeffs[i], threshold_seckey32, (uint32_t)(i + 1))) {
+            goto cleanup;
+        }
+    }
+
+    /* The secret share of participant id i is p(i + 1), where the polynomial
+     * p(x) = a_1*x^(t-1) + ... + a_{t-1}*x + secret is evaluated with Horner's
+     * method. */
+    for (i = 0; i < n_participants; i++) {
+        secp256k1_scalar_set_int(&x, (unsigned int)(i + 1));
+        secp256k1_scalar_set_int(&share, 0);
+        for (j = 0; j + 1 < threshold; j++) {
+            secp256k1_scalar_mul(&share, &share, &x);
+            secp256k1_scalar_add(&share, &share, &coeffs[j]);
+        }
+        secp256k1_scalar_mul(&share, &share, &x);
+        secp256k1_scalar_add(&share, &share, &secret);
+        /* A zero share can only occur with negligible probability. */
+        if (secp256k1_scalar_is_zero(&share)) {
+            goto cleanup;
+        }
+        secp256k1_scalar_get_b32(&secshares32[32 * i], &share);
+
+        secp256k1_ecmult_gen_gej(&ctx->ecmult_gen_ctx, &pkj, &share);
+        secp256k1_ge_set_gej(&pk, &pkj);
+        secp256k1_pubkey_save(&pubshares[i], &pk);
+    }
+
+    /* The threshold public key is the plain (parity-preserving) encoding of
+     * threshold_seckey32*G. */
+    secp256k1_ecmult_gen_gej(&ctx->ecmult_gen_ctx, &pkj, &secret);
+    secp256k1_ge_set_gej(&pk, &pkj);
+    secp256k1_pubkey_save(thresh_pk, &pk);
+    ret = 1;
+
+cleanup:
+    secp256k1_scalar_clear(&secret);
+    secp256k1_scalar_clear(&share);
+    secp256k1_scalar_clear(&x);
+    for (i = 0; i + 1 < threshold; i++) {
+        secp256k1_scalar_clear(&coeffs[i]);
+    }
+    secp256k1_ge_clear(&pk);
+    secp256k1_gej_clear(&pkj);
+    return ret;
+}
+
+int secp256k1_frost_threshold_info_validate(const secp256k1_context *ctx, const secp256k1_pubkey *thresh_pk, const secp256k1_pubkey *pubshares, size_t n_participants, uint32_t threshold) {
+    secp256k1_ge base_points[SECP256K1_FROST_MAX_PARTICIPANTS];
+    uint32_t base_ids[SECP256K1_FROST_MAX_PARTICIPANTS];
+    secp256k1_ge pk, expected, derived;
+    secp256k1_gej result;
+    size_t i;
+
+    VERIFY_CHECK(ctx != NULL);
+    ARG_CHECK(thresh_pk != NULL);
+    ARG_CHECK(pubshares != NULL);
+
+    if (n_participants < 1 || n_participants > SECP256K1_FROST_MAX_PARTICIPANTS) {
+        return 0;
+    }
+    if (threshold < 1 || (size_t)threshold > n_participants) {
+        return 0;
+    }
+
+    /* A corrupted or uninitialized pubkey fails in pubkey_load. */
+    if (!secp256k1_pubkey_load(ctx, &pk, thresh_pk)) {
+        return 0;
+    }
+
+    /* The base set for polynomial interpolation consists of the first t
+     * pubshares (identifiers 0, ..., t-1). */
+    for (i = 0; i < threshold; i++) {
+        base_ids[i] = (uint32_t)i;
+        if (!secp256k1_pubkey_load(ctx, &base_points[i], &pubshares[i])) {
+            return 0;
+        }
+    }
+
+    /* Every remaining pubshare must lie on the same polynomial as the base
+     * set. */
+    for (i = threshold; i < n_participants; i++) {
+        secp256k1_scalar x;
+        if (!secp256k1_pubkey_load(ctx, &expected, &pubshares[i])) {
+            return 0;
+        }
+        secp256k1_scalar_set_int(&x, (unsigned int)i);
+        if (!secp256k1_frost_derive_pubshare_at(&result, base_ids, base_points, threshold, &x)) {
+            return 0;
+        }
+        if (secp256k1_gej_is_infinity(&result)) {
+            return 0;
+        }
+        secp256k1_ge_set_gej_var(&derived, &result);
+        if (!secp256k1_ge_eq_var(&expected, &derived)) {
+            return 0;
+        }
+    }
+
+    /* The public key derived from the base set must match the provided
+     * threshold public key. */
+    if (!secp256k1_frost_derive_thresh_pubkey(&result, base_ids, base_points, threshold)) {
+        return 0;
+    }
+    secp256k1_ge_set_gej_var(&derived, &result);
+    return secp256k1_ge_eq_var(&pk, &derived);
 }
 
 #endif

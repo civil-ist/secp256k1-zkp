@@ -439,6 +439,20 @@ static void run_tests(secp256k1_context *ctx, unsigned char *key) {
             SECP256K1_CHECKMEM_DEFINE(&partial_sig[i], sizeof(partial_sig[i]));
         }
         CHECK(secp256k1_frost_partial_sig_agg(ctx, sig, NULL, &session, partial_sig_ptrs, 2) == 1);
+
+        /* Test frost_deterministic_sign. The secret share is secret; the
+         * pubnonce and the partial signature are public. */
+        for (i = 0; i < 2; i++) {
+            secp256k1_frost_pubnonce det_pubnonce;
+            secp256k1_frost_partial_sig det_partial_sig;
+
+            SECP256K1_CHECKMEM_UNDEFINE(&secshares[32 * i], 32);
+            ret = secp256k1_frost_deterministic_sign(ctx, &det_partial_sig, &det_pubnonce, &secshares[32 * i], frost_ids[i], &aggnonce, frost_ids, pubshares, 2, 2, 2, &cache, msg, 32, NULL);
+            SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+            CHECK(ret == 1);
+            SECP256K1_CHECKMEM_DEFINE(&det_pubnonce, sizeof(det_pubnonce));
+            SECP256K1_CHECKMEM_DEFINE(&det_partial_sig, sizeof(det_partial_sig));
+        }
     }
 #endif
 }

@@ -39,7 +39,9 @@ static int secp256k1_frost_derive_coefficient(const secp256k1_hash_ctx *hash_ctx
     secp256k1_memclear_explicit(buf, sizeof(buf));
     secp256k1_scalar_set_b32(out, hash32, &overflow);
     secp256k1_memclear_explicit(hash32, sizeof(hash32));
-    return !overflow && !secp256k1_scalar_is_zero(out);
+    /* Bitwise (not short-circuiting) so that this does not branch on the
+     * secret-derived overflow; the caller declassifies the return value. */
+    return (!overflow) & (!secp256k1_scalar_is_zero(out));
 }
 
 static const unsigned char secp256k1_frost_tweak_cache_magic[4] = { 0x8d, 0x86, 0xb5, 0x01 };

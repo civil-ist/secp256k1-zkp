@@ -797,9 +797,14 @@ static int secp256k1_frost_sign_internal(const secp256k1_context *ctx, secp256k1
 
     /* Self-verify the partial signature, as recommended by BIP 445. This can
      * only fail in case of an implementation bug or catastrophic hardware
-     * failure, so the result of the verification is not secret. */
+     * failure, so the result of the verification is not secret. The partial
+     * signature itself is declassified first: it is the public output of this
+     * function, and the verification below multiplies with it in variable
+     * time. */
     {
-        int verified = secp256k1_frost_verify_partial_sig(&s, nonce_pts, &pk, &lambda, session_i);
+        int verified;
+        secp256k1_declassify(ctx, &s, sizeof(s));
+        verified = secp256k1_frost_verify_partial_sig(&s, nonce_pts, &pk, &lambda, session_i);
         secp256k1_declassify(ctx, &verified, sizeof(verified));
         if (!verified) {
             goto cleanup;
@@ -951,6 +956,7 @@ static int secp256k1_frost_det_nonce_function(const secp256k1_hash_ctx *hash_ctx
     secp256k1_sha256 sha;
     unsigned char buf[4];
     size_t i;
+    int k0_nonzero, k1_nonzero;
 
     secp256k1_frost_sha256_tagged_deterministic_nonce(hash_ctx, &sha);
     secp256k1_sha256_write(hash_ctx, &sha, secshare32, 32);
@@ -981,7 +987,11 @@ static int secp256k1_frost_det_nonce_function(const secp256k1_hash_ctx *hash_ctx
         secp256k1_sha256_clear(&sha_tmp);
     }
     secp256k1_sha256_clear(&sha);
-    return !secp256k1_scalar_is_zero(&k[0]) && !secp256k1_scalar_is_zero(&k[1]);
+    /* Bitwise (not short-circuiting) so that this does not branch on the
+     * secret nonces; the caller declassifies the return value. */
+    k0_nonzero = !secp256k1_scalar_is_zero(&k[0]);
+    k1_nonzero = !secp256k1_scalar_is_zero(&k[1]);
+    return k0_nonzero & k1_nonzero;
 }
 
 int secp256k1_frost_deterministic_sign(const secp256k1_context *ctx, secp256k1_frost_partial_sig *partial_sig, secp256k1_frost_pubnonce *pubnonce, const unsigned char *secshare32, uint32_t my_id, const secp256k1_frost_aggnonce *aggothernonce, const uint32_t *ids, const secp256k1_pubkey *pubshares, size_t n_signers, size_t n_participants, uint32_t threshold, const secp256k1_frost_tweak_cache *tweak_cache, const unsigned char *msg, size_t msglen, const unsigned char *aux_rand32) {
@@ -1024,6 +1034,9 @@ int secp256k1_frost_deterministic_sign(const secp256k1_context *ctx, secp256k1_f
         secp256k1_scalar secshare;
         int valid = secp256k1_scalar_set_b32_seckey(&secshare, secshare32);
         secp256k1_scalar_clear(&secshare);
+        /* We can declassify because branching on valid only leaks whether the
+         * provided secret share is a valid secret key, which is not secret. */
+        secp256k1_declassify(ctx, &valid, sizeof(valid));
         if (!valid) {
             return 0;
         }
@@ -1063,9 +1076,14 @@ int secp256k1_frost_deterministic_sign(const secp256k1_context *ctx, secp256k1_f
     secp256k1_fe_get_b32(pk32, &cache_i.pk.x);
     secp256k1_frost_sort_ids(sorted_ids, ids, n_signers);
 
-    if (!secp256k1_frost_det_nonce_function(hash_ctx, k, secshare_, my_id, sorted_ids, n_signers, aggother66_ptr, pk32, msg, msglen)) {
-        /* k_i == 0 can only occur with negligible probability */
-        goto cleanup;
+    {
+        int k_ok = secp256k1_frost_det_nonce_function(hash_ctx, k, secshare_, my_id, sorted_ids, n_signers, aggother66_ptr, pk32, msg, msglen);
+        /* k_i == 0 can only occur with negligible probability, so its
+         * occurrence is not secret. */
+        secp256k1_declassify(ctx, &k_ok, sizeof(k_ok));
+        if (!k_ok) {
+            goto cleanup;
+        }
     }
 
     /* The signer's pubnonce. k != 0, so the points are not infinity. */

@@ -467,7 +467,11 @@ static void frost_nonce_vector_test(void) {
 
     /* Aggregating the two pubnonces. */
     {
-        const secp256k1_frost_pubnonce *pubnonce_ptrs[2] = { &pubnonce, &pubnonce2 };
+        const secp256k1_frost_pubnonce *pubnonce_ptrs[2];
+
+        pubnonce_ptrs[0] = &pubnonce;
+        pubnonce_ptrs[1] = &pubnonce2;
+
         CHECK(secp256k1_frost_nonce_agg(CTX, &aggnonce, NULL, pubnonce_ptrs, 2) == 1);
         CHECK(secp256k1_frost_aggnonce_serialize(CTX, buf, &aggnonce) == 1);
         CHECK(secp256k1_memcmp_var(buf, expected_aggnonce, 66) == 0);
@@ -477,7 +481,10 @@ static void frost_nonce_vector_test(void) {
      * and serializes as 33 zero bytes. */
     {
         secp256k1_frost_pubnonce pubnonce_neg;
-        const secp256k1_frost_pubnonce *pubnonce_ptrs[2] = { &pubnonce, &pubnonce_neg };
+        const secp256k1_frost_pubnonce *pubnonce_ptrs[2];
+
+        pubnonce_ptrs[0] = &pubnonce;
+        pubnonce_ptrs[1] = &pubnonce_neg;
 
         CHECK(secp256k1_frost_pubnonce_load(CTX, ges, &pubnonce) == 1);
         secp256k1_ge_neg(&ges[0], &ges[0]);
@@ -564,8 +571,10 @@ static void frost_nonce_test_internal(void) {
 
     /* Aggregating a single pubnonce (u = 1) yields the same points. */
     {
-        const secp256k1_frost_pubnonce *pubnonce_ptrs[1] = { &pubnonce[0] };
+        const secp256k1_frost_pubnonce *pubnonce_ptrs[1];
         secp256k1_ge ges[2], ges_agg[2];
+
+        pubnonce_ptrs[0] = &pubnonce[0];
 
         CHECK(secp256k1_frost_nonce_agg(CTX, &aggnonce, NULL, pubnonce_ptrs, 1) == 1);
         CHECK(secp256k1_frost_pubnonce_load(CTX, ges, &pubnonce[0]) == 1);
@@ -577,9 +586,13 @@ static void frost_nonce_test_internal(void) {
 
     /* Aggregating u nonces matches the manual column sums. */
     {
-        const secp256k1_frost_pubnonce *pubnonce_ptrs[3] = { &pubnonce[0], &pubnonce[1], &pubnonce[2] };
+        const secp256k1_frost_pubnonce *pubnonce_ptrs[3];
         secp256k1_gej sumj[2];
         secp256k1_ge sums[2], ges_agg[2];
+
+        pubnonce_ptrs[0] = &pubnonce[0];
+        pubnonce_ptrs[1] = &pubnonce[1];
+        pubnonce_ptrs[2] = &pubnonce[2];
 
         CHECK(secp256k1_frost_nonce_agg(CTX, &aggnonce, NULL, pubnonce_ptrs, 3) == 1);
         secp256k1_gej_set_infinity(&sumj[0]);
@@ -601,10 +614,13 @@ static void frost_nonce_test_internal(void) {
     /* A NULL array element is a missing contribution: nonce_agg fails and
      * reports its index. */
     {
-        const secp256k1_frost_pubnonce *pubnonce_ptrs[3] = { &pubnonce[0], &pubnonce[1], &pubnonce[2] };
+        const secp256k1_frost_pubnonce *pubnonce_ptrs[3];
         size_t null_index = testrand_int(3);
         size_t error_index = 0xFF;
 
+        pubnonce_ptrs[0] = &pubnonce[0];
+        pubnonce_ptrs[1] = &pubnonce[1];
+        pubnonce_ptrs[2] = &pubnonce[2];
         pubnonce_ptrs[null_index] = NULL;
         CHECK(secp256k1_frost_nonce_agg(CTX, &aggnonce, &error_index, pubnonce_ptrs, 3) == 0);
         CHECK(error_index == null_index);
@@ -675,7 +691,12 @@ static void frost_nonce_test_internal(void) {
 
     /* nonce_agg argument validation. */
     {
-        const secp256k1_frost_pubnonce *pubnonce_ptrs[3] = { &pubnonce[0], &pubnonce[1], &pubnonce[2] };
+        const secp256k1_frost_pubnonce *pubnonce_ptrs[3];
+
+        pubnonce_ptrs[0] = &pubnonce[0];
+        pubnonce_ptrs[1] = &pubnonce[1];
+        pubnonce_ptrs[2] = &pubnonce[2];
+
         CHECK_ILLEGAL(CTX, secp256k1_frost_nonce_agg(CTX, NULL, NULL, pubnonce_ptrs, 3));
         CHECK_ILLEGAL(CTX, secp256k1_frost_nonce_agg(CTX, &aggnonce, NULL, NULL, 3));
         CHECK_ILLEGAL(CTX, secp256k1_frost_nonce_agg(CTX, &aggnonce, NULL, pubnonce_ptrs, 0));
@@ -918,10 +939,14 @@ static void frost_det_sign_vector_test(void) {
     {
         static const uint32_t ids[1] = { 2 };
         secp256k1_frost_partial_sig psig;
-        const secp256k1_frost_partial_sig *psig_ptrs[1] = { &psig };
+        const secp256k1_frost_partial_sig *psig_ptrs[1];
         secp256k1_frost_pubnonce pubnonce;
-        const secp256k1_frost_pubnonce *pubnonce_ptrs[1] = { &pubnonce };
+        const secp256k1_frost_pubnonce *pubnonce_ptrs[1];
         unsigned char aux_rand[32];
+
+        pubnonce_ptrs[0] = &pubnonce;
+
+        psig_ptrs[0] = &psig;
 
         memset(aux_rand, 0x77, 32);
         CHECK(secp256k1_frost_deterministic_sign(CTX, &psig, &pubnonce, &secshares[2 * 32], 2, NULL, ids, &pubshares[2], 1, 3, 1, &cache, msg, sizeof(msg) - 1, aux_rand) == 1);
@@ -947,11 +972,17 @@ static void frost_det_sign_vector_test(void) {
         secp256k1_pubkey signer_pubshares[2];
         secp256k1_frost_secnonce secnonce;
         secp256k1_frost_pubnonce pubnonce[2];
-        const secp256k1_frost_pubnonce *pubnonce_ptrs[2] = { &pubnonce[0], &pubnonce[1] };
+        const secp256k1_frost_pubnonce *pubnonce_ptrs[2];
         secp256k1_frost_partial_sig psig[2];
-        const secp256k1_frost_partial_sig *psig_ptrs[2] = { &psig[0], &psig[1] };
+        const secp256k1_frost_partial_sig *psig_ptrs[2];
         secp256k1_frost_aggnonce aggothernonce;
         unsigned char rand[32];
+
+        psig_ptrs[0] = &psig[0];
+        psig_ptrs[1] = &psig[1];
+
+        pubnonce_ptrs[0] = &pubnonce[0];
+        pubnonce_ptrs[1] = &pubnonce[1];
 
         signer_pubshares[0] = pubshares[0];
         signer_pubshares[1] = pubshares[1];
@@ -1177,12 +1208,14 @@ static void frost_sign_test_internal(void) {
      * are consistent with a session built from them. */
     {
         secp256k1_frost_partial_sig det_psig;
-        const secp256k1_frost_partial_sig *det_psig_ptrs[1] = { &det_psig };
+        const secp256k1_frost_partial_sig *det_psig_ptrs[1];
         secp256k1_frost_pubnonce det_pubnonce;
         const secp256k1_frost_pubnonce *det_pubnonce_ptrs[FROST_SIGN_TEST_MAX_N];
         secp256k1_frost_aggnonce det_aggnonce;
         secp256k1_frost_session det_session;
         unsigned char aux_rand[32];
+
+        det_psig_ptrs[0] = &det_psig;
 
         det_pubnonce_ptrs[0] = &det_pubnonce;
         for (i = 1; i < u; i++) {

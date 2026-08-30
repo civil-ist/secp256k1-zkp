@@ -245,6 +245,11 @@ AC_ARG_ENABLE(module_frost,
     [],
     [SECP_SET_DEFAULT([enable_module_frost], [no], [yes])])
 
+AC_ARG_ENABLE(module_chilldkg,
+    AS_HELP_STRING([--enable-module-chilldkg],[enable ChillDKG module (experimental)]),
+    [],
+    [SECP_SET_DEFAULT([enable_module_chilldkg], [no], [yes])])
+
 # Test-only override of the (autodetected by the C code) "widemul" setting.
 # Legal values are:
 #  * int64 (for [u]int64_t),
@@ -551,6 +556,18 @@ if test x"$enable_module_frost" = x"yes"; then
   enable_module_schnorrsig=yes
 fi
 
+if test x"$enable_module_chilldkg" = x"yes"; then
+  if test x"$enable_module_schnorrsig" = x"no"; then
+    AC_MSG_ERROR([Module dependency error: You have disabled the schnorrsig module explicitly, but it is required by the chilldkg module.])
+  fi
+  if test x"$enable_module_ecdh" = x"no"; then
+    AC_MSG_ERROR([Module dependency error: You have disabled the ecdh module explicitly, but it is required by the chilldkg module.])
+  fi
+  SECP_CONFIG_DEFINES="$SECP_CONFIG_DEFINES -DENABLE_MODULE_CHILLDKG=1"
+  enable_module_schnorrsig=yes
+  enable_module_ecdh=yes
+fi
+
 if test x"$enable_external_default_callbacks" = x"yes"; then
   SECP_CONFIG_DEFINES="$SECP_CONFIG_DEFINES -DUSE_EXTERNAL_DEFAULT_CALLBACKS=1"
 fi
@@ -598,6 +615,9 @@ if test x"$enable_experimental" = x"no"; then
   if test x"$enable_module_frost" = x"yes"; then
     AC_MSG_ERROR([FROST module is experimental. Use --enable-experimental to allow.])
   fi
+  if test x"$enable_module_chilldkg" = x"yes"; then
+    AC_MSG_ERROR([ChillDKG module is experimental. Use --enable-experimental to allow.])
+  fi
 fi
 
 # Check for concurrency support (tests only)
@@ -636,6 +656,7 @@ AM_CONDITIONAL([ENABLE_MODULE_ECDSA_ADAPTOR], [test x"$enable_module_ecdsa_adapt
 AM_CONDITIONAL([ENABLE_MODULE_BPPP], [test x"$enable_module_bppp" = x"yes"])
 AM_CONDITIONAL([ENABLE_MODULE_SCHNORRSIG_HALFAGG], [test x"$enable_module_schnorrsig_halfagg" = x"yes"])
 AM_CONDITIONAL([ENABLE_MODULE_FROST], [test x"$enable_module_frost" = x"yes"])
+AM_CONDITIONAL([ENABLE_MODULE_CHILLDKG], [test x"$enable_module_chilldkg" = x"yes"])
 AM_CONDITIONAL([USE_REDUCED_SURJECTION_PROOF_SIZE], [test x"$use_reduced_surjection_proof_size" = x"yes"])
 AM_CONDITIONAL([USE_EXTERNAL_ASM], [test x"$enable_external_asm" = x"yes"])
 AM_CONDITIONAL([USE_ASM_ARM], [test x"$set_asm" = x"arm32"])
@@ -678,6 +699,7 @@ echo "  module ecdsa-adaptor    = $enable_module_ecdsa_adaptor"
 echo "  module bppp             = $enable_module_bppp"
 echo "  module schnorrsig-halfagg = $enable_module_schnorrsig_halfagg"
 echo "  module frost            = $enable_module_frost"
+echo "  module chilldkg         = $enable_module_chilldkg"
 echo
 echo "  asm                     = $set_asm"
 echo "  ecmult window size      = $set_ecmult_window"

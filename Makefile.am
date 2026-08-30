@@ -363,3 +363,7 @@ endif
 if ENABLE_MODULE_FROST
 include src/modules/frost/Makefile.am.include
 endif
+
+if ENABLE_MODULE_CHILLDKG
+include src/modules/chilldkg/Makefile.am.include
+endif

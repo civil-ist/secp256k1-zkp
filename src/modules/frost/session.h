@@ -36,7 +36,7 @@ static void secp256k1_frost_secnonce_save(secp256k1_frost_secnonce *secnonce, co
 
 /* Loads the two secret scalars from a secnonce. Fails (via ARG_CHECK) if the
  * secnonce is uninitialized or has been invalidated (e.g., by sign), which is
- * detected by checking the magic and that the scalars are not all zero. */
+ * detected by checking the magic and that both scalars are nonzero. */
 static int secp256k1_frost_secnonce_load(const secp256k1_context* ctx, secp256k1_scalar *k, const secp256k1_frost_secnonce *secnonce);
 
 /* Saves two group elements into a pubnonce. Requires that none of the

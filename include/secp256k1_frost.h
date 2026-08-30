@@ -513,7 +513,10 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_sign(
  *
  *  A sole signer (u = 1) passes aggothernonce = NULL. Otherwise aggothernonce
  *  is the aggregate of all _other_ signers' pubnonces (obtainable via
- *  `frost_nonce_agg`).
+ *  `frost_nonce_agg`). Unlike an aggnonce passed to `frost_session_init`, the
+ *  aggothernonce must not contain the point at infinity (BIP 445 feeds it
+ *  through NonceAgg as a pubnonce contribution, and a pubnonce's components
+ *  are never the point at infinity); if it does, this function fails.
  *
  *  Returns: 0 if the arguments are invalid or signing fails, 1 otherwise
  *  Args:             ctx: pointer to a context object

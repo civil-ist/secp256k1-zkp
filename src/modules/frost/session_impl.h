@@ -72,13 +72,18 @@ static void secp256k1_frost_secnonce_save(secp256k1_frost_secnonce *secnonce, co
 }
 
 static int secp256k1_frost_secnonce_load(const secp256k1_context* ctx, secp256k1_scalar *k, const secp256k1_frost_secnonce *secnonce) {
-    int is_zero;
+    int is_zero0, is_zero1;
     ARG_CHECK(secp256k1_memcmp_var(&secnonce->data[0], secp256k1_frost_secnonce_magic, 4) == 0);
     /* We make very sure that the nonce isn't invalidated by checking the
-     * values in addition to the magic. */
-    is_zero = secp256k1_is_zero_array(&secnonce->data[4], 2 * 32);
-    secp256k1_declassify(ctx, &is_zero, sizeof(is_zero));
-    ARG_CHECK(!is_zero);
+     * values in addition to the magic. Both halves must be nonzero, matching
+     * the secnonce validation of the BIP 445 Sign algorithm ("first/second
+     * secnonce value is out of range"). */
+    is_zero0 = secp256k1_is_zero_array(&secnonce->data[4], 32);
+    is_zero1 = secp256k1_is_zero_array(&secnonce->data[36], 32);
+    secp256k1_declassify(ctx, &is_zero0, sizeof(is_zero0));
+    secp256k1_declassify(ctx, &is_zero1, sizeof(is_zero1));
+    ARG_CHECK(!is_zero0);
+    ARG_CHECK(!is_zero1);
 
     secp256k1_scalar_set_b32(&k[0], &secnonce->data[4], NULL);
     secp256k1_scalar_set_b32(&k[1], &secnonce->data[36], NULL);
@@ -1005,6 +1010,13 @@ int secp256k1_frost_deterministic_sign(const secp256k1_context *ctx, secp256k1_f
     }
     if (aggothernonce != NULL) {
         if (!secp256k1_frost_aggnonce_load(ctx, aggother_pts, aggothernonce)) {
+            return 0;
+        }
+        /* BIP 445 DeterministicSign feeds aggothernonce through NonceAgg as a
+         * pubnonce contribution, and a pubnonce's components cannot be the
+         * point at infinity (a pubnonce is serialized with plain compressed
+         * encoding). Reject an aggothernonce with an infinity component. */
+        if (secp256k1_ge_is_infinity(&aggother_pts[0]) || secp256k1_ge_is_infinity(&aggother_pts[1])) {
             return 0;
         }
         secp256k1_ge_serialize_ext(&aggother66[0], &aggother_pts[0]);

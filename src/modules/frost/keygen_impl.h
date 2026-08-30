@@ -234,14 +234,22 @@ int secp256k1_frost_trusted_dealer_keygen(const secp256k1_context *ctx, unsigned
     memset(pubshares, 0, n_participants * sizeof(*pubshares));
 
     secp256k1_scalar_set_b32(&secret, threshold_seckey32, &overflow);
-    if (overflow || secp256k1_scalar_is_zero(&secret)) {
+    overflow |= secp256k1_scalar_is_zero(&secret);
+    /* We can declassify because branching on overflow only leaks whether the
+     * threshold secret key is valid, which is not secret. */
+    secp256k1_declassify(ctx, &overflow, sizeof(overflow));
+    if (overflow) {
         goto cleanup;
     }
 
     /* The coefficients a_1, ..., a_{t-1} (a_1 is the highest-degree term) are
      * derived deterministically from the threshold secret key. */
     for (i = 0; i + 1 < threshold; i++) {
-        if (!secp256k1_frost_derive_coefficient(secp256k1_get_hash_context(ctx), &coeffs[i], threshold_seckey32, (uint32_t)(i + 1))) {
+        /* A failure can only occur with negligible probability, so its
+         * occurrence is not secret. */
+        int coeff_ok = secp256k1_frost_derive_coefficient(secp256k1_get_hash_context(ctx), &coeffs[i], threshold_seckey32, (uint32_t)(i + 1));
+        secp256k1_declassify(ctx, &coeff_ok, sizeof(coeff_ok));
+        if (!coeff_ok) {
             goto cleanup;
         }
     }
@@ -258,9 +266,14 @@ int secp256k1_frost_trusted_dealer_keygen(const secp256k1_context *ctx, unsigned
         }
         secp256k1_scalar_mul(&share, &share, &x);
         secp256k1_scalar_add(&share, &share, &secret);
-        /* A zero share can only occur with negligible probability. */
-        if (secp256k1_scalar_is_zero(&share)) {
-            goto cleanup;
+        /* A zero share can only occur with negligible probability, so its
+         * occurrence is not secret. */
+        {
+            int share_is_zero = secp256k1_scalar_is_zero(&share);
+            secp256k1_declassify(ctx, &share_is_zero, sizeof(share_is_zero));
+            if (share_is_zero) {
+                goto cleanup;
+            }
         }
         secp256k1_scalar_get_b32(&secshares32[32 * i], &share);
 

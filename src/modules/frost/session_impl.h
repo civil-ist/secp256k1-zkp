@@ -394,6 +394,10 @@ int secp256k1_frost_nonce_gen(const secp256k1_context* ctx, secp256k1_frost_secn
         secp256k1_scalar secshare;
         int valid = secp256k1_scalar_set_b32_seckey(&secshare, secshare32);
         secp256k1_scalar_clear(&secshare);
+        /* We can declassify because branching on valid only leaks whether the
+         * provided secret share is a valid secret key, which is not
+         * secret. */
+        secp256k1_declassify(ctx, &valid, sizeof(valid));
         if (!valid) {
             secp256k1_memzero_explicit(session_secrand32, 32);
             return 0;
@@ -410,13 +414,18 @@ int secp256k1_frost_nonce_gen(const secp256k1_context* ctx, secp256k1_frost_secn
     }
 
     secp256k1_frost_nonce_function(secp256k1_get_hash_context(ctx), k, session_secrand32, secshare32, pubshare33_ptr, thresh_pk32, msg, msglen, extra_in, extra_in_len);
-    if (secp256k1_scalar_is_zero(&k[0]) || secp256k1_scalar_is_zero(&k[1])) {
-        /* k_i == 0 has negligible probability. Fail cleanly instead of
-         * asserting like the reference implementation. */
-        secp256k1_scalar_clear(&k[0]);
-        secp256k1_scalar_clear(&k[1]);
-        secp256k1_memzero_explicit(session_secrand32, 32);
-        return 0;
+    {
+        /* k_i == 0 has negligible probability, so its occurrence is not
+         * secret. Fail cleanly instead of asserting like the reference
+         * implementation. */
+        int k_zero = secp256k1_scalar_is_zero(&k[0]) | secp256k1_scalar_is_zero(&k[1]);
+        secp256k1_declassify(ctx, &k_zero, sizeof(k_zero));
+        if (k_zero) {
+            secp256k1_scalar_clear(&k[0]);
+            secp256k1_scalar_clear(&k[1]);
+            secp256k1_memzero_explicit(session_secrand32, 32);
+            return 0;
+        }
     }
 
     secp256k1_frost_secnonce_save(secnonce, k);
@@ -729,9 +738,16 @@ static int secp256k1_frost_sign_internal(const secp256k1_context *ctx, secp256k1
     secp256k1_ge_set_all_gej(nonce_pts, nonce_ptj, 2);
     secp256k1_declassify(ctx, &nonce_pts, sizeof(nonce_pts));
 
-    /* The secret share must be nonzero and less than the curve order. */
-    if (!secp256k1_scalar_set_b32_seckey(&d, secshare32)) {
-        goto cleanup;
+    /* The secret share must be nonzero and less than the curve order. We can
+     * declassify the result of the check because branching on it only leaks
+     * whether the provided secret share is a valid secret key, which is not
+     * secret. */
+    {
+        int share_valid = secp256k1_scalar_set_b32_seckey(&d, secshare32);
+        secp256k1_declassify(ctx, &share_valid, sizeof(share_valid));
+        if (!share_valid) {
+            goto cleanup;
+        }
     }
     /* P = d*G */
     secp256k1_ecmult_gen_ge(&ctx->ecmult_gen_ctx, &pk, &d);
@@ -781,9 +797,13 @@ static int secp256k1_frost_sign_internal(const secp256k1_context *ctx, secp256k1
 
     /* Self-verify the partial signature, as recommended by BIP 445. This can
      * only fail in case of an implementation bug or catastrophic hardware
-     * failure. */
-    if (!secp256k1_frost_verify_partial_sig(&s, nonce_pts, &pk, &lambda, session_i)) {
-        goto cleanup;
+     * failure, so the result of the verification is not secret. */
+    {
+        int verified = secp256k1_frost_verify_partial_sig(&s, nonce_pts, &pk, &lambda, session_i);
+        secp256k1_declassify(ctx, &verified, sizeof(verified));
+        if (!verified) {
+            goto cleanup;
+        }
     }
     secp256k1_frost_partial_sig_save(partial_sig, &s);
     ret = 1;

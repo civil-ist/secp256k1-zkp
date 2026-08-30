@@ -23,6 +23,9 @@ typedef struct {
 } secp256k1_sha256;
 
 static void secp256k1_sha256_initialize(secp256k1_sha256 *hash);
+/* Initializes a sha256 struct and writes the 64 byte string
+ * SHA256(tag)||SHA256(tag) into it. */
+static void secp256k1_sha256_initialize_tagged(const secp256k1_hash_ctx *hash_ctx, secp256k1_sha256 *hash, const unsigned char *tag, size_t taglen);
 /* Initialize a SHA256 hash state with a precomputed midstate.
  * The byte counter must be a multiple of 64, i.e., there must be no unwritten
  * bytes in the buffer. */

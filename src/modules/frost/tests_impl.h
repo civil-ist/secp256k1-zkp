@@ -12,6 +12,7 @@
 #include "../../../include/secp256k1_frost.h"
 
 #include "keygen.h"
+#include "session.h"
 #include "../../group.h"
 #include "../../scalar.h"
 #include "../../util.h"
@@ -362,11 +363,330 @@ static void frost_tweak_test_internal(void) {
 }
 REPEAT_TEST(frost_tweak_test)
 
+/* Fixed-value tests of nonce generation and aggregation (BIP 445 NonceGen and
+ * NonceAgg). The expected values have been verified against the BIP 445
+ * Python reference implementation. */
+static void frost_nonce_vector_test(void) {
+    static const unsigned char pubshare33[33] = {
+        0x03, 0x8f, 0x88, 0x0d, 0xa3, 0x11, 0x06, 0xe8, 0x0e, 0xc2, 0x9e, 0xf3,
+        0xe8, 0x60, 0x91, 0xc7, 0x6a, 0x3e, 0x4e, 0xc9, 0x1d, 0xdc, 0x57, 0xf4,
+        0x34, 0x5e, 0x79, 0xc8, 0x10, 0x47, 0xe0, 0xe7, 0x61
+    };
+    static const unsigned char thresh_pk32[32] = {
+        0x84, 0xbf, 0x75, 0x62, 0x26, 0x2b, 0xbd, 0x69, 0x40, 0x08, 0x57, 0x48,
+        0xf3, 0xbe, 0x6a, 0xfa, 0x52, 0xae, 0x31, 0x71, 0x55, 0x18, 0x1e, 0xce,
+        0x31, 0xb6, 0x63, 0x51, 0xcc, 0xff, 0xa4, 0xb0
+    };
+    static const unsigned char msg[] = "frost test message";
+    static const unsigned char expected_full_secnonce[64] = {
+        0xc8, 0x5b, 0xe4, 0xd1, 0x05, 0x92, 0xcb, 0xf3, 0x94, 0xe6, 0xe2, 0x7f,
+        0x7c, 0xa8, 0x78, 0x46, 0x4b, 0x1b, 0xd0, 0x3e, 0x81, 0x6a, 0x7a, 0x77,
+        0xec, 0xf2, 0x93, 0x7e, 0x13, 0xdf, 0x8b, 0x16, 0x5e, 0x8c, 0xc9, 0x24,
+        0x00, 0xd9, 0xa8, 0x4d, 0xa5, 0x3e, 0xfb, 0x9b, 0x25, 0x7b, 0x62, 0x37,
+        0x65, 0x76, 0xb4, 0x2d, 0xe5, 0x74, 0xec, 0x9d, 0x9f, 0xcf, 0x82, 0x9c,
+        0xc6, 0xbd, 0x14, 0xe8
+    };
+    static const unsigned char expected_full_pubnonce[66] = {
+        0x03, 0x2e, 0x36, 0xc1, 0x27, 0x26, 0x27, 0x31, 0x41, 0x9a, 0xa1, 0x65,
+        0xa9, 0xcc, 0xce, 0xcd, 0xb0, 0x03, 0x1c, 0x50, 0x19, 0xe1, 0x24, 0xb6,
+        0x9c, 0x18, 0xd7, 0xa7, 0x5a, 0xa4, 0xa2, 0x27, 0x7c, 0x03, 0x77, 0x53,
+        0xb9, 0xd7, 0xaf, 0x60, 0x16, 0x4a, 0x27, 0x18, 0x79, 0x2e, 0xa4, 0x95,
+        0x60, 0xc7, 0xe1, 0xfe, 0x13, 0x7b, 0xea, 0xc1, 0x3d, 0x43, 0x85, 0xda,
+        0x5e, 0xe1, 0xd6, 0x6d, 0x35, 0x75
+    };
+    static const unsigned char expected_min_secnonce[64] = {
+        0x3e, 0x7f, 0xc5, 0xe4, 0x3a, 0xac, 0x89, 0xce, 0x22, 0x9f, 0x07, 0x9a,
+        0x2b, 0x85, 0xd3, 0x10, 0xfd, 0x6d, 0x5a, 0x8f, 0x24, 0xa2, 0xc1, 0x13,
+        0xb1, 0x3e, 0xdd, 0x37, 0x40, 0x3e, 0x0a, 0x21, 0xfc, 0xea, 0x76, 0x24,
+        0x34, 0x5b, 0x3f, 0xab, 0xa0, 0xd0, 0xe1, 0xb6, 0x7f, 0xce, 0xb0, 0x7c,
+        0xd4, 0x7b, 0x3c, 0xc3, 0x3c, 0x7c, 0x1e, 0xd0, 0x0b, 0xd4, 0x34, 0x6a,
+        0xaf, 0x4e, 0x4f, 0xc6
+    };
+    static const unsigned char expected_min_pubnonce[66] = {
+        0x03, 0x7d, 0xc8, 0xa9, 0xd6, 0x99, 0x91, 0xd5, 0x6e, 0x50, 0xf5, 0x85,
+        0xbc, 0x79, 0x0a, 0xa3, 0x6b, 0x83, 0xfd, 0x16, 0x6c, 0xa2, 0x6d, 0x16,
+        0x7c, 0x66, 0x84, 0xa5, 0xa6, 0xa4, 0x7d, 0x35, 0x0d, 0x03, 0xd5, 0x9d,
+        0x58, 0xe9, 0xa6, 0x63, 0xaf, 0xa6, 0xfe, 0x00, 0xe8, 0xb7, 0x3c, 0x60,
+        0xde, 0x79, 0x52, 0x68, 0x8b, 0x44, 0x6d, 0xe9, 0xb7, 0x2c, 0x34, 0x9f,
+        0xa5, 0xb7, 0xdb, 0x5a, 0x27, 0x3a
+    };
+    static const unsigned char expected_aggnonce[66] = {
+        0x02, 0xca, 0x8f, 0x0a, 0x06, 0x95, 0x1f, 0xed, 0x10, 0x82, 0x96, 0x00,
+        0xcb, 0x15, 0x81, 0xb1, 0xf6, 0x15, 0x31, 0xa5, 0x98, 0x97, 0xa8, 0x27,
+        0x11, 0x6a, 0xd0, 0x57, 0xae, 0x91, 0x68, 0x28, 0x74, 0x03, 0xa8, 0x0f,
+        0xb3, 0x5e, 0x70, 0xa9, 0xc1, 0xfd, 0x00, 0xd4, 0xcb, 0x4b, 0x79, 0x6f,
+        0x60, 0xf1, 0x9d, 0x33, 0x05, 0x01, 0x86, 0x45, 0x52, 0xdb, 0xa6, 0xf1,
+        0x69, 0xed, 0x8b, 0xb6, 0x8c, 0xeb
+    };
+    static const unsigned char expected_inf_second[33] = {
+        0x02, 0x2f, 0x8c, 0x4c, 0x80, 0xa4, 0x9f, 0x4e, 0x7b, 0x97, 0x35, 0x6a,
+        0xed, 0x72, 0x3c, 0x3a, 0x17, 0xb8, 0x86, 0x0a, 0x58, 0x68, 0x8e, 0x83,
+        0x03, 0x0d, 0x36, 0x95, 0xbe, 0x1e, 0x5f, 0x99, 0x91
+    };
+    secp256k1_pubkey pubshare;
+    secp256k1_frost_secnonce secnonce;
+    secp256k1_frost_secnonce secnonce2;
+    secp256k1_frost_pubnonce pubnonce;
+    secp256k1_frost_pubnonce pubnonce2;
+    secp256k1_frost_aggnonce aggnonce;
+    unsigned char rand[32];
+    unsigned char secshare[32];
+    unsigned char extra_in[16];
+    unsigned char buf[66];
+    secp256k1_scalar k[2];
+    secp256k1_ge ges[2];
+
+    /* Full-input case: all optional inputs present. */
+    memset(rand, 0x0a, 32);
+    memset(secshare, 0x0b, 32);
+    memset(extra_in, 0x0c, 16);
+    CHECK(secp256k1_ec_pubkey_parse(CTX, &pubshare, pubshare33, 33) == 1);
+    CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce, &pubnonce, rand, secshare, &pubshare, thresh_pk32, msg, sizeof(msg) - 1, extra_in, sizeof(extra_in)) == 1);
+    CHECK(secp256k1_frost_secnonce_load(CTX, k, &secnonce) == 1);
+    secp256k1_scalar_get_b32(&buf[0], &k[0]);
+    secp256k1_scalar_get_b32(&buf[32], &k[1]);
+    CHECK(secp256k1_memcmp_var(buf, expected_full_secnonce, 64) == 0);
+    CHECK(secp256k1_frost_pubnonce_serialize(CTX, buf, &pubnonce) == 1);
+    CHECK(secp256k1_memcmp_var(buf, expected_full_pubnonce, 66) == 0);
+    /* nonce_gen wipes the session randomness before returning. */
+    CHECK(secp256k1_is_zero_array(rand, 32));
+
+    /* Minimal case: no optional inputs. */
+    memset(rand, 0x0d, 32);
+    CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce2, &pubnonce2, rand, NULL, NULL, NULL, NULL, 0, NULL, 0) == 1);
+    CHECK(secp256k1_frost_secnonce_load(CTX, k, &secnonce2) == 1);
+    secp256k1_scalar_get_b32(&buf[0], &k[0]);
+    secp256k1_scalar_get_b32(&buf[32], &k[1]);
+    CHECK(secp256k1_memcmp_var(buf, expected_min_secnonce, 64) == 0);
+    CHECK(secp256k1_frost_pubnonce_serialize(CTX, buf, &pubnonce2) == 1);
+    CHECK(secp256k1_memcmp_var(buf, expected_min_pubnonce, 66) == 0);
+    CHECK(secp256k1_is_zero_array(rand, 32));
+
+    /* Aggregating the two pubnonces. */
+    {
+        const secp256k1_frost_pubnonce *pubnonce_ptrs[2] = { &pubnonce, &pubnonce2 };
+        CHECK(secp256k1_frost_nonce_agg(CTX, &aggnonce, NULL, pubnonce_ptrs, 2) == 1);
+        CHECK(secp256k1_frost_aggnonce_serialize(CTX, buf, &aggnonce) == 1);
+        CHECK(secp256k1_memcmp_var(buf, expected_aggnonce, 66) == 0);
+    }
+
+    /* A column whose sum is the point at infinity is allowed in an aggnonce
+     * and serializes as 33 zero bytes. */
+    {
+        secp256k1_frost_pubnonce pubnonce_neg;
+        const secp256k1_frost_pubnonce *pubnonce_ptrs[2] = { &pubnonce, &pubnonce_neg };
+
+        CHECK(secp256k1_frost_pubnonce_load(CTX, ges, &pubnonce) == 1);
+        secp256k1_ge_neg(&ges[0], &ges[0]);
+        secp256k1_frost_pubnonce_save(&pubnonce_neg, ges);
+        CHECK(secp256k1_frost_nonce_agg(CTX, &aggnonce, NULL, pubnonce_ptrs, 2) == 1);
+        CHECK(secp256k1_frost_aggnonce_serialize(CTX, buf, &aggnonce) == 1);
+        CHECK(secp256k1_is_zero_array(buf, 33));
+        CHECK(secp256k1_memcmp_var(&buf[33], expected_inf_second, 33) == 0);
+
+        /* An aggnonce with an infinity component can be parsed; a pubnonce
+         * can not. */
+        CHECK(secp256k1_frost_aggnonce_parse(CTX, &aggnonce, buf) == 1);
+        CHECK(secp256k1_frost_pubnonce_parse(CTX, &pubnonce_neg, buf) == 0);
+    }
+}
+
+static void frost_nonce_test_internal(void) {
+    secp256k1_frost_secnonce secnonce[3];
+    secp256k1_frost_pubnonce pubnonce[3];
+    secp256k1_frost_aggnonce aggnonce;
+    unsigned char rand[32];
+    unsigned char msg[32];
+    unsigned char extra_in[16];
+    unsigned char secshare[32];
+    unsigned char thresh_pk32[32];
+    secp256k1_pubkey pubshare;
+    unsigned char buf66[66];
+    size_t msglen, extra_in_len;
+    size_t i;
+    int j;
+
+    /* Generate nonces with randomly chosen optional inputs. */
+    for (i = 0; i < 3; i++) {
+        const unsigned char *secshare_ptr = NULL;
+        const secp256k1_pubkey *pubshare_ptr = NULL;
+        const unsigned char *thresh_pk32_ptr = NULL;
+        const unsigned char *msg_ptr = NULL;
+        const unsigned char *extra_in_ptr = NULL;
+
+        testrand256(rand);
+        testutil_random_scalar_order_b32(secshare);
+        testrand256(thresh_pk32);
+        msglen = testrand_int(sizeof(msg) + 1);
+        testrand256(msg);
+        extra_in_len = testrand_int(sizeof(extra_in) + 1);
+        testrand256(extra_in);
+        if (testrand_bits(1)) {
+            secp256k1_pubkey pubshare_tmp;
+            CHECK(secp256k1_ec_pubkey_create(CTX, &pubshare_tmp, secshare) == 1);
+            pubshare = pubshare_tmp;
+            secshare_ptr = secshare;
+            pubshare_ptr = &pubshare;
+        }
+        if (testrand_bits(1)) {
+            thresh_pk32_ptr = thresh_pk32;
+        }
+        if (testrand_bits(1)) {
+            msg_ptr = msg;
+        } else {
+            msglen = 0;
+        }
+        if (testrand_bits(1)) {
+            extra_in_ptr = extra_in;
+        } else {
+            extra_in_len = 0;
+        }
+        CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce[i], &pubnonce[i], rand, secshare_ptr, pubshare_ptr, thresh_pk32_ptr, msg_ptr, msglen, extra_in_ptr, extra_in_len) == 1);
+        CHECK(secp256k1_is_zero_array(rand, 32));
+    }
+
+    /* Serialize/parse round-trip preserves the internal representation. */
+    for (i = 0; i < 3; i++) {
+        secp256k1_frost_pubnonce parsed;
+        secp256k1_ge ges[2], ges_parsed[2];
+
+        CHECK(secp256k1_frost_pubnonce_serialize(CTX, buf66, &pubnonce[i]) == 1);
+        CHECK(secp256k1_frost_pubnonce_parse(CTX, &parsed, buf66) == 1);
+        CHECK(secp256k1_frost_pubnonce_load(CTX, ges, &pubnonce[i]) == 1);
+        CHECK(secp256k1_frost_pubnonce_load(CTX, ges_parsed, &parsed) == 1);
+        for (j = 0; j < 2; j++) {
+            CHECK(secp256k1_ge_eq_var(&ges[j], &ges_parsed[j]));
+        }
+    }
+
+    /* Aggregating a single pubnonce (u = 1) yields the same points. */
+    {
+        const secp256k1_frost_pubnonce *pubnonce_ptrs[1] = { &pubnonce[0] };
+        secp256k1_ge ges[2], ges_agg[2];
+
+        CHECK(secp256k1_frost_nonce_agg(CTX, &aggnonce, NULL, pubnonce_ptrs, 1) == 1);
+        CHECK(secp256k1_frost_pubnonce_load(CTX, ges, &pubnonce[0]) == 1);
+        CHECK(secp256k1_frost_aggnonce_load(CTX, ges_agg, &aggnonce) == 1);
+        for (j = 0; j < 2; j++) {
+            CHECK(secp256k1_ge_eq_var(&ges[j], &ges_agg[j]));
+        }
+    }
+
+    /* Aggregating u nonces matches the manual column sums. */
+    {
+        const secp256k1_frost_pubnonce *pubnonce_ptrs[3] = { &pubnonce[0], &pubnonce[1], &pubnonce[2] };
+        secp256k1_gej sumj[2];
+        secp256k1_ge sums[2], ges_agg[2];
+
+        CHECK(secp256k1_frost_nonce_agg(CTX, &aggnonce, NULL, pubnonce_ptrs, 3) == 1);
+        secp256k1_gej_set_infinity(&sumj[0]);
+        secp256k1_gej_set_infinity(&sumj[1]);
+        for (i = 0; i < 3; i++) {
+            secp256k1_ge ges[2];
+            CHECK(secp256k1_frost_pubnonce_load(CTX, ges, &pubnonce[i]) == 1);
+            for (j = 0; j < 2; j++) {
+                secp256k1_gej_add_ge_var(&sumj[j], &sumj[j], &ges[j], NULL);
+            }
+        }
+        secp256k1_ge_set_all_gej_var(sums, sumj, 2);
+        CHECK(secp256k1_frost_aggnonce_load(CTX, ges_agg, &aggnonce) == 1);
+        for (j = 0; j < 2; j++) {
+            CHECK(secp256k1_ge_eq_var(&sums[j], &ges_agg[j]));
+        }
+    }
+
+    /* A NULL array element is a missing contribution: nonce_agg fails and
+     * reports its index. */
+    {
+        const secp256k1_frost_pubnonce *pubnonce_ptrs[3] = { &pubnonce[0], &pubnonce[1], &pubnonce[2] };
+        size_t null_index = testrand_int(3);
+        size_t error_index = 0xFF;
+
+        pubnonce_ptrs[null_index] = NULL;
+        CHECK(secp256k1_frost_nonce_agg(CTX, &aggnonce, &error_index, pubnonce_ptrs, 3) == 0);
+        CHECK(error_index == null_index);
+        CHECK(secp256k1_frost_nonce_agg(CTX, &aggnonce, NULL, pubnonce_ptrs, 3) == 0);
+    }
+
+    /* Domain separation: changing any optional input changes the pubnonce. */
+    {
+        unsigned char buf_base[66], buf_variant[66];
+        unsigned char rand_copy[32];
+
+        testrand256(rand);
+        memcpy(rand_copy, rand, 32);
+        CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce[0], &pubnonce[0], rand_copy, NULL, NULL, NULL, NULL, 0, NULL, 0) == 1);
+        CHECK(secp256k1_frost_pubnonce_serialize(CTX, buf_base, &pubnonce[0]) == 1);
+
+        /* msg = NULL differs from msg present (even when empty). */
+        memcpy(rand_copy, rand, 32);
+        CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce[0], &pubnonce[1], rand_copy, NULL, NULL, NULL, msg, 0, NULL, 0) == 1);
+        CHECK(secp256k1_frost_pubnonce_serialize(CTX, buf_variant, &pubnonce[1]) == 1);
+        CHECK(secp256k1_memcmp_var(buf_base, buf_variant, 66) != 0);
+
+        /* A different msg. */
+        memcpy(rand_copy, rand, 32);
+        CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce[0], &pubnonce[1], rand_copy, NULL, NULL, NULL, msg, 1, NULL, 0) == 1);
+        CHECK(secp256k1_frost_pubnonce_serialize(CTX, buf_variant, &pubnonce[1]) == 1);
+        CHECK(secp256k1_memcmp_var(buf_base, buf_variant, 66) != 0);
+
+        /* extra_in present. */
+        memcpy(rand_copy, rand, 32);
+        CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce[0], &pubnonce[1], rand_copy, NULL, NULL, NULL, NULL, 0, extra_in, 1) == 1);
+        CHECK(secp256k1_frost_pubnonce_serialize(CTX, buf_variant, &pubnonce[1]) == 1);
+        CHECK(secp256k1_memcmp_var(buf_base, buf_variant, 66) != 0);
+
+        /* secshare and pubshare present. */
+        testutil_random_scalar_order_b32(secshare);
+        CHECK(secp256k1_ec_pubkey_create(CTX, &pubshare, secshare) == 1);
+        memcpy(rand_copy, rand, 32);
+        CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce[0], &pubnonce[1], rand_copy, secshare, &pubshare, NULL, NULL, 0, NULL, 0) == 1);
+        CHECK(secp256k1_frost_pubnonce_serialize(CTX, buf_variant, &pubnonce[1]) == 1);
+        CHECK(secp256k1_memcmp_var(buf_base, buf_variant, 66) != 0);
+
+        /* thresh_pk32 present. */
+        testrand256(thresh_pk32);
+        memcpy(rand_copy, rand, 32);
+        CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce[0], &pubnonce[1], rand_copy, NULL, NULL, thresh_pk32, NULL, 0, NULL, 0) == 1);
+        CHECK(secp256k1_frost_pubnonce_serialize(CTX, buf_variant, &pubnonce[1]) == 1);
+        CHECK(secp256k1_memcmp_var(buf_base, buf_variant, 66) != 0);
+    }
+
+    /* Invalid arguments. */
+    testrand256(rand);
+    testutil_random_scalar_order_b32(secshare);
+    CHECK_ILLEGAL(STATIC_CTX, secp256k1_frost_nonce_gen(STATIC_CTX, &secnonce[0], &pubnonce[0], rand, NULL, NULL, NULL, NULL, 0, NULL, 0));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_nonce_gen(CTX, NULL, &pubnonce[0], rand, NULL, NULL, NULL, NULL, 0, NULL, 0));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_nonce_gen(CTX, &secnonce[0], NULL, rand, NULL, NULL, NULL, NULL, 0, NULL, 0));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_nonce_gen(CTX, &secnonce[0], &pubnonce[0], NULL, NULL, NULL, NULL, NULL, 0, NULL, 0));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_nonce_gen(CTX, &secnonce[0], &pubnonce[0], rand, NULL, NULL, NULL, NULL, 1, NULL, 0));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_nonce_gen(CTX, &secnonce[0], &pubnonce[0], rand, NULL, NULL, NULL, NULL, 0, NULL, 1));
+
+    /* An invalid secshare (zero) makes nonce_gen fail and still wipes the
+     * session randomness. */
+    {
+        unsigned char zero_seckey[32] = { 0 };
+        CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce[0], &pubnonce[0], rand, zero_seckey, NULL, NULL, NULL, 0, NULL, 0) == 0);
+        CHECK(secp256k1_is_zero_array(rand, 32));
+    }
+
+    /* nonce_agg argument validation. */
+    {
+        const secp256k1_frost_pubnonce *pubnonce_ptrs[3] = { &pubnonce[0], &pubnonce[1], &pubnonce[2] };
+        CHECK_ILLEGAL(CTX, secp256k1_frost_nonce_agg(CTX, NULL, NULL, pubnonce_ptrs, 3));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_nonce_agg(CTX, &aggnonce, NULL, NULL, 3));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_nonce_agg(CTX, &aggnonce, NULL, pubnonce_ptrs, 0));
+    }
+}
+REPEAT_TEST(frost_nonce_test)
+
 static const struct tf_test_entry tests_frost[] = {
     CASE1(frost_trusted_dealer_vector_test),
     CASE1(frost_trusted_dealer_test),
     CASE1(frost_tweak_vector_test),
     CASE1(frost_tweak_test),
+    CASE1(frost_nonce_vector_test),
+    CASE1(frost_nonce_test),
 };
 
 #endif

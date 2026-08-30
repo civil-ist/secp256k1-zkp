@@ -318,4 +318,165 @@ int secp256k1_frost_partial_sig_serialize(const secp256k1_context* ctx, unsigned
     return 1;
 }
 
+/* Nonce derivation function of NonceGen (BIP 445). Computes the secret nonces
+ * k[0], k[1] from the session randomness and the optional inputs. All secret
+ * intermediates (the masked randomness, the hash states, the hash output) are
+ * cleansed before this function returns. */
+static void secp256k1_frost_nonce_function(const secp256k1_hash_ctx *hash_ctx, secp256k1_scalar *k, const unsigned char *session_secrand, const unsigned char *secshare32, const unsigned char *pubshare33, const unsigned char *thresh_pk32, const unsigned char *msg, size_t msglen, const unsigned char *extra_in, size_t extra_in_len) {
+    secp256k1_sha256 sha;
+    unsigned char rand[32];
+    unsigned char i;
+    unsigned char msg_present;
+
+    if (secshare32 != NULL) {
+        secp256k1_frost_sha256_tagged_aux(hash_ctx, &sha);
+        secp256k1_sha256_write(hash_ctx, &sha, session_secrand, 32);
+        secp256k1_sha256_finalize(hash_ctx, &sha, rand);
+        for (i = 0; i < 32; i++) {
+            rand[i] ^= secshare32[i];
+        }
+    } else {
+        memcpy(rand, session_secrand, sizeof(rand));
+    }
+
+    secp256k1_frost_sha256_tagged_nonce(hash_ctx, &sha);
+    secp256k1_sha256_write(hash_ctx, &sha, rand, sizeof(rand));
+    secp256k1_frost_sha256_write_prefixed(hash_ctx, &sha, 1, pubshare33, pubshare33 != NULL ? 33 : 0);
+    secp256k1_frost_sha256_write_prefixed(hash_ctx, &sha, 1, thresh_pk32, thresh_pk32 != NULL ? 32 : 0);
+    msg_present = msg != NULL;
+    secp256k1_sha256_write(hash_ctx, &sha, &msg_present, 1);
+    if (msg_present) {
+        secp256k1_frost_sha256_write_prefixed(hash_ctx, &sha, 8, msg, msglen);
+    }
+    secp256k1_frost_sha256_write_prefixed(hash_ctx, &sha, 4, extra_in, extra_in_len);
+
+    for (i = 0; i < 2; i++) {
+        unsigned char buf[32];
+        secp256k1_sha256 sha_tmp = sha;
+        secp256k1_sha256_write(hash_ctx, &sha_tmp, &i, 1);
+        secp256k1_sha256_finalize(hash_ctx, &sha_tmp, buf);
+        secp256k1_scalar_set_b32(&k[i], buf, NULL);
+
+        /* Attempt to erase secret data */
+        secp256k1_memclear_explicit(buf, sizeof(buf));
+        secp256k1_sha256_clear(&sha_tmp);
+    }
+    secp256k1_memclear_explicit(rand, sizeof(rand));
+    secp256k1_sha256_clear(&sha);
+}
+
+int secp256k1_frost_nonce_gen(const secp256k1_context* ctx, secp256k1_frost_secnonce *secnonce, secp256k1_frost_pubnonce *pubnonce, unsigned char *session_secrand32, const unsigned char *secshare32, const secp256k1_pubkey *pubshare, const unsigned char *thresh_pk32, const unsigned char *msg, size_t msglen, const unsigned char *extra_in, size_t extra_in_len) {
+    secp256k1_scalar k[2];
+    secp256k1_ge nonce_pts[2];
+    secp256k1_gej nonce_ptj[2];
+    unsigned char pubshare33[33];
+    unsigned char *pubshare33_ptr = NULL;
+    int i;
+
+    VERIFY_CHECK(ctx != NULL);
+    ARG_CHECK(secnonce != NULL);
+    memset(secnonce, 0, sizeof(*secnonce));
+    ARG_CHECK(pubnonce != NULL);
+    memset(pubnonce, 0, sizeof(*pubnonce));
+    ARG_CHECK(session_secrand32 != NULL);
+    ARG_CHECK(msg != NULL || msglen == 0);
+    ARG_CHECK(extra_in != NULL || extra_in_len == 0);
+    ARG_CHECK(secp256k1_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx));
+
+    /* Check that the secshare is valid to be able to sign with it later. */
+    if (secshare32 != NULL) {
+        secp256k1_scalar secshare;
+        int valid = secp256k1_scalar_set_b32_seckey(&secshare, secshare32);
+        secp256k1_scalar_clear(&secshare);
+        if (!valid) {
+            secp256k1_memzero_explicit(session_secrand32, 32);
+            return 0;
+        }
+    }
+    if (pubshare != NULL) {
+        secp256k1_ge pubshare_ge;
+        if (!secp256k1_pubkey_load(ctx, &pubshare_ge, pubshare)) {
+            secp256k1_memzero_explicit(session_secrand32, 32);
+            return 0;
+        }
+        secp256k1_eckey_pubkey_serialize33(&pubshare_ge, pubshare33);
+        pubshare33_ptr = pubshare33;
+    }
+
+    secp256k1_frost_nonce_function(secp256k1_get_hash_context(ctx), k, session_secrand32, secshare32, pubshare33_ptr, thresh_pk32, msg, msglen, extra_in, extra_in_len);
+    if (secp256k1_scalar_is_zero(&k[0]) || secp256k1_scalar_is_zero(&k[1])) {
+        /* k_i == 0 has negligible probability. Fail cleanly instead of
+         * asserting like the reference implementation. */
+        secp256k1_scalar_clear(&k[0]);
+        secp256k1_scalar_clear(&k[1]);
+        secp256k1_memzero_explicit(session_secrand32, 32);
+        return 0;
+    }
+
+    secp256k1_frost_secnonce_save(secnonce, k);
+
+    /* Compute pubnonce as two gejs */
+    for (i = 0; i < 2; i++) {
+        secp256k1_ecmult_gen_gej(&ctx->ecmult_gen_ctx, &nonce_ptj[i], &k[i]);
+        secp256k1_scalar_clear(&k[i]);
+    }
+
+    /* Batch convert to two public ges */
+    secp256k1_ge_set_all_gej(nonce_pts, nonce_ptj, 2);
+    for (i = 0; i < 2; i++) {
+        secp256k1_gej_clear(&nonce_ptj[i]);
+        secp256k1_declassify(ctx, &nonce_pts[i], sizeof(nonce_pts[i]));
+    }
+
+    /* None of the nonce_pts will be infinity because k != 0 */
+    secp256k1_frost_pubnonce_save(pubnonce, nonce_pts);
+
+    /* Wipe the session_secrand32 buffer to prevent the caller from using
+     * nonce_gen multiple times with the same buffer. */
+    secp256k1_memzero_explicit(session_secrand32, 32);
+    return 1;
+}
+
+int secp256k1_frost_nonce_agg(const secp256k1_context* ctx, secp256k1_frost_aggnonce *aggnonce, size_t *error_index, const secp256k1_frost_pubnonce *const *pubnonces, size_t n_pubnonces) {
+    secp256k1_gej aggnonce_ptsj[2];
+    secp256k1_ge aggnonce_pts[2];
+    size_t i;
+    int j;
+
+    VERIFY_CHECK(ctx != NULL);
+    ARG_CHECK(aggnonce != NULL);
+    memset(aggnonce, 0, sizeof(*aggnonce));
+    ARG_CHECK(pubnonces != NULL);
+    ARG_CHECK(n_pubnonces > 0);
+
+    secp256k1_gej_set_infinity(&aggnonce_ptsj[0]);
+    secp256k1_gej_set_infinity(&aggnonce_ptsj[1]);
+
+    for (i = 0; i < n_pubnonces; i++) {
+        secp256k1_ge nonce_pts[2];
+        /* A NULL array element indicates a missing contribution. This is the
+         * identifiable-abort path, not an API usage error. */
+        if (pubnonces[i] == NULL) {
+            if (error_index != NULL) {
+                *error_index = i;
+            }
+            return 0;
+        }
+        if (!secp256k1_frost_pubnonce_load(ctx, nonce_pts, pubnonces[i])) {
+            if (error_index != NULL) {
+                *error_index = i;
+            }
+            return 0;
+        }
+        for (j = 0; j < 2; j++) {
+            secp256k1_gej_add_ge_var(&aggnonce_ptsj[j], &aggnonce_ptsj[j], &nonce_pts[j], NULL);
+        }
+    }
+    /* The column sums may be the point at infinity; this is not an error (BIP
+     * 445 NonceAgg). */
+    secp256k1_ge_set_all_gej_var(aggnonce_pts, aggnonce_ptsj, 2);
+    secp256k1_frost_aggnonce_save(aggnonce, aggnonce_pts);
+    return 1;
+}
+
 #endif

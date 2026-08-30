@@ -36,7 +36,7 @@ static int frost_create_pk(unsigned char *id, const unsigned char *sk) {
 
 /* Simple (non-adaptor, non-tweaked) 3-of-5 FROST aggregate, sign, verify
  * test. */
-void frost_simple_test(void) {
+static void frost_simple_test_internal(void) {
     unsigned char sk[5][32];
     secp256k1_frost_pubnonce pubnonce[5];
     const secp256k1_frost_pubnonce *pubnonce_ptr[5];
@@ -60,8 +60,8 @@ void frost_simple_test(void) {
     const unsigned char *id_ptr[5];
 
     for (i = 0; i < 5; i++) {
-        secp256k1_testrand256(buf[i]);
-        secp256k1_testrand256(sk[i]);
+        testrand256(buf[i]);
+        testrand256(sk[i]);
         vss_ptr[i] = vss_commitment[i];
         pubnonce_ptr[i] = &pubnonce[i];
         partial_sig_ptr[i] = &partial_sig[i];
@@ -81,9 +81,9 @@ void frost_simple_test(void) {
         CHECK(secp256k1_frost_share_agg(CTX, &agg_share[i], &agg_pk, share_ptr, vss_ptr, 5, 3, id_ptr[i]) == 1);
     }
 
-    secp256k1_testrand256(msg);
+    testrand256(msg);
     for (i = 0; i < 3; i++) {
-        secp256k1_testrand256(buf[i]);
+        testrand256(buf[i]);
 
         CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce[i], &pubnonce[i], buf[i], &agg_share[i], NULL, NULL, NULL) == 1);
     }
@@ -96,7 +96,7 @@ void frost_simple_test(void) {
     CHECK(secp256k1_schnorrsig_verify(CTX, final_sig, msg, sizeof(msg), &agg_pk) == 1);
 }
 
-void frost_pubnonce_summing_to_inf(secp256k1_frost_pubnonce *pubnonce) {
+static void frost_pubnonce_summing_to_inf(secp256k1_frost_pubnonce *pubnonce) {
     secp256k1_ge ge[2];
     int i;
     secp256k1_gej summed_nonces[2];
@@ -117,17 +117,17 @@ void frost_pubnonce_summing_to_inf(secp256k1_frost_pubnonce *pubnonce) {
     CHECK(secp256k1_gej_is_infinity(&summed_nonces[1]));
 }
 
-int frost_memcmp_and_randomize(unsigned char *value, const unsigned char *expected, size_t len) {
+static int frost_memcmp_and_randomize(unsigned char *value, const unsigned char *expected, size_t len) {
     int ret;
     size_t i;
     ret = secp256k1_memcmp_var(value, expected, len);
     for (i = 0; i < len; i++) {
-        value[i] = secp256k1_testrand_bits(8);
+        value[i] = testrand_bits(8);
     }
     return ret;
 }
 
-void frost_api_tests(void) {
+static void frost_api_tests(void) {
     secp256k1_frost_partial_sig partial_sig[5];
     const secp256k1_frost_partial_sig *partial_sig_ptr[5];
     secp256k1_frost_partial_sig invalid_partial_sig;
@@ -193,9 +193,9 @@ void frost_api_tests(void) {
     memset(&invalid_session, 0, sizeof(invalid_session));
     frost_pubnonce_summing_to_inf(inf_pubnonce);
 
-    secp256k1_testrand256(sec_adaptor);
-    secp256k1_testrand256(msg);
-    secp256k1_testrand256(tweak);
+    testrand256(sec_adaptor);
+    testrand256(msg);
+    testrand256(tweak);
     CHECK(secp256k1_ec_pubkey_create(CTX, &adaptor, sec_adaptor) == 1);
     for (i = 0; i < 5; i++) {
         pubnonce_ptr[i] = &pubnonce[i];
@@ -204,9 +204,9 @@ void frost_api_tests(void) {
         partial_sig_ptr[i] = &partial_sig[i];
         invalid_partial_sig_ptr[i] = &partial_sig[i];
         id_ptr[i] = id[i];
-        secp256k1_testrand256(session_id[i]);
-        secp256k1_testrand256(seed[i]);
-        secp256k1_testrand256(sk[i]);
+        testrand256(session_id[i]);
+        testrand256(seed[i]);
+        testrand256(sk[i]);
         CHECK(frost_create_pk(id[i], sk[i]));
     }
     invalid_pubnonce_ptr[0] = &invalid_pubnonce;
@@ -549,17 +549,17 @@ void frost_api_tests(void) {
     CHECK_ILLEGAL(CTX, secp256k1_frost_extract_adaptor(CTX, sec_adaptor1, final_sig, pre_sig, 2));
 }
 
-void frost_nonce_bitflip(unsigned char **args, size_t n_flip, size_t n_bytes) {
+static void frost_nonce_bitflip(const secp256k1_hash_ctx *hash_ctx, unsigned char **args, size_t n_flip, size_t n_bytes) {
     secp256k1_scalar k1[2], k2[2];
 
-    secp256k1_nonce_function_frost(k1, args[0], args[1], args[2], args[3], args[4]);
-    secp256k1_testrand_flip(args[n_flip], n_bytes);
-    secp256k1_nonce_function_frost(k2, args[0], args[1], args[2], args[3], args[4]);
+    secp256k1_nonce_function_frost(hash_ctx, k1, args[0], args[1], args[2], args[3], args[4]);
+    testrand_flip(args[n_flip], n_bytes);
+    secp256k1_nonce_function_frost(hash_ctx, k2, args[0], args[1], args[2], args[3], args[4]);
     CHECK(secp256k1_scalar_eq(&k1[0], &k2[0]) == 0);
     CHECK(secp256k1_scalar_eq(&k1[1], &k2[1]) == 0);
 }
 
-void frost_nonce_test(void) {
+static void frost_nonce_test(void) {
     unsigned char *args[5];
     unsigned char session_id[32];
     unsigned char sk[32];
@@ -569,11 +569,12 @@ void frost_nonce_test(void) {
     int i, j;
     secp256k1_scalar k[5][2];
 
-    secp256k1_testrand_bytes_test(session_id, sizeof(session_id));
-    secp256k1_testrand_bytes_test(sk, sizeof(sk));
-    secp256k1_testrand_bytes_test(msg, sizeof(msg));
-    secp256k1_testrand_bytes_test(agg_pk, sizeof(agg_pk));
-    secp256k1_testrand_bytes_test(extra_input, sizeof(extra_input));
+    const secp256k1_hash_ctx *hash_ctx = secp256k1_get_hash_context(CTX);
+    testrand_bytes_test(session_id, sizeof(session_id));
+    testrand_bytes_test(sk, sizeof(sk));
+    testrand_bytes_test(msg, sizeof(msg));
+    testrand_bytes_test(agg_pk, sizeof(agg_pk));
+    testrand_bytes_test(extra_input, sizeof(extra_input));
 
     /* Check that a bitflip in an argument results in different nonces. */
     args[0] = session_id;
@@ -582,11 +583,11 @@ void frost_nonce_test(void) {
     args[3] = agg_pk;
     args[4] = extra_input;
     for (i = 0; i < COUNT; i++) {
-        frost_nonce_bitflip(args, 0, sizeof(session_id));
-        frost_nonce_bitflip(args, 1, sizeof(msg));
-        frost_nonce_bitflip(args, 2, sizeof(sk));
-        frost_nonce_bitflip(args, 3, sizeof(agg_pk));
-        frost_nonce_bitflip(args, 4, sizeof(extra_input));
+        frost_nonce_bitflip(hash_ctx, args, 0, sizeof(session_id));
+        frost_nonce_bitflip(hash_ctx, args, 1, sizeof(msg));
+        frost_nonce_bitflip(hash_ctx, args, 2, sizeof(sk));
+        frost_nonce_bitflip(hash_ctx, args, 3, sizeof(agg_pk));
+        frost_nonce_bitflip(hash_ctx, args, 4, sizeof(extra_input));
     }
     /* Check that if any argument is NULL, a different nonce is produced than if
      * any other argument is NULL. */
@@ -594,11 +595,11 @@ void frost_nonce_test(void) {
     memcpy(sk, session_id, sizeof(sk));
     memcpy(agg_pk, session_id, sizeof(agg_pk));
     memcpy(extra_input, session_id, sizeof(extra_input));
-    secp256k1_nonce_function_frost(k[0], args[0], args[1], args[2], args[3], args[4]);
-    secp256k1_nonce_function_frost(k[1], args[0], NULL, args[2], args[3], args[4]);
-    secp256k1_nonce_function_frost(k[2], args[0], args[1], NULL, args[3], args[4]);
-    secp256k1_nonce_function_frost(k[3], args[0], args[1], args[2], NULL, args[4]);
-    secp256k1_nonce_function_frost(k[4], args[0], args[1], args[2], args[3], NULL);
+    secp256k1_nonce_function_frost(hash_ctx, k[0], args[0], args[1], args[2], args[3], args[4]);
+    secp256k1_nonce_function_frost(hash_ctx, k[1], args[0], NULL, args[2], args[3], args[4]);
+    secp256k1_nonce_function_frost(hash_ctx, k[2], args[0], args[1], NULL, args[3], args[4]);
+    secp256k1_nonce_function_frost(hash_ctx, k[3], args[0], args[1], args[2], NULL, args[4]);
+    secp256k1_nonce_function_frost(hash_ctx, k[4], args[0], args[1], args[2], args[3], NULL);
     for (i = 0; i < 4; i++) {
         for (j = i+1; j < 5; j++) {
             CHECK(secp256k1_scalar_eq(&k[i][0], &k[j][0]) == 0);
@@ -607,37 +608,9 @@ void frost_nonce_test(void) {
     }
 }
 
-void frost_sha256_tag_test_internal(secp256k1_sha256 *sha_tagged, unsigned char *tag, size_t taglen) {
-    secp256k1_sha256 sha;
-    unsigned char buf[32];
-    unsigned char buf2[32];
-    size_t i;
-
-    secp256k1_sha256_initialize(&sha);
-    secp256k1_sha256_write(&sha, tag, taglen);
-    secp256k1_sha256_finalize(&sha, buf);
-    /* buf = SHA256(tag) */
-
-    secp256k1_sha256_initialize(&sha);
-    secp256k1_sha256_write(&sha, buf, 32);
-    secp256k1_sha256_write(&sha, buf, 32);
-    /* Is buffer fully consumed? */
-    CHECK((sha.bytes & 0x3F) == 0);
-
-    /* Compare with tagged SHA */
-    for (i = 0; i < 8; i++) {
-        CHECK(sha_tagged->s[i] == sha.s[i]);
-    }
-    secp256k1_sha256_write(&sha, buf, 32);
-    secp256k1_sha256_write(sha_tagged, buf, 32);
-    secp256k1_sha256_finalize(&sha, buf);
-    secp256k1_sha256_finalize(sha_tagged, buf2);
-    CHECK(secp256k1_memcmp_var(buf, buf2, 32) == 0);
-}
-
 /* Attempts to create a signature for the aggregate public key using given secret
  * keys and tweak_cache. */
-void frost_tweak_test_helper(const secp256k1_xonly_pubkey* agg_pk, const secp256k1_frost_share *sr0, const secp256k1_frost_share *sr1, const secp256k1_frost_share *sr2, secp256k1_frost_tweak_cache *tweak_cache, const unsigned char * const* ids33, const secp256k1_pubkey *sr_pk0, const secp256k1_pubkey *sr_pk1, const secp256k1_pubkey *sr_pk2) {
+static void frost_tweak_test_helper(const secp256k1_xonly_pubkey* agg_pk, const secp256k1_frost_share *sr0, const secp256k1_frost_share *sr1, const secp256k1_frost_share *sr2, secp256k1_frost_tweak_cache *tweak_cache, const unsigned char * const* ids33, const secp256k1_pubkey *sr_pk0, const secp256k1_pubkey *sr_pk1, const secp256k1_pubkey *sr_pk2) {
     unsigned char session_id[3][32];
     unsigned char msg[32];
     secp256k1_frost_secnonce secnonce[3];
@@ -653,9 +626,9 @@ void frost_tweak_test_helper(const secp256k1_xonly_pubkey* agg_pk, const secp256
         pubnonce_ptr[i] = &pubnonce[i];
         partial_sig_ptr[i] = &partial_sig[i];
 
-        secp256k1_testrand256(session_id[i]);
+        testrand256(session_id[i]);
     }
-    secp256k1_testrand256(msg);
+    testrand256(msg);
 
 
     CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce[0], &pubnonce[0], session_id[0], sr0, NULL, NULL, NULL) == 1);
@@ -681,7 +654,7 @@ void frost_tweak_test_helper(const secp256k1_xonly_pubkey* agg_pk, const secp256
 
 /* Create aggregate public key P[0], tweak multiple times (using xonly and
  * ordinary tweaking) and test signing. */
-void frost_tweak_test(void) {
+static void frost_tweak_test_internal(void) {
     unsigned char sk[5][32];
     secp256k1_pubkey pubshare[5];
     secp256k1_frost_tweak_cache tweak_cache;
@@ -701,8 +674,8 @@ void frost_tweak_test(void) {
 
     /* Key Setup */
     for (i = 0; i < 5; i++) {
-        secp256k1_testrand256(seed[i]);
-        secp256k1_testrand256(sk[i]);
+        testrand256(seed[i]);
+        testrand256(sk[i]);
         vss_ptr[i] = vss_commitment[i];
         id_ptr[i] = id[i];
 
@@ -731,9 +704,9 @@ void frost_tweak_test(void) {
     for (i = 1; i <= N_TWEAKS; i++) {
         unsigned char tweak[32];
         int P_parity;
-        int xonly = secp256k1_testrand_bits(1);
+        int xonly = testrand_bits(1);
 
-        secp256k1_testrand256(tweak);
+        testrand256(tweak);
         if (xonly) {
             CHECK(secp256k1_frost_pubkey_xonly_tweak_add(CTX, &P[i], &tweak_cache, tweak) == 1);
         } else {
@@ -757,7 +730,7 @@ void frost_tweak_test(void) {
 }
 
 /* Performs a FROST DKG */
-void frost_dkg_test_helper(secp256k1_frost_share *agg_share, secp256k1_xonly_pubkey *agg_pk, const unsigned char * const* ids33) {
+static void frost_dkg_test_helper(secp256k1_frost_share *agg_share, secp256k1_xonly_pubkey *agg_pk, const unsigned char * const* ids33) {
     secp256k1_pubkey vss_commitment[5][3];
     const secp256k1_pubkey *vss_ptr[5];
     unsigned char pok[5][64];
@@ -767,7 +740,7 @@ void frost_dkg_test_helper(secp256k1_frost_share *agg_share, secp256k1_xonly_pub
     int i, j;
 
     for (i = 0; i < 5; i++) {
-        secp256k1_testrand256(seed[i]);
+        testrand256(seed[i]);
         vss_ptr[i] = vss_commitment[i];
     }
     for (i = 0; i < 5; i++) {
@@ -782,7 +755,7 @@ void frost_dkg_test_helper(secp256k1_frost_share *agg_share, secp256k1_xonly_pub
 }
 
 /* Signs a message with a FROST keypair */
-int frost_sign_test_helper(unsigned char *final_sig, const secp256k1_frost_share *agg_share, const secp256k1_xonly_pubkey *agg_pk, const unsigned char * const* ids33, const unsigned char *msg, const secp256k1_pubkey *adaptor) {
+static int frost_sign_test_helper(unsigned char *final_sig, const secp256k1_frost_share *agg_share, const secp256k1_xonly_pubkey *agg_pk, const unsigned char * const* ids33, const unsigned char *msg, const secp256k1_pubkey *adaptor) {
     unsigned char session_id[3][32];
     secp256k1_frost_secnonce secnonce[3];
     secp256k1_frost_pubnonce pubnonce[3];
@@ -800,7 +773,7 @@ int frost_sign_test_helper(unsigned char *final_sig, const secp256k1_frost_share
     }
 
     for (i = 0; i < 3; i++) {
-        secp256k1_testrand256(session_id[i]);
+        testrand256(session_id[i]);
 
         CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce[i], &pubnonce[i], session_id[i], agg_share, NULL, NULL, NULL) == 1);
     }
@@ -817,13 +790,13 @@ int frost_sign_test_helper(unsigned char *final_sig, const secp256k1_frost_share
     return nonce_parity;
 }
 
-void frost_rand_scalar(secp256k1_scalar *scalar) {
+static void frost_rand_scalar(secp256k1_scalar *scalar) {
     unsigned char buf32[32];
-    secp256k1_testrand256(buf32);
+    testrand256(buf32);
     secp256k1_scalar_set_b32(scalar, buf32, NULL);
 }
 
-void frost_multi_hop_lock_tests(void) {
+static void frost_multi_hop_lock_tests_internal(void) {
     secp256k1_frost_share agg_share_a[5];
     secp256k1_frost_share agg_share_b[5];
     secp256k1_xonly_pubkey agg_pk_a;
@@ -853,7 +826,7 @@ void frost_multi_hop_lock_tests(void) {
 
     /* Alice DKG */
     for (i = 0; i < 5; i++) {
-        secp256k1_testrand256(sk_a[i]);
+        testrand256(sk_a[i]);
         id_ptr_a[i] = id_a[i];
 
         CHECK(frost_create_pk(id_a[i], sk_a[i]));
@@ -862,7 +835,7 @@ void frost_multi_hop_lock_tests(void) {
 
     /* Bob DKG */
     for (i = 0; i < 5; i++) {
-        secp256k1_testrand256(sk_b[i]);
+        testrand256(sk_b[i]);
         id_ptr_b[i] = id_b[i];
 
         CHECK(frost_create_pk(id_b[i], sk_b[i]));
@@ -871,11 +844,11 @@ void frost_multi_hop_lock_tests(void) {
 
     /* Carol setup */
     /* Proof of payment */
-    secp256k1_testrand256(pop);
+    testrand256(pop);
     CHECK(secp256k1_ec_pubkey_create(CTX, &pubkey_pop, pop));
 
     /* Alice setup */
-    secp256k1_testrand256(tx_ab);
+    testrand256(tx_ab);
     frost_rand_scalar(&t1);
     frost_rand_scalar(&t2);
     secp256k1_scalar_add(&tp, &t1, &t2);
@@ -892,7 +865,7 @@ void frost_multi_hop_lock_tests(void) {
 
     /* Bob setup */
     CHECK(secp256k1_frost_verify_adaptor(CTX, asig_ab, tx_ab, &agg_pk_a, &l, nonce_parity_ab) == 1);
-    secp256k1_testrand256(tx_bc);
+    testrand256(tx_bc);
     /* Encrypt Bob's signature with the right lock as the encryption key */
     nonce_parity_bc = frost_sign_test_helper(asig_bc, agg_share_b, &agg_pk_b, id_ptr_b, tx_bc, &r);
 
@@ -922,22 +895,18 @@ void frost_multi_hop_lock_tests(void) {
     CHECK(secp256k1_memcmp_var(buf, pop, 32) == 0);
 }
 
-void run_frost_tests(void) {
-    int i;
+/* --- Test registry --- */
+REPEAT_TEST(frost_simple_test)
+/* Run multiple times to ensure that pk and nonce have different y parities */
+REPEAT_TEST(frost_tweak_test)
+REPEAT_TEST(frost_multi_hop_lock_tests)
 
-    for (i = 0; i < COUNT; i++) {
-        frost_simple_test();
-    }
-    frost_api_tests();
-    frost_nonce_test();
-    for (i = 0; i < COUNT; i++) {
-        /* Run multiple times to ensure that pk and nonce have different y
-         * parities */
-        frost_tweak_test();
-    }
-    for (i = 0; i < COUNT; i++) {
-        frost_multi_hop_lock_tests();
-    }
-}
+static const struct tf_test_entry tests_frost[] = {
+    CASE1(frost_simple_test),
+    CASE1(frost_api_tests),
+    CASE1(frost_nonce_test),
+    CASE1(frost_tweak_test),
+    CASE1(frost_multi_hop_lock_tests),
+};
 
 #endif

@@ -8293,7 +8293,7 @@ static const struct tf_test_module registry_modules[] = {
     MAKE_TEST_MODULE(ecdsa_s2c),
 #endif
 #ifdef ENABLE_MODULE_FROST
-    run_frost_tests();
+    MAKE_TEST_MODULE(frost),
 #endif
     MAKE_TEST_MODULE(utils),
 };

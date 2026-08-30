@@ -11,6 +11,7 @@
 #include "../../../include/secp256k1_frost.h"
 
 #include "../../group.h"
+#include "../../hash.h"
 #include "../../scalar.h"
 
 typedef struct {
@@ -23,6 +24,6 @@ static int secp256k1_tweak_cache_load(const secp256k1_context* ctx, secp256k1_tw
 
 static int secp256k1_frost_share_load(const secp256k1_context* ctx, secp256k1_scalar *s, const secp256k1_frost_share* share);
 
-static int secp256k1_frost_compute_indexhash(secp256k1_scalar *indexhash, const unsigned char *id33);
+static int secp256k1_frost_compute_indexhash(const secp256k1_hash_ctx *hash_ctx, secp256k1_scalar *indexhash, const unsigned char *id33);
 
 #endif

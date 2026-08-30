@@ -54,7 +54,7 @@
 #endif
 
 #ifdef ENABLE_MODULE_FROST
-#include "include/secp256k1_frost.h"
+#include "../include/secp256k1_frost.h"
 #endif
 
 static void run_tests(secp256k1_context *ctx, unsigned char *key);
@@ -365,11 +365,6 @@ static void run_tests(secp256k1_context *ctx, unsigned char *key) {
         CHECK(ret == 0);
     }
 #endif
-}
-
-#if defined(__GNUC__)
-# pragma GCC diagnostic pop
-#endif
 
 #ifdef ENABLE_MODULE_FROST
     {
@@ -408,7 +403,7 @@ static void run_tests(secp256k1_context *ctx, unsigned char *key) {
         SECP256K1_CHECKMEM_DEFINE(key, 32);
         memcpy(seed[0], key, 32);
         seed[0][0] = seed[0][0] + 1;
-        memcpy(seed[0], key, 32);
+        memcpy(seed[1], key, 32);
         seed[1][0] = seed[1][0] + 2;
         memcpy(extra_input, key, sizeof(extra_input));
         extra_input[0] = extra_input[0] + 3;
@@ -486,3 +481,7 @@ static void run_tests(secp256k1_context *ctx, unsigned char *key) {
     }
 #endif
 }
+
+#if defined(__GNUC__)
+# pragma GCC diagnostic pop
+#endif

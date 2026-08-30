@@ -54,13 +54,13 @@ static int secp256k1_tweak_cache_load(const secp256k1_context* ctx, secp256k1_tw
 }
 
 /* Computes indexhash = tagged_hash(pk) */
-static int secp256k1_frost_compute_indexhash(secp256k1_scalar *indexhash, const unsigned char *id33) {
+static int secp256k1_frost_compute_indexhash(const secp256k1_hash_ctx *hash_ctx, secp256k1_scalar *indexhash, const unsigned char *id33) {
     secp256k1_sha256 sha;
     unsigned char buf[32];
 
-    secp256k1_sha256_initialize_tagged(&sha, (unsigned char*)"FROST/index", sizeof("FROST/index") - 1);
-    secp256k1_sha256_write(&sha, id33, 33);
-    secp256k1_sha256_finalize(&sha, buf);
+    secp256k1_sha256_initialize_tagged(hash_ctx, &sha, (unsigned char*)"FROST/index", sizeof("FROST/index") - 1);
+    secp256k1_sha256_write(hash_ctx, &sha, id33, 33);
+    secp256k1_sha256_finalize(hash_ctx, &sha, buf);
     secp256k1_scalar_set_b32(indexhash, buf, NULL);
     /* The x-coordinate must not be zero (see
      * draft-irtf-cfrg-frost-08#section-4.2.2) */
@@ -111,19 +111,19 @@ int secp256k1_frost_share_parse(const secp256k1_context* ctx, secp256k1_frost_sh
     return 1;
 }
 
-static void secp256k1_frost_derive_coeff(secp256k1_scalar *coeff, const unsigned char *polygen32, size_t i) {
+static void secp256k1_frost_derive_coeff(const secp256k1_hash_ctx *hash_ctx, secp256k1_scalar *coeff, const unsigned char *polygen32, size_t i) {
     secp256k1_sha256 sha;
     unsigned char buf[32];
 
-    secp256k1_sha256_initialize_tagged(&sha, (unsigned char*)"FROST/coeffgen", sizeof("FROST/coeffgen") - 1);
-    secp256k1_sha256_write(&sha, polygen32, 32);
+    secp256k1_sha256_initialize_tagged(hash_ctx, &sha, (unsigned char*)"FROST/coeffgen", sizeof("FROST/coeffgen") - 1);
+    secp256k1_sha256_write(hash_ctx, &sha, polygen32, 32);
     secp256k1_write_be64(&buf[0], i);
-    secp256k1_sha256_write(&sha, buf, 8);
-    secp256k1_sha256_finalize(&sha, buf);
+    secp256k1_sha256_write(hash_ctx, &sha, buf, 8);
+    secp256k1_sha256_finalize(hash_ctx, &sha, buf);
     secp256k1_scalar_set_b32(coeff, buf, NULL);
 }
 
-static int secp256k1_frost_vss_gen(const secp256k1_context *ctx, secp256k1_pubkey *vss_commitment, unsigned char *pok64, const unsigned char *polygen32, size_t threshold) {
+static int secp256k1_frost_vss_gen(const secp256k1_hash_ctx *hash_ctx, const secp256k1_context *ctx, secp256k1_pubkey *vss_commitment, unsigned char *pok64, const unsigned char *polygen32, size_t threshold) {
     secp256k1_sha256 sha;
     unsigned char buf[32];
     secp256k1_keypair keypair;
@@ -135,27 +135,27 @@ static int secp256k1_frost_vss_gen(const secp256k1_context *ctx, secp256k1_pubke
     for (i = 0; i < threshold; i++) {
         secp256k1_scalar coeff_i;
 
-        secp256k1_frost_derive_coeff(&coeff_i, polygen32, i);
+        secp256k1_frost_derive_coeff(hash_ctx, &coeff_i, polygen32, i);
         /* Compute proof-of-knowledge for constant term */
         if (i == threshold - 1) {
             secp256k1_scalar_get_b32(buf, &coeff_i);
             ret &= secp256k1_keypair_create(ctx, &keypair, buf);
 
-            secp256k1_sha256_initialize_tagged(&sha, (unsigned char*)"FROST/KeygenPoK", sizeof("FROST/KeygenPoK") - 1);
-            secp256k1_sha256_finalize(&sha, buf);
+            secp256k1_sha256_initialize_tagged(hash_ctx, &sha, (unsigned char*)"FROST/KeygenPoK", sizeof("FROST/KeygenPoK") - 1);
+            secp256k1_sha256_finalize(hash_ctx, &sha, buf);
 
             ret &= secp256k1_schnorrsig_sign32(ctx, pok64, buf, &keypair, NULL);
         }
 
         /* Compute commitment to each coefficient */
-        secp256k1_ecmult_gen(&ctx->ecmult_gen_ctx, &rj, &coeff_i);
+        secp256k1_ecmult_gen_gej(&ctx->ecmult_gen_ctx, &rj, &coeff_i);
         secp256k1_ge_set_gej(&rp, &rj);
         secp256k1_pubkey_save(&vss_commitment[threshold - i - 1], &rp);
     }
     return ret;
 }
 
-static int secp256k1_frost_share_gen(secp256k1_frost_share *share, const unsigned char *polygen32, size_t threshold, const unsigned char *id33) {
+static int secp256k1_frost_share_gen(const secp256k1_hash_ctx *hash_ctx, secp256k1_frost_share *share, const unsigned char *polygen32, size_t threshold, const unsigned char *id33) {
     secp256k1_scalar idx;
     secp256k1_scalar share_i;
     size_t i;
@@ -164,13 +164,13 @@ static int secp256k1_frost_share_gen(secp256k1_frost_share *share, const unsigne
     /* Derive share */
     /* See draft-irtf-cfrg-frost-08#appendix-C.1 */
     secp256k1_scalar_set_int(&share_i, 0);
-    if (!secp256k1_frost_compute_indexhash(&idx, id33)) {
+    if (!secp256k1_frost_compute_indexhash(hash_ctx, &idx, id33)) {
         return 0;
     }
     for (i = 0; i < threshold; i++) {
         secp256k1_scalar coeff_i;
 
-        secp256k1_frost_derive_coeff(&coeff_i, polygen32, i);
+        secp256k1_frost_derive_coeff(hash_ctx, &coeff_i, polygen32, i);
         /* Horner's method to evaluate polynomial to derive shares */
         secp256k1_scalar_add(&share_i, &share_i, &coeff_i);
         if (i < threshold - 1) {
@@ -183,6 +183,7 @@ static int secp256k1_frost_share_gen(secp256k1_frost_share *share, const unsigne
 }
 
 int secp256k1_frost_shares_gen(const secp256k1_context *ctx, secp256k1_frost_share *shares, secp256k1_pubkey *vss_commitment, unsigned char *pok64, const unsigned char *seed32, size_t threshold, size_t n_participants, const unsigned char * const* ids33) {
+    const secp256k1_hash_ctx *hash_ctx = secp256k1_get_hash_context(ctx);
     secp256k1_sha256 sha;
     unsigned char polygen[32];
     size_t i;
@@ -203,19 +204,19 @@ int secp256k1_frost_shares_gen(const secp256k1_context *ctx, secp256k1_frost_sha
 
     /* Commit to all inputs */
     secp256k1_sha256_initialize(&sha);
-    secp256k1_sha256_write(&sha, seed32, 32);
+    secp256k1_sha256_write(hash_ctx, &sha, seed32, 32);
     secp256k1_write_be64(&polygen[0], threshold);
     secp256k1_write_be64(&polygen[8], n_participants);
-    secp256k1_sha256_write(&sha, polygen, 16);
+    secp256k1_sha256_write(hash_ctx, &sha, polygen, 16);
     for (i = 0; i < n_participants; i++) {
-        secp256k1_sha256_write(&sha, ids33[i], 33);
+        secp256k1_sha256_write(hash_ctx, &sha, ids33[i], 33);
     }
-    secp256k1_sha256_finalize(&sha, polygen);
+    secp256k1_sha256_finalize(hash_ctx, &sha, polygen);
 
-    ret &= secp256k1_frost_vss_gen(ctx, vss_commitment, pok64, polygen, threshold);
+    ret &= secp256k1_frost_vss_gen(hash_ctx, ctx, vss_commitment, pok64, polygen, threshold);
 
     for (i = 0; i < n_participants; i++) {
-        ret &= secp256k1_frost_share_gen(&shares[i], polygen, threshold, ids33[i]);
+        ret &= secp256k1_frost_share_gen(hash_ctx, &shares[i], polygen, threshold, ids33[i]);
     }
 
     return ret;
@@ -277,7 +278,7 @@ static int secp256k1_frost_pubkey_combine_callback(secp256k1_scalar *sc, secp256
 }
 
 /* See draft-irtf-cfrg-frost-08#appendix-C.2 */
-static int secp256k1_frost_vss_verify_internal(const secp256k1_context* ctx, size_t threshold, const unsigned char *id33, const secp256k1_scalar *share, const secp256k1_pubkey * const* vss_commitment) {
+static int secp256k1_frost_vss_verify_internal(const secp256k1_hash_ctx *hash_ctx, const secp256k1_context* ctx, size_t threshold, const unsigned char *id33, const secp256k1_scalar *share, const secp256k1_pubkey * const* vss_commitment) {
     secp256k1_scalar share_neg;
     secp256k1_gej tmpj, snj;
     secp256k1_ge sng;
@@ -292,7 +293,7 @@ static int secp256k1_frost_vss_verify_internal(const secp256k1_context* ctx, siz
     verify_share_ecmult_data.ctx = ctx;
     verify_share_ecmult_data.vss_commitment = vss_commitment;
     /* Evaluate the public polynomial at the idx */
-    if (!secp256k1_frost_compute_indexhash(&verify_share_ecmult_data.idx, id33)) {
+    if (!secp256k1_frost_compute_indexhash(hash_ctx, &verify_share_ecmult_data.idx, id33)) {
         return 0;
     }
     secp256k1_scalar_set_int(&verify_share_ecmult_data.idxn, 1);
@@ -301,7 +302,7 @@ static int secp256k1_frost_vss_verify_internal(const secp256k1_context* ctx, siz
         return 0;
     }
     secp256k1_scalar_negate(&share_neg, share);
-    secp256k1_ecmult_gen(&ctx->ecmult_gen_ctx, &snj, &share_neg);
+    secp256k1_ecmult_gen_gej(&ctx->ecmult_gen_ctx, &snj, &share_neg);
     secp256k1_ge_set_gej(&sng, &snj);
     secp256k1_gej_add_ge(&tmpj, &tmpj, &sng);
     return secp256k1_gej_is_infinity(&tmpj);
@@ -321,7 +322,7 @@ int secp256k1_frost_share_verify(const secp256k1_context* ctx, size_t threshold,
         return 0;
     }
 
-    return secp256k1_frost_vss_verify_internal(ctx, threshold, id33, &share_i, vss_commitment);
+    return secp256k1_frost_vss_verify_internal(secp256k1_get_hash_context(ctx), ctx, threshold, id33, &share_i, vss_commitment);
 }
 
 int secp256k1_frost_compute_pubshare(const secp256k1_context* ctx, secp256k1_pubkey *pubshare, size_t threshold, const unsigned char *id33, const secp256k1_pubkey * const* vss_commitments, size_t n_participants) {
@@ -355,7 +356,7 @@ int secp256k1_frost_compute_pubshare(const secp256k1_context* ctx, secp256k1_pub
     compute_pubshare_ecmult_data.vss_commitments = vss_commitments;
     compute_pubshare_ecmult_data.threshold = threshold;
     /* Evaluate the public polynomial at the idx */
-    if (!secp256k1_frost_compute_indexhash(&compute_pubshare_ecmult_data.idx, id33)) {
+    if (!secp256k1_frost_compute_indexhash(secp256k1_get_hash_context(ctx), &compute_pubshare_ecmult_data.idx, id33)) {
         return 0;
     }
     secp256k1_scalar_set_int(&compute_pubshare_ecmult_data.idxn, 1);
@@ -417,7 +418,7 @@ int secp256k1_frost_share_agg(const secp256k1_context* ctx, secp256k1_frost_shar
             return 0;
         }
         /* Verify share against commitments */
-        ret &= secp256k1_frost_vss_verify_internal(ctx, threshold, id33, &share_i, &vss_commitments[i]);
+        ret &= secp256k1_frost_vss_verify_internal(secp256k1_get_hash_context(ctx), ctx, threshold, id33, &share_i, &vss_commitments[i]);
         secp256k1_scalar_add(&acc, &acc, &share_i);
     }
 

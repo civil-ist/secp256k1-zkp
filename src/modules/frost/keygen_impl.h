@@ -86,15 +86,11 @@ static int secp256k1_frost_tweak_cache_load(const secp256k1_context* ctx, secp25
     return 1;
 }
 
-/* Returns 1 if the ids array contains no duplicates and no id equals
- * UINT32_MAX (whose x-coordinate id + 1 would overflow), 0 otherwise. */
+/* Returns 1 if the ids array contains no duplicates, 0 otherwise. */
 static int secp256k1_frost_ids_are_valid(const uint32_t *ids, size_t n_ids) {
     size_t i, j;
 
     for (i = 0; i < n_ids; i++) {
-        if (ids[i] == UINT32_MAX) {
-            return 0;
-        }
         for (j = i + 1; j < n_ids; j++) {
             if (ids[i] == ids[j]) {
                 return 0;
@@ -105,7 +101,7 @@ static int secp256k1_frost_ids_are_valid(const uint32_t *ids, size_t n_ids) {
 }
 
 static int secp256k1_frost_derive_interpolating_value(secp256k1_scalar *out, const uint32_t *ids, size_t n_ids, uint32_t my_id) {
-    secp256k1_scalar num, deno;
+    secp256k1_scalar num, deno, one;
     size_t i;
     int found = 0;
 
@@ -123,20 +119,25 @@ static int secp256k1_frost_derive_interpolating_value(secp256k1_scalar *out, con
     }
 
     /* lambda = product_{j != i} x_j / (x_j - x_i), where the x-coordinate of
-     * an identifier id is id + 1. */
+     * an identifier id is id + 1. The +1 is added in scalar arithmetic because
+     * it would overflow for id == UINT32_MAX, which the BIP 445
+     * derive_interpolating_value algorithm permits (0 <= id < 2^32). */
     secp256k1_scalar_set_int(&num, 1);
     secp256k1_scalar_set_int(&deno, 1);
+    secp256k1_scalar_set_int(&one, 1);
     for (i = 0; i < n_ids; i++) {
-        secp256k1_scalar x_j, term;
+        secp256k1_scalar id_j, x_j, term;
         if (ids[i] == my_id) {
             continue;
         }
-        secp256k1_scalar_set_int(&x_j, ids[i] + 1);
+        secp256k1_scalar_set_int(&id_j, ids[i]);
+        /* x_j = id_j + 1 */
+        secp256k1_scalar_add(&x_j, &id_j, &one);
         secp256k1_scalar_mul(&num, &num, &x_j);
         /* x_j - x_i = (id_j + 1) - (my_id + 1) = id_j - my_id */
-        secp256k1_scalar_set_int(&term, my_id + 1);
+        secp256k1_scalar_set_int(&term, my_id);
         secp256k1_scalar_negate(&term, &term);
-        secp256k1_scalar_add(&term, &term, &x_j);
+        secp256k1_scalar_add(&term, &term, &id_j);
         secp256k1_scalar_mul(&deno, &deno, &term);
     }
     /* deno != 0 because the ids are distinct */

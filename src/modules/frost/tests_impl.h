@@ -187,9 +187,186 @@ static void frost_trusted_dealer_test_internal(void) {
 }
 REPEAT_TEST(frost_trusted_dealer_test)
 
+/* Fixed-value test of the tweak cache functions (BIP 445 TweakCtxInit and
+ * ApplyTweak). The expected values have been verified against the BIP 445
+ * Python reference implementation. */
+static void frost_tweak_vector_test(void) {
+    static const unsigned char thresh_pk33[33] = {
+        0x02, 0x84, 0xbf, 0x75, 0x62, 0x26, 0x2b, 0xbd, 0x69, 0x40, 0x08, 0x57,
+        0x48, 0xf3, 0xbe, 0x6a, 0xfa, 0x52, 0xae, 0x31, 0x71, 0x55, 0x18, 0x1e,
+        0xce, 0x31, 0xb6, 0x63, 0x51, 0xcc, 0xff, 0xa4, 0xb0
+    };
+    static const unsigned char thresh_pk33_odd[33] = {
+        0x03, 0x84, 0xbf, 0x75, 0x62, 0x26, 0x2b, 0xbd, 0x69, 0x40, 0x08, 0x57,
+        0x48, 0xf3, 0xbe, 0x6a, 0xfa, 0x52, 0xae, 0x31, 0x71, 0x55, 0x18, 0x1e,
+        0xce, 0x31, 0xb6, 0x63, 0x51, 0xcc, 0xff, 0xa4, 0xb0
+    };
+    /* xonly(thresh_pk) */
+    static const unsigned char expected0[32] = {
+        0x84, 0xbf, 0x75, 0x62, 0x26, 0x2b, 0xbd, 0x69, 0x40, 0x08, 0x57, 0x48,
+        0xf3, 0xbe, 0x6a, 0xfa, 0x52, 0xae, 0x31, 0x71, 0x55, 0x18, 0x1e, 0xce,
+        0x31, 0xb6, 0x63, 0x51, 0xcc, 0xff, 0xa4, 0xb0
+    };
+    /* after xonly tweak 0x02...02 */
+    static const unsigned char expected1[32] = {
+        0x55, 0xd2, 0xac, 0xd9, 0x3c, 0xcd, 0x26, 0x82, 0xc7, 0x49, 0xd5, 0x97,
+        0xaf, 0x74, 0x26, 0x72, 0x6d, 0x31, 0x65, 0x42, 0x62, 0x04, 0x70, 0x8b,
+        0xe4, 0xaa, 0x8e, 0x81, 0xe2, 0xbb, 0x8c, 0xd4
+    };
+    /* after plain tweak 0x03...03 */
+    static const unsigned char expected2[32] = {
+        0xdb, 0x5f, 0x9c, 0x2e, 0x60, 0xeb, 0xfb, 0x9e, 0x91, 0x74, 0xaa, 0xf9,
+        0x0c, 0xa2, 0xab, 0x51, 0x8b, 0xb4, 0x9a, 0x56, 0x75, 0xd6, 0x36, 0x50,
+        0x1d, 0x2f, 0x05, 0x84, 0x31, 0x54, 0xb8, 0x41
+    };
+    /* after xonly tweak 0x04...04 */
+    static const unsigned char expected3[32] = {
+        0xc8, 0xf3, 0x62, 0xf9, 0x68, 0x68, 0x60, 0xba, 0x45, 0x75, 0xc8, 0xd8,
+        0xb2, 0x31, 0xb9, 0xcd, 0xed, 0x9e, 0x87, 0xec, 0x3a, 0x85, 0xff, 0x53,
+        0x1a, 0x98, 0x2e, 0xd1, 0xb4, 0x70, 0xae, 0xfd
+    };
+    secp256k1_pubkey thresh_pk;
+    secp256k1_frost_tweak_cache cache;
+    secp256k1_xonly_pubkey tweaked_pk;
+    unsigned char tweak[32];
+    unsigned char out32[32];
+
+    /* Even-Y base point. */
+    CHECK(secp256k1_ec_pubkey_parse(CTX, &thresh_pk, thresh_pk33, 33) == 1);
+    CHECK(secp256k1_frost_tweak_cache_init(CTX, &cache, &thresh_pk) == 1);
+    CHECK(secp256k1_frost_tweaked_pubkey_get(CTX, &tweaked_pk, &cache) == 1);
+    CHECK(secp256k1_xonly_pubkey_serialize(CTX, out32, &tweaked_pk) == 1);
+    CHECK(secp256k1_memcmp_var(out32, expected0, 32) == 0);
+
+    memset(tweak, 0x02, 32);
+    CHECK(secp256k1_frost_pubkey_xonly_tweak_add(CTX, &tweaked_pk, &cache, tweak) == 1);
+    CHECK(secp256k1_xonly_pubkey_serialize(CTX, out32, &tweaked_pk) == 1);
+    CHECK(secp256k1_memcmp_var(out32, expected1, 32) == 0);
+
+    memset(tweak, 0x03, 32);
+    CHECK(secp256k1_frost_pubkey_ec_tweak_add(CTX, &tweaked_pk, &cache, tweak) == 1);
+    CHECK(secp256k1_xonly_pubkey_serialize(CTX, out32, &tweaked_pk) == 1);
+    CHECK(secp256k1_memcmp_var(out32, expected2, 32) == 0);
+
+    memset(tweak, 0x04, 32);
+    CHECK(secp256k1_frost_pubkey_xonly_tweak_add(CTX, &tweaked_pk, &cache, tweak) == 1);
+    CHECK(secp256k1_xonly_pubkey_serialize(CTX, out32, &tweaked_pk) == 1);
+    CHECK(secp256k1_memcmp_var(out32, expected3, 32) == 0);
+
+    /* Odd-Y encoding of the same base point: x-only normalization makes the
+     * result of an xonly tweak identical to the even-Y base point. */
+    CHECK(secp256k1_ec_pubkey_parse(CTX, &thresh_pk, thresh_pk33_odd, 33) == 1);
+    CHECK(secp256k1_frost_tweak_cache_init(CTX, &cache, &thresh_pk) == 1);
+    memset(tweak, 0x02, 32);
+    CHECK(secp256k1_frost_pubkey_xonly_tweak_add(CTX, &tweaked_pk, &cache, tweak) == 1);
+    CHECK(secp256k1_xonly_pubkey_serialize(CTX, out32, &tweaked_pk) == 1);
+    CHECK(secp256k1_memcmp_var(out32, expected1, 32) == 0);
+}
+
+static void frost_tweak_test_internal(void) {
+    /* The curve order n; any tweak >= n is out of range. */
+    static const unsigned char order32[32] = {
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xfe, 0xba, 0xae, 0xdc, 0xe6, 0xaf, 0x48, 0xa0, 0x3b,
+        0xbf, 0xd2, 0x5e, 0x8c, 0xd0, 0x36, 0x41, 0x41
+    };
+    unsigned char sk[32];
+    secp256k1_pubkey thresh_pk, invalid_pk;
+    secp256k1_frost_tweak_cache cache, invalid_cache;
+    secp256k1_xonly_pubkey tweaked_pk;
+    unsigned char tweak[32];
+    int i;
+
+    memset(&invalid_pk, 0, sizeof(invalid_pk));
+    memset(&invalid_cache, 0, sizeof(invalid_cache));
+    testutil_random_scalar_order_b32(sk);
+    CHECK(secp256k1_ec_pubkey_create(CTX, &thresh_pk, sk) == 1);
+    CHECK(secp256k1_frost_tweak_cache_init(CTX, &cache, &thresh_pk) == 1);
+
+    /* NULL and invalid argument coverage. */
+    CHECK_ILLEGAL(CTX, secp256k1_frost_tweak_cache_init(CTX, NULL, &thresh_pk));
+    {
+        /* tweak_cache_init wipes the cache before checking arguments. */
+        secp256k1_frost_tweak_cache tmp_cache = cache;
+        CHECK_ILLEGAL(CTX, secp256k1_frost_tweak_cache_init(CTX, &tmp_cache, NULL));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_tweak_cache_init(CTX, &tmp_cache, &invalid_pk));
+    }
+    CHECK_ILLEGAL(CTX, secp256k1_frost_tweaked_pubkey_get(CTX, NULL, &cache));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_tweaked_pubkey_get(CTX, &tweaked_pk, NULL));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_tweaked_pubkey_get(CTX, &tweaked_pk, &invalid_cache));
+    testrand256(tweak);
+    {
+        secp256k1_frost_tweak_cache tmp_cache = cache;
+        CHECK_ILLEGAL(CTX, secp256k1_frost_pubkey_xonly_tweak_add(CTX, &tweaked_pk, NULL, tweak));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_pubkey_xonly_tweak_add(CTX, &tweaked_pk, &tmp_cache, NULL));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_pubkey_xonly_tweak_add(CTX, &tweaked_pk, &invalid_cache, tweak));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_pubkey_ec_tweak_add(CTX, &tweaked_pk, NULL, tweak));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_pubkey_ec_tweak_add(CTX, &tweaked_pk, &tmp_cache, NULL));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_pubkey_ec_tweak_add(CTX, &tweaked_pk, &invalid_cache, tweak));
+        CHECK(secp256k1_memcmp_var(tmp_cache.data, cache.data, sizeof(cache.data)) == 0);
+    }
+
+    /* Apply a chain of random xonly/plain tweaks and cross-check each step:
+     * the frost tweak must match secp256k1_xonly_pubkey_tweak_add applied to
+     * xonly(current Q) or secp256k1_ec_pubkey_tweak_add applied to the full
+     * current Q, respectively. The reference point ref_pk tracks the full
+     * current Q. */
+    {
+        secp256k1_pubkey ref_pk = thresh_pk;
+
+        for (i = 0; i < 8; i++) {
+            secp256k1_xonly_pubkey ref_xonly;
+            unsigned char out32[32], ref32[32];
+
+            testrand256(tweak);
+            if (testrand_bits(1)) {
+                CHECK(secp256k1_frost_pubkey_xonly_tweak_add(CTX, &tweaked_pk, &cache, tweak) == 1);
+                CHECK(secp256k1_xonly_pubkey_from_pubkey(CTX, &ref_xonly, NULL, &ref_pk) == 1);
+                CHECK(secp256k1_xonly_pubkey_tweak_add(CTX, &ref_pk, &ref_xonly, tweak) == 1);
+            } else {
+                CHECK(secp256k1_frost_pubkey_ec_tweak_add(CTX, &tweaked_pk, &cache, tweak) == 1);
+                CHECK(secp256k1_ec_pubkey_tweak_add(CTX, &ref_pk, tweak) == 1);
+            }
+            CHECK(secp256k1_xonly_pubkey_serialize(CTX, out32, &tweaked_pk) == 1);
+            CHECK(secp256k1_xonly_pubkey_from_pubkey(CTX, &ref_xonly, NULL, &ref_pk) == 1);
+            CHECK(secp256k1_xonly_pubkey_serialize(CTX, ref32, &ref_xonly) == 1);
+            CHECK(secp256k1_memcmp_var(out32, ref32, 32) == 0);
+
+            /* tweaked_pubkey_get agrees with the tweak_add output. */
+            CHECK(secp256k1_frost_tweaked_pubkey_get(CTX, &tweaked_pk, &cache) == 1);
+            CHECK(secp256k1_xonly_pubkey_serialize(CTX, ref32, &tweaked_pk) == 1);
+            CHECK(secp256k1_memcmp_var(out32, ref32, 32) == 0);
+        }
+    }
+
+    /* A failing tweak (out of range) must leave the cache unchanged: applying
+     * a known tweak after the failed one must give the same result as applying
+     * it to a cache that never saw the failed tweak. */
+    {
+        secp256k1_frost_tweak_cache failed_cache = cache;
+        secp256k1_frost_tweak_cache backup_cache = cache;
+        secp256k1_xonly_pubkey out_pk1, out_pk2;
+        unsigned char ser1[32], ser2[32];
+
+        CHECK(secp256k1_frost_pubkey_xonly_tweak_add(CTX, &tweaked_pk, &failed_cache, order32) == 0);
+        CHECK(secp256k1_frost_pubkey_ec_tweak_add(CTX, &tweaked_pk, &failed_cache, order32) == 0);
+        CHECK(secp256k1_memcmp_var(failed_cache.data, cache.data, sizeof(cache.data)) == 0);
+
+        testrand256(tweak);
+        CHECK(secp256k1_frost_pubkey_xonly_tweak_add(CTX, &out_pk1, &failed_cache, tweak) == 1);
+        CHECK(secp256k1_frost_pubkey_xonly_tweak_add(CTX, &out_pk2, &backup_cache, tweak) == 1);
+        CHECK(secp256k1_xonly_pubkey_serialize(CTX, ser1, &out_pk1) == 1);
+        CHECK(secp256k1_xonly_pubkey_serialize(CTX, ser2, &out_pk2) == 1);
+        CHECK(secp256k1_memcmp_var(ser1, ser2, 32) == 0);
+    }
+}
+REPEAT_TEST(frost_tweak_test)
+
 static const struct tf_test_entry tests_frost[] = {
     CASE1(frost_trusted_dealer_vector_test),
     CASE1(frost_trusted_dealer_test),
+    CASE1(frost_tweak_vector_test),
+    CASE1(frost_tweak_test),
 };
 
 #endif

@@ -349,4 +349,90 @@ int secp256k1_frost_threshold_info_validate(const secp256k1_context *ctx, const 
     return secp256k1_ge_eq_var(&pk, &derived);
 }
 
+int secp256k1_frost_tweak_cache_init(const secp256k1_context *ctx, secp256k1_frost_tweak_cache *cache, const secp256k1_pubkey *thresh_pk) {
+    secp256k1_frost_tweak_cache_internal cache_i = { 0 };
+
+    VERIFY_CHECK(ctx != NULL);
+    ARG_CHECK(cache != NULL);
+    memset(cache, 0, sizeof(*cache));
+    ARG_CHECK(thresh_pk != NULL);
+
+    if (!secp256k1_pubkey_load(ctx, &cache_i.pk, thresh_pk)) {
+        return 0;
+    }
+    /* Q = thresh_pk (parity is preserved), gacc = 1, tacc = 0. */
+    cache_i.thresh_pk = cache_i.pk;
+    secp256k1_scalar_set_int(&cache_i.tacc, 0);
+    cache_i.gacc_parity = 0;
+    secp256k1_frost_tweak_cache_save(cache, &cache_i);
+    return 1;
+}
+
+int secp256k1_frost_tweaked_pubkey_get(const secp256k1_context *ctx, secp256k1_xonly_pubkey *tweaked_pk, const secp256k1_frost_tweak_cache *cache) {
+    secp256k1_frost_tweak_cache_internal cache_i;
+
+    VERIFY_CHECK(ctx != NULL);
+    ARG_CHECK(tweaked_pk != NULL);
+    memset(tweaked_pk, 0, sizeof(*tweaked_pk));
+    ARG_CHECK(cache != NULL);
+
+    if (!secp256k1_frost_tweak_cache_load(ctx, &cache_i, cache)) {
+        return 0;
+    }
+    secp256k1_xonly_pubkey_save(tweaked_pk, &cache_i.pk);
+    return 1;
+}
+
+/* Implements ApplyTweak of BIP 445: computes Q' = g*Q + tweak*G where g = -1
+ * iff xonly is set and Q has odd Y, updates tacc = tweak + g*tacc and
+ * gacc_parity accordingly, and saves the result to the cache. On failure
+ * (tweak out of range or Q' is the point at infinity) the cache is left
+ * unchanged. */
+static int secp256k1_frost_pubkey_tweak_add_internal(const secp256k1_context *ctx, secp256k1_xonly_pubkey *tweaked_pk, secp256k1_frost_tweak_cache *cache, const unsigned char *tweak32, int xonly) {
+    secp256k1_frost_tweak_cache_internal cache_i;
+    secp256k1_scalar tweak;
+    int overflow = 0;
+
+    VERIFY_CHECK(ctx != NULL);
+    if (tweaked_pk != NULL) {
+        memset(tweaked_pk, 0, sizeof(*tweaked_pk));
+    }
+    ARG_CHECK(cache != NULL);
+    ARG_CHECK(tweak32 != NULL);
+
+    if (!secp256k1_frost_tweak_cache_load(ctx, &cache_i, cache)) {
+        return 0;
+    }
+    secp256k1_scalar_set_b32(&tweak, tweak32, &overflow);
+    if (overflow) {
+        return 0;
+    }
+    /* For xonly tweaking, g = -1 iff the current public key has odd Y. All
+     * modifications happen in the local cache_i and are only committed on
+     * success. */
+    if (xonly && secp256k1_extrakeys_ge_even_y(&cache_i.pk)) {
+        cache_i.gacc_parity ^= 1;
+        secp256k1_scalar_negate(&cache_i.tacc, &cache_i.tacc);
+    }
+    secp256k1_scalar_add(&cache_i.tacc, &cache_i.tacc, &tweak);
+    if (!secp256k1_eckey_pubkey_tweak_add(&cache_i.pk, &tweak)) {
+        return 0;
+    }
+    /* eckey_pubkey_tweak_add fails if the result is the point at infinity */
+    VERIFY_CHECK(!secp256k1_ge_is_infinity(&cache_i.pk));
+    secp256k1_frost_tweak_cache_save(cache, &cache_i);
+    if (tweaked_pk != NULL) {
+        secp256k1_xonly_pubkey_save(tweaked_pk, &cache_i.pk);
+    }
+    return 1;
+}
+
+int secp256k1_frost_pubkey_ec_tweak_add(const secp256k1_context *ctx, secp256k1_xonly_pubkey *tweaked_pk, secp256k1_frost_tweak_cache *cache, const unsigned char *tweak32) {
+    return secp256k1_frost_pubkey_tweak_add_internal(ctx, tweaked_pk, cache, tweak32, 0);
+}
+
+int secp256k1_frost_pubkey_xonly_tweak_add(const secp256k1_context *ctx, secp256k1_xonly_pubkey *tweaked_pk, secp256k1_frost_tweak_cache *cache, const unsigned char *tweak32) {
+    return secp256k1_frost_pubkey_tweak_add_internal(ctx, tweaked_pk, cache, tweak32, 1);
+}
+
 #endif

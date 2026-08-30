@@ -10,6 +10,7 @@
 
 #include "../../../include/secp256k1.h"
 #include "../../../include/secp256k1_frost.h"
+#include "../../../include/secp256k1_schnorrsig.h"
 
 #include "keygen.h"
 #include "session.h"
@@ -680,6 +681,621 @@ static void frost_nonce_test_internal(void) {
 }
 REPEAT_TEST(frost_nonce_test)
 
+/* Fixed-value tests of a full signing session (BIP 445 GetSessionValues,
+ * Sign, PartialSigVerify and PartialSigAgg) with threshold_seckey32 =
+ * 0x0102...20, n = 5, t = 3, signers with ids {0, 2, 4} and msg =
+ * "BIP 445 phase 6 anchor". The expected values have been verified against
+ * the BIP 445 Python reference implementation. */
+static void frost_sign_vector_test(void) {
+    static const unsigned char msg[] = "BIP 445 phase 6 anchor";
+    static const unsigned char expected_pubnonce0[66] = {
+        0x03, 0x74, 0x8a, 0x28, 0x3e, 0x69, 0x78, 0x74, 0x88, 0x70, 0xff, 0x3e,
+        0x30, 0x30, 0xe8, 0x1c, 0x69, 0x9c, 0x2b, 0xad, 0x22, 0x1c, 0xec, 0x8c,
+        0xd8, 0xb4, 0xaf, 0x87, 0xfb, 0xae, 0x20, 0x1e, 0xf1, 0x03, 0x3b, 0x3e,
+        0xa4, 0x7d, 0xf6, 0xca, 0x58, 0x6c, 0x78, 0x8c, 0x79, 0x4f, 0x86, 0x3d,
+        0x7c, 0xbb, 0x11, 0x27, 0x74, 0x95, 0xc6, 0x9a, 0x8d, 0x85, 0x81, 0x44,
+        0x53, 0xf9, 0xb3, 0x1d, 0x99, 0x3a
+    };
+    static const unsigned char expected_pubnonce2[66] = {
+        0x02, 0xbc, 0xa1, 0x24, 0x83, 0x98, 0x22, 0x6f, 0xef, 0xcb, 0x5e, 0x3f,
+        0x28, 0xd6, 0x9b, 0x4b, 0x69, 0xf7, 0x12, 0xf3, 0xde, 0xe4, 0xca, 0x62,
+        0xb0, 0xcb, 0xe9, 0xc8, 0xd0, 0x9c, 0x62, 0x33, 0x7a, 0x02, 0x31, 0xc1,
+        0x8e, 0xd3, 0xc6, 0x57, 0x91, 0xf7, 0x01, 0x10, 0xde, 0x63, 0x50, 0x43,
+        0xfb, 0xc6, 0x98, 0x1f, 0x71, 0xe3, 0x52, 0x90, 0x61, 0x98, 0x7f, 0x75,
+        0x3a, 0x10, 0x48, 0x7f, 0x45, 0x20
+    };
+    static const unsigned char expected_pubnonce4[66] = {
+        0x02, 0xf1, 0x7c, 0xe6, 0xbd, 0x2d, 0xe9, 0x97, 0x81, 0x5d, 0xdd, 0xb6,
+        0x5d, 0x44, 0xea, 0x8c, 0x24, 0xfc, 0x6d, 0xd6, 0x41, 0xef, 0x0c, 0xc6,
+        0x53, 0xa5, 0x1b, 0x82, 0x2d, 0xab, 0x86, 0x23, 0x61, 0x03, 0xb9, 0x56,
+        0x14, 0xc7, 0xb2, 0xea, 0x79, 0x58, 0x9b, 0x3c, 0xb7, 0xc7, 0x47, 0x0f,
+        0x9f, 0xf7, 0x3e, 0xe3, 0x57, 0x83, 0xcb, 0x9b, 0x7f, 0x0d, 0xf4, 0x8f,
+        0xb0, 0x64, 0x3f, 0xdd, 0x74, 0xb1
+    };
+    static const unsigned char expected_aggnonce[66] = {
+        0x03, 0xd8, 0x6c, 0xa2, 0xd4, 0xd8, 0x0b, 0x3e, 0xe6, 0xdf, 0xf7, 0xfc,
+        0xab, 0x19, 0xb1, 0xf8, 0x60, 0x61, 0x8b, 0xd3, 0x0a, 0xbc, 0x2a, 0xe9,
+        0x8d, 0x51, 0xb3, 0x7a, 0x2c, 0x89, 0x2f, 0x38, 0xec, 0x02, 0x37, 0x03,
+        0x1d, 0x23, 0x71, 0x1b, 0xd0, 0x3b, 0x32, 0xb0, 0xab, 0x1f, 0xd2, 0x5e,
+        0xed, 0x30, 0xf1, 0xcf, 0xb8, 0x7f, 0x11, 0xb6, 0xa0, 0xc7, 0xb6, 0x01,
+        0x56, 0x93, 0x80, 0x2e, 0xda, 0x3e
+    };
+    static const unsigned char expected_psig0[32] = {
+        0xce, 0xa4, 0x74, 0xd1, 0xb8, 0xe3, 0x1b, 0xa3, 0xcd, 0x7a, 0xde, 0xe2,
+        0xe5, 0x61, 0x12, 0x9c, 0xb0, 0x97, 0x88, 0x9f, 0x41, 0xcc, 0xf3, 0xc6,
+        0x2b, 0x6e, 0x4f, 0x41, 0x63, 0x10, 0x00, 0x29
+    };
+    static const unsigned char expected_psig2[32] = {
+        0xaa, 0x89, 0xef, 0x0c, 0x22, 0xb6, 0xae, 0xa2, 0x6a, 0x18, 0x40, 0x3a,
+        0xc1, 0x2a, 0x5c, 0x4a, 0xfd, 0x84, 0x87, 0x89, 0x4e, 0xcd, 0x6b, 0x3e,
+        0x69, 0x6f, 0xb0, 0x85, 0xaf, 0x91, 0x0e, 0x11
+    };
+    static const unsigned char expected_psig4[32] = {
+        0x17, 0x73, 0xf9, 0x60, 0x68, 0x41, 0xd5, 0x3e, 0xe8, 0x49, 0x21, 0x39,
+        0xf6, 0xda, 0xdd, 0xf2, 0xe7, 0xfb, 0x0c, 0xa0, 0xe9, 0xe2, 0x00, 0xd7,
+        0x34, 0xea, 0x17, 0xb2, 0xfa, 0x6b, 0x77, 0x87
+    };
+    static const unsigned char expected_sig_a[64] = {
+        0x5f, 0x4f, 0x69, 0xac, 0xf5, 0x19, 0xbc, 0x24, 0x02, 0xeb, 0xe9, 0x1f,
+        0x9d, 0x54, 0xf9, 0x4c, 0xbc, 0xee, 0xd2, 0xc0, 0x62, 0x0b, 0x62, 0xa6,
+        0x9b, 0x2f, 0x18, 0x64, 0xea, 0xd1, 0xdb, 0x41, 0x90, 0xa2, 0x5d, 0x3e,
+        0x43, 0xdb, 0x9f, 0x85, 0x1f, 0xdc, 0x40, 0x57, 0x9d, 0x66, 0x4c, 0xdb,
+        0xdb, 0x68, 0x3f, 0xe2, 0xcb, 0x33, 0xbf, 0xa0, 0x09, 0xf5, 0xb8, 0xed,
+        0x3c, 0xd6, 0x44, 0x80
+    };
+    static const unsigned char expected_sig_b[64] = {
+        0x9e, 0x1f, 0x53, 0xfa, 0xdd, 0x44, 0x5d, 0x70, 0x34, 0x8b, 0xae, 0xa1,
+        0x98, 0xa3, 0x25, 0x9e, 0xd3, 0xef, 0xa9, 0x33, 0xcc, 0x0c, 0xe3, 0x25,
+        0xa5, 0xc0, 0x4d, 0xef, 0x1c, 0x75, 0xf8, 0x80, 0x8e, 0x7c, 0x0d, 0xa7,
+        0x3c, 0x29, 0xa2, 0x08, 0x68, 0xcf, 0x0f, 0x8b, 0x85, 0xbf, 0x17, 0xbf,
+        0xa4, 0x44, 0xda, 0xa5, 0x23, 0x38, 0x88, 0x6d, 0x7f, 0xe5, 0x7e, 0x8b,
+        0x92, 0x7e, 0xa4, 0xfe
+    };
+    static const unsigned char expected_tweaked_pk_b[32] = {
+        0x55, 0xd2, 0xac, 0xd9, 0x3c, 0xcd, 0x26, 0x82, 0xc7, 0x49, 0xd5, 0x97,
+        0xaf, 0x74, 0x26, 0x72, 0x6d, 0x31, 0x65, 0x42, 0x62, 0x04, 0x70, 0x8b,
+        0xe4, 0xaa, 0x8e, 0x81, 0xe2, 0xbb, 0x8c, 0xd4
+    };
+    const unsigned char * const expected_pubnonces[3] = {
+        expected_pubnonce0, expected_pubnonce2, expected_pubnonce4
+    };
+    const unsigned char * const expected_psigs[3] = {
+        expected_psig0, expected_psig2, expected_psig4
+    };
+    static const uint32_t ids[3] = { 0, 2, 4 };
+    unsigned char thresh_sk[32];
+    unsigned char secshares[5 * 32];
+    secp256k1_pubkey thresh_pk;
+    secp256k1_pubkey pubshares[5];
+    secp256k1_pubkey signer_pubshares[3];
+    secp256k1_frost_secnonce secnonce[3];
+    secp256k1_frost_pubnonce pubnonce[3];
+    const secp256k1_frost_pubnonce *pubnonce_ptrs[3];
+    secp256k1_frost_partial_sig psig[3];
+    const secp256k1_frost_partial_sig *psig_ptrs[3];
+    secp256k1_frost_aggnonce aggnonce;
+    secp256k1_frost_tweak_cache cache;
+    secp256k1_frost_session session;
+    secp256k1_xonly_pubkey xonly_pk, tweaked_pk;
+    unsigned char rand[32];
+    unsigned char thresh_pk32[32];
+    unsigned char pk32[32];
+    unsigned char buf[66];
+    unsigned char sig64[64];
+    unsigned char tweak[32];
+    size_t i;
+
+    for (i = 0; i < 32; i++) {
+        thresh_sk[i] = (unsigned char)(i + 1);
+    }
+    CHECK(secp256k1_frost_trusted_dealer_keygen(CTX, secshares, &thresh_pk, pubshares, 5, 3, thresh_sk) == 1);
+    CHECK(secp256k1_xonly_pubkey_from_pubkey(CTX, &xonly_pk, NULL, &thresh_pk) == 1);
+    CHECK(secp256k1_xonly_pubkey_serialize(CTX, thresh_pk32, &xonly_pk) == 1);
+    for (i = 0; i < 3; i++) {
+        signer_pubshares[i] = pubshares[ids[i]];
+        pubnonce_ptrs[i] = &pubnonce[i];
+        psig_ptrs[i] = &psig[i];
+    }
+
+    /* Case A: no tweaks. */
+    CHECK(secp256k1_frost_tweak_cache_init(CTX, &cache, &thresh_pk) == 1);
+    for (i = 0; i < 3; i++) {
+        memset(rand, 0xa0 + i, 32);
+        CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce[i], &pubnonce[i], rand, &secshares[32 * ids[i]], &signer_pubshares[i], thresh_pk32, msg, sizeof(msg) - 1, NULL, 0) == 1);
+        CHECK(secp256k1_frost_pubnonce_serialize(CTX, buf, &pubnonce[i]) == 1);
+        CHECK(secp256k1_memcmp_var(buf, expected_pubnonces[i], 66) == 0);
+    }
+    CHECK(secp256k1_frost_nonce_agg(CTX, &aggnonce, NULL, pubnonce_ptrs, 3) == 1);
+    CHECK(secp256k1_frost_aggnonce_serialize(CTX, buf, &aggnonce) == 1);
+    CHECK(secp256k1_memcmp_var(buf, expected_aggnonce, 66) == 0);
+
+    CHECK(secp256k1_frost_session_init(CTX, &session, &aggnonce, ids, signer_pubshares, 3, 5, 3, &cache, msg, sizeof(msg) - 1) == 1);
+    for (i = 0; i < 3; i++) {
+        CHECK(secp256k1_frost_sign(CTX, &psig[i], &secnonce[i], &secshares[32 * ids[i]], &session, ids, signer_pubshares, 3, ids[i]) == 1);
+        CHECK(secp256k1_frost_partial_sig_serialize(CTX, buf, &psig[i]) == 1);
+        CHECK(secp256k1_memcmp_var(buf, expected_psigs[i], 32) == 0);
+        CHECK(secp256k1_frost_partial_sig_verify(CTX, &psig[i], &pubnonce[i], &signer_pubshares[i], &session, ids, 3, i) == 1);
+    }
+    CHECK(secp256k1_frost_partial_sig_agg(CTX, sig64, NULL, &session, psig_ptrs, 3) == 1);
+    CHECK(secp256k1_memcmp_var(sig64, expected_sig_a, 64) == 0);
+    CHECK(secp256k1_schnorrsig_verify(CTX, sig64, msg, sizeof(msg) - 1, &xonly_pk) == 1);
+
+    /* Case B: one xonly tweak 0x02...02 applied to the tweak cache. The
+     * session inputs (and thus the nonces) are identical to case A. */
+    memset(tweak, 0x02, 32);
+    CHECK(secp256k1_frost_pubkey_xonly_tweak_add(CTX, &tweaked_pk, &cache, tweak) == 1);
+    CHECK(secp256k1_xonly_pubkey_serialize(CTX, pk32, &tweaked_pk) == 1);
+    CHECK(secp256k1_memcmp_var(pk32, expected_tweaked_pk_b, 32) == 0);
+    for (i = 0; i < 3; i++) {
+        memset(rand, 0xa0 + i, 32);
+        CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce[i], &pubnonce[i], rand, &secshares[32 * ids[i]], &signer_pubshares[i], thresh_pk32, msg, sizeof(msg) - 1, NULL, 0) == 1);
+    }
+    CHECK(secp256k1_frost_session_init(CTX, &session, &aggnonce, ids, signer_pubshares, 3, 5, 3, &cache, msg, sizeof(msg) - 1) == 1);
+    for (i = 0; i < 3; i++) {
+        CHECK(secp256k1_frost_sign(CTX, &psig[i], &secnonce[i], &secshares[32 * ids[i]], &session, ids, signer_pubshares, 3, ids[i]) == 1);
+        CHECK(secp256k1_frost_partial_sig_verify(CTX, &psig[i], &pubnonce[i], &signer_pubshares[i], &session, ids, 3, i) == 1);
+    }
+    CHECK(secp256k1_frost_partial_sig_agg(CTX, sig64, NULL, &session, psig_ptrs, 3) == 1);
+    CHECK(secp256k1_memcmp_var(sig64, expected_sig_b, 64) == 0);
+    CHECK(secp256k1_schnorrsig_verify(CTX, sig64, msg, sizeof(msg) - 1, &tweaked_pk) == 1);
+}
+
+/* Fixed-value tests of deterministic signing (BIP 445 DeterministicSign) with
+ * threshold_seckey32 = 0x0102...20, n = 3, t = 1 and msg =
+ * "BIP 445 phase 6 anchor". With t = 1, every secret share equals the
+ * threshold secret and every pubshare equals the threshold public key. The
+ * expected values have been verified against the BIP 445 Python reference
+ * implementation. */
+static void frost_det_sign_vector_test(void) {
+    static const unsigned char msg[] = "BIP 445 phase 6 anchor";
+    static const unsigned char expected_det_pubnonce_c[66] = {
+        0x03, 0x9d, 0x34, 0xba, 0xb5, 0x4f, 0xf0, 0x63, 0xeb, 0xa8, 0x34, 0xa8,
+        0xbf, 0x4f, 0xbf, 0x51, 0x72, 0xda, 0xe8, 0xdc, 0x5c, 0x4f, 0x3d, 0xf6,
+        0xe3, 0x9f, 0xd9, 0xd5, 0x1d, 0xc9, 0x25, 0x93, 0x2e, 0x02, 0xc5, 0x62,
+        0x90, 0x0e, 0x2f, 0x3b, 0x59, 0xa3, 0x5d, 0x70, 0x4a, 0xdd, 0xf1, 0xea,
+        0xed, 0xfc, 0x40, 0x00, 0x59, 0xae, 0xd3, 0x36, 0x6b, 0x20, 0x7b, 0xea,
+        0x96, 0xf9, 0xce, 0xd9, 0x3b, 0xeb
+    };
+    static const unsigned char expected_det_psig_c[32] = {
+        0x80, 0x67, 0x74, 0x87, 0xff, 0x6c, 0x1a, 0xdd, 0xee, 0x7a, 0x29, 0xbf,
+        0x69, 0x3c, 0x8c, 0xee, 0x89, 0x7e, 0xed, 0x9c, 0x60, 0x3c, 0x05, 0x86,
+        0x2d, 0x95, 0x98, 0x1e, 0x74, 0x44, 0x4e, 0xb4
+    };
+    static const unsigned char expected_pubnonce_d0[66] = {
+        0x02, 0x8b, 0xde, 0xef, 0x70, 0x39, 0x48, 0x77, 0x04, 0xa3, 0xd6, 0xdd,
+        0xe6, 0x46, 0xd0, 0x88, 0xe0, 0x29, 0x80, 0x66, 0x96, 0xd4, 0x4a, 0xa0,
+        0xd9, 0x75, 0x4a, 0x41, 0xbd, 0x4d, 0x91, 0x6c, 0xd9, 0x03, 0x75, 0xa8,
+        0x5e, 0x0b, 0x0a, 0xfe, 0x4a, 0xf7, 0x53, 0xdf, 0x09, 0x5c, 0x0e, 0xc8,
+        0x7b, 0xa9, 0x75, 0xfa, 0x74, 0x4e, 0x00, 0x3c, 0x6d, 0x7a, 0xd7, 0x49,
+        0xc2, 0x13, 0xb3, 0xc3, 0xc6, 0x1e
+    };
+    static const unsigned char expected_pubnonce_d1[66] = {
+        0x02, 0x1e, 0x05, 0xfb, 0xf1, 0xa2, 0x33, 0x08, 0xf8, 0xc5, 0x67, 0xc4,
+        0x87, 0x3a, 0x8a, 0xcf, 0x1c, 0x9b, 0xc9, 0x88, 0xcb, 0x18, 0x10, 0x18,
+        0x5f, 0xd8, 0x45, 0x06, 0xcd, 0xe2, 0x6d, 0x6c, 0x1c, 0x02, 0x00, 0x4e,
+        0x9e, 0x9c, 0xea, 0x6c, 0x1e, 0x11, 0x56, 0x6a, 0x25, 0x2f, 0x12, 0x7d,
+        0x52, 0xd7, 0xe4, 0x30, 0xb8, 0xe5, 0xe2, 0x21, 0x24, 0x52, 0x4c, 0x5f,
+        0xe7, 0x2f, 0xc1, 0xa0, 0x8e, 0x02
+    };
+    static const unsigned char expected_psig_d1[32] = {
+        0x3d, 0xdd, 0xe1, 0x1e, 0x87, 0xab, 0x4b, 0xd7, 0x3e, 0x65, 0xf3, 0x71,
+        0x79, 0x62, 0x23, 0xac, 0x06, 0x1a, 0x13, 0x4f, 0x2a, 0x08, 0xb5, 0xce,
+        0x1e, 0x7b, 0x93, 0x8b, 0x14, 0x82, 0x2e, 0x0c
+    };
+    static const unsigned char expected_sig_d[64] = {
+        0xaa, 0xd7, 0x30, 0xc9, 0x2e, 0xb6, 0x51, 0x17, 0x59, 0xd7, 0x35, 0x84,
+        0x31, 0x15, 0x0d, 0x4a, 0x08, 0x26, 0x47, 0x29, 0xe1, 0xb3, 0x3e, 0x96,
+        0x93, 0xbe, 0x5b, 0xf7, 0x8b, 0x06, 0x0a, 0xea, 0xa8, 0xd7, 0xfa, 0xfc,
+        0x09, 0x26, 0x3d, 0x80, 0x4b, 0xd3, 0x67, 0x74, 0xe5, 0xcb, 0x33, 0xdd,
+        0xaf, 0xd1, 0x90, 0x1b, 0x54, 0x53, 0x3d, 0xb2, 0x43, 0x3b, 0x0f, 0xf7,
+        0xcf, 0x0a, 0xcc, 0xda
+    };
+    unsigned char thresh_sk[32];
+    unsigned char secshares[3 * 32];
+    secp256k1_pubkey thresh_pk;
+    secp256k1_pubkey pubshares[3];
+    secp256k1_frost_tweak_cache cache;
+    secp256k1_frost_session session;
+    secp256k1_frost_aggnonce aggnonce;
+    secp256k1_xonly_pubkey xonly_pk;
+    unsigned char pk32[32];
+    unsigned char buf[66];
+    unsigned char sig64[64];
+    size_t i;
+
+    for (i = 0; i < 32; i++) {
+        thresh_sk[i] = (unsigned char)(i + 1);
+    }
+    CHECK(secp256k1_frost_trusted_dealer_keygen(CTX, secshares, &thresh_pk, pubshares, 3, 1, thresh_sk) == 1);
+    CHECK(secp256k1_frost_tweak_cache_init(CTX, &cache, &thresh_pk) == 1);
+    CHECK(secp256k1_xonly_pubkey_from_pubkey(CTX, &xonly_pk, NULL, &thresh_pk) == 1);
+    CHECK(secp256k1_xonly_pubkey_serialize(CTX, pk32, &xonly_pk) == 1);
+
+    /* Case C: sole signer with id = 2, aggothernonce = NULL, aux_rand =
+     * 0x77...77. */
+    {
+        static const uint32_t ids[1] = { 2 };
+        secp256k1_frost_partial_sig psig;
+        const secp256k1_frost_partial_sig *psig_ptrs[1] = { &psig };
+        secp256k1_frost_pubnonce pubnonce;
+        const secp256k1_frost_pubnonce *pubnonce_ptrs[1] = { &pubnonce };
+        unsigned char aux_rand[32];
+
+        memset(aux_rand, 0x77, 32);
+        CHECK(secp256k1_frost_deterministic_sign(CTX, &psig, &pubnonce, &secshares[2 * 32], 2, NULL, ids, &pubshares[2], 1, 3, 1, &cache, msg, sizeof(msg) - 1, aux_rand) == 1);
+        CHECK(secp256k1_frost_pubnonce_serialize(CTX, buf, &pubnonce) == 1);
+        CHECK(secp256k1_memcmp_var(buf, expected_det_pubnonce_c, 66) == 0);
+        CHECK(secp256k1_frost_partial_sig_serialize(CTX, buf, &psig) == 1);
+        CHECK(secp256k1_memcmp_var(buf, expected_det_psig_c, 32) == 0);
+
+        /* The coordinator aggregates the single pubnonce and verifies and
+         * aggregates the partial signature. */
+        CHECK(secp256k1_frost_nonce_agg(CTX, &aggnonce, NULL, pubnonce_ptrs, 1) == 1);
+        CHECK(secp256k1_frost_session_init(CTX, &session, &aggnonce, ids, &pubshares[2], 1, 3, 1, &cache, msg, sizeof(msg) - 1) == 1);
+        CHECK(secp256k1_frost_partial_sig_verify(CTX, &psig, &pubnonce, &pubshares[2], &session, ids, 1, 0) == 1);
+        CHECK(secp256k1_frost_partial_sig_agg(CTX, sig64, NULL, &session, psig_ptrs, 1) == 1);
+        CHECK(secp256k1_schnorrsig_verify(CTX, sig64, msg, sizeof(msg) - 1, &xonly_pk) == 1);
+    }
+
+    /* Case D: u = 2, ids = {0, 1}, no aux_rand. Signer 0 uses frost_nonce_gen
+     * with rand = 0xd0...d0; signer 1 uses frost_deterministic_sign with
+     * aggothernonce = nonce_agg([pubnonce of signer 0]). */
+    {
+        static const uint32_t ids[2] = { 0, 1 };
+        secp256k1_pubkey signer_pubshares[2];
+        secp256k1_frost_secnonce secnonce;
+        secp256k1_frost_pubnonce pubnonce[2];
+        const secp256k1_frost_pubnonce *pubnonce_ptrs[2] = { &pubnonce[0], &pubnonce[1] };
+        secp256k1_frost_partial_sig psig[2];
+        const secp256k1_frost_partial_sig *psig_ptrs[2] = { &psig[0], &psig[1] };
+        secp256k1_frost_aggnonce aggothernonce;
+        unsigned char rand[32];
+
+        signer_pubshares[0] = pubshares[0];
+        signer_pubshares[1] = pubshares[1];
+
+        memset(rand, 0xd0, 32);
+        CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce, &pubnonce[0], rand, &secshares[0], &pubshares[0], pk32, msg, sizeof(msg) - 1, NULL, 0) == 1);
+        CHECK(secp256k1_frost_pubnonce_serialize(CTX, buf, &pubnonce[0]) == 1);
+        CHECK(secp256k1_memcmp_var(buf, expected_pubnonce_d0, 66) == 0);
+        CHECK(secp256k1_frost_nonce_agg(CTX, &aggothernonce, NULL, pubnonce_ptrs, 1) == 1);
+        CHECK(secp256k1_frost_deterministic_sign(CTX, &psig[1], &pubnonce[1], &secshares[32], 1, &aggothernonce, ids, signer_pubshares, 2, 3, 1, &cache, msg, sizeof(msg) - 1, NULL) == 1);
+        CHECK(secp256k1_frost_pubnonce_serialize(CTX, buf, &pubnonce[1]) == 1);
+        CHECK(secp256k1_memcmp_var(buf, expected_pubnonce_d1, 66) == 0);
+        CHECK(secp256k1_frost_partial_sig_serialize(CTX, buf, &psig[1]) == 1);
+        CHECK(secp256k1_memcmp_var(buf, expected_psig_d1, 32) == 0);
+
+        CHECK(secp256k1_frost_nonce_agg(CTX, &aggnonce, NULL, pubnonce_ptrs, 2) == 1);
+        CHECK(secp256k1_frost_session_init(CTX, &session, &aggnonce, ids, signer_pubshares, 2, 3, 1, &cache, msg, sizeof(msg) - 1) == 1);
+        CHECK(secp256k1_frost_sign(CTX, &psig[0], &secnonce, &secshares[0], &session, ids, signer_pubshares, 2, 0) == 1);
+        CHECK(secp256k1_frost_partial_sig_verify(CTX, &psig[0], &pubnonce[0], &signer_pubshares[0], &session, ids, 2, 0) == 1);
+        CHECK(secp256k1_frost_partial_sig_verify(CTX, &psig[1], &pubnonce[1], &signer_pubshares[1], &session, ids, 2, 1) == 1);
+        CHECK(secp256k1_frost_partial_sig_agg(CTX, sig64, NULL, &session, psig_ptrs, 2) == 1);
+        CHECK(secp256k1_memcmp_var(sig64, expected_sig_d, 64) == 0);
+        CHECK(secp256k1_schnorrsig_verify(CTX, sig64, msg, sizeof(msg) - 1, &xonly_pk) == 1);
+    }
+}
+
+#define FROST_SIGN_TEST_MAX_N 8
+
+/* Runs a randomized full signing round: trusted-dealer keygen, random signer
+ * subset, random tweak chain (xonly and plain), random message length
+ * (including 0 and > 32), nonce gen/agg, session init, sign, partial sig
+ * verify and aggregation with a final BIP340 verification against the tweaked
+ * threshold public key. Also covers the failure paths of the signing API. */
+static void frost_sign_test_internal(void) {
+    unsigned char thresh_sk[32];
+    unsigned char secshares[FROST_SIGN_TEST_MAX_N * 32];
+    secp256k1_pubkey thresh_pk;
+    secp256k1_pubkey pubshares[FROST_SIGN_TEST_MAX_N];
+    secp256k1_pubkey signer_pubshares[FROST_SIGN_TEST_MAX_N];
+    uint32_t ids_all[FROST_SIGN_TEST_MAX_N];
+    uint32_t ids[FROST_SIGN_TEST_MAX_N];
+    secp256k1_frost_secnonce secnonce[FROST_SIGN_TEST_MAX_N];
+    secp256k1_frost_pubnonce pubnonce[FROST_SIGN_TEST_MAX_N];
+    const secp256k1_frost_pubnonce *pubnonce_ptrs[FROST_SIGN_TEST_MAX_N];
+    secp256k1_frost_partial_sig psig[FROST_SIGN_TEST_MAX_N];
+    const secp256k1_frost_partial_sig *psig_ptrs[FROST_SIGN_TEST_MAX_N];
+    secp256k1_frost_aggnonce aggnonce;
+    secp256k1_frost_tweak_cache cache;
+    secp256k1_frost_session session;
+    secp256k1_xonly_pubkey tweaked_pk;
+    unsigned char msg[64];
+    unsigned char rand[32];
+    unsigned char pk32[32];
+    unsigned char sig64[64];
+    size_t n = 1 + testrand_int(FROST_SIGN_TEST_MAX_N);
+    uint32_t t = 1 + testrand_int((uint32_t)n);
+    size_t u = (size_t)t + testrand_int((uint32_t)(n - t + 1));
+    size_t msglen = testrand_int(sizeof(msg) + 1);
+    int with_pubshares = testrand_bits(1);
+    size_t i;
+    int j;
+
+    testutil_random_scalar_order_b32(thresh_sk);
+    testrand256(msg);
+    testrand256(&msg[32]);
+    CHECK(secp256k1_frost_trusted_dealer_keygen(CTX, secshares, &thresh_pk, pubshares, n, t, thresh_sk) == 1);
+
+    /* Random signer subset via Fisher-Yates shuffle. */
+    for (i = 0; i < n; i++) {
+        ids_all[i] = (uint32_t)i;
+    }
+    for (i = 0; i < n; i++) {
+        size_t sj = i + testrand_int((uint32_t)(n - i));
+        uint32_t tmp = ids_all[i];
+        ids_all[i] = ids_all[sj];
+        ids_all[sj] = tmp;
+    }
+    for (i = 0; i < u; i++) {
+        ids[i] = ids_all[i];
+        signer_pubshares[i] = pubshares[ids[i]];
+        pubnonce_ptrs[i] = &pubnonce[i];
+        psig_ptrs[i] = &psig[i];
+    }
+
+    /* Random tweak chain of up to 3 xonly/plain tweaks. */
+    CHECK(secp256k1_frost_tweak_cache_init(CTX, &cache, &thresh_pk) == 1);
+    for (j = 0; j < 3; j++) {
+        unsigned char tweak[32];
+        if (testrand_bits(2) == 0) {
+            continue;
+        }
+        testrand256(tweak);
+        if (testrand_bits(1)) {
+            CHECK(secp256k1_frost_pubkey_xonly_tweak_add(CTX, NULL, &cache, tweak) == 1);
+        } else {
+            CHECK(secp256k1_frost_pubkey_ec_tweak_add(CTX, NULL, &cache, tweak) == 1);
+        }
+    }
+    CHECK(secp256k1_frost_tweaked_pubkey_get(CTX, &tweaked_pk, &cache) == 1);
+    CHECK(secp256k1_xonly_pubkey_serialize(CTX, pk32, &tweaked_pk) == 1);
+
+    /* Full signing round. */
+    for (i = 0; i < u; i++) {
+        testrand256(rand);
+        CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce[i], &pubnonce[i], rand, &secshares[32 * ids[i]], &signer_pubshares[i], pk32, msg, msglen, NULL, 0) == 1);
+    }
+    CHECK(secp256k1_frost_nonce_agg(CTX, &aggnonce, NULL, pubnonce_ptrs, u) == 1);
+    CHECK(secp256k1_frost_session_init(CTX, &session, &aggnonce, ids, with_pubshares ? signer_pubshares : NULL, u, n, t, &cache, msg, msglen) == 1);
+    for (i = 0; i < u; i++) {
+        CHECK(secp256k1_frost_sign(CTX, &psig[i], &secnonce[i], &secshares[32 * ids[i]], &session, ids, with_pubshares ? signer_pubshares : NULL, u, ids[i]) == 1);
+        CHECK(secp256k1_frost_partial_sig_verify(CTX, &psig[i], &pubnonce[i], &signer_pubshares[i], &session, ids, u, i) == 1);
+    }
+    CHECK(secp256k1_frost_partial_sig_agg(CTX, sig64, NULL, &session, psig_ptrs, u) == 1);
+    CHECK(secp256k1_schnorrsig_verify(CTX, sig64, msg, msglen, &tweaked_pk) == 1);
+
+    /* A corrupted partial signature does not verify and invalidates the
+     * aggregate signature. */
+    {
+        secp256k1_frost_partial_sig psig_corrupt;
+        const secp256k1_frost_partial_sig *corrupt_ptrs[FROST_SIGN_TEST_MAX_N];
+
+        memcpy(&psig_corrupt, &psig[0], sizeof(psig_corrupt));
+        psig_corrupt.data[sizeof(psig_corrupt.data) - 1] ^= 1;
+        for (i = 0; i < u; i++) {
+            corrupt_ptrs[i] = psig_ptrs[i];
+        }
+        corrupt_ptrs[0] = &psig_corrupt;
+        CHECK(secp256k1_frost_partial_sig_verify(CTX, &psig_corrupt, &pubnonce[0], &signer_pubshares[0], &session, ids, u, 0) == 0);
+        CHECK(secp256k1_frost_partial_sig_agg(CTX, sig64, NULL, &session, corrupt_ptrs, u) == 1);
+        CHECK(secp256k1_schnorrsig_verify(CTX, sig64, msg, msglen, &tweaked_pk) == 0);
+    }
+
+    /* A missing contribution (a partial signature replaced by a duplicate of
+     * another one) invalidates the aggregate signature. */
+    if (u > 1) {
+        const secp256k1_frost_partial_sig *dup_ptrs[FROST_SIGN_TEST_MAX_N];
+
+        for (i = 0; i < u; i++) {
+            dup_ptrs[i] = psig_ptrs[i];
+        }
+        dup_ptrs[1] = &psig[0];
+        CHECK(secp256k1_frost_partial_sig_agg(CTX, sig64, NULL, &session, dup_ptrs, u) == 1);
+        CHECK(secp256k1_schnorrsig_verify(CTX, sig64, msg, msglen, &tweaked_pk) == 0);
+    }
+
+    /* Signing with a wrong secret share fails when the pubshares are
+     * given. */
+    {
+        unsigned char wrong_share[32];
+        secp256k1_frost_secnonce secnonce_tmp;
+        secp256k1_frost_pubnonce pubnonce_tmp;
+
+        testutil_random_scalar_order_b32(wrong_share);
+        testrand256(rand);
+        CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce_tmp, &pubnonce_tmp, rand, &secshares[32 * ids[0]], &signer_pubshares[0], pk32, msg, msglen, NULL, 0) == 1);
+        /* wrong_share equals the actual share with negligible probability */
+        CHECK(secp256k1_frost_sign(CTX, &psig[0], &secnonce_tmp, wrong_share, &session, ids, signer_pubshares, u, ids[0]) == 0);
+    }
+
+    /* A signer whose id is not in the signer set cannot sign. */
+    if (u < n) {
+        secp256k1_frost_secnonce secnonce_tmp;
+        secp256k1_frost_pubnonce pubnonce_tmp;
+
+        testrand256(rand);
+        CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce_tmp, &pubnonce_tmp, rand, NULL, NULL, pk32, msg, msglen, NULL, 0) == 1);
+        CHECK(secp256k1_frost_sign(CTX, &psig[0], &secnonce_tmp, &secshares[32 * ids_all[u]], &session, ids, NULL, u, ids_all[u]) == 0);
+    }
+
+    /* Signing wipes the secnonce; reusing it fails. */
+    {
+        secp256k1_frost_secnonce secnonce_tmp;
+        secp256k1_frost_pubnonce pubnonce_tmp;
+
+        testrand256(rand);
+        CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce_tmp, &pubnonce_tmp, rand, &secshares[32 * ids[0]], &signer_pubshares[0], pk32, msg, msglen, NULL, 0) == 1);
+        CHECK(secp256k1_frost_sign(CTX, &psig[0], &secnonce_tmp, &secshares[32 * ids[0]], &session, ids, signer_pubshares, u, ids[0]) == 1);
+        CHECK(secp256k1_is_zero_array(secnonce_tmp.data, sizeof(secnonce_tmp.data)));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_sign(CTX, &psig[0], &secnonce_tmp, &secshares[32 * ids[0]], &session, ids, signer_pubshares, u, ids[0]));
+    }
+
+    /* session_init rejects invalid session parameters. */
+    {
+        secp256k1_frost_session session_tmp;
+        uint32_t ids_bad[FROST_SIGN_TEST_MAX_N];
+
+        /* Duplicate signer ids. */
+        if (u > 1) {
+            memcpy(ids_bad, ids, u * sizeof(uint32_t));
+            ids_bad[1] = ids_bad[0];
+            CHECK(secp256k1_frost_session_init(CTX, &session_tmp, &aggnonce, ids_bad, NULL, u, n, t, &cache, msg, msglen) == 0);
+        }
+        /* A signer id out of range. */
+        memcpy(ids_bad, ids, u * sizeof(uint32_t));
+        ids_bad[0] = (uint32_t)n;
+        CHECK(secp256k1_frost_session_init(CTX, &session_tmp, &aggnonce, ids_bad, NULL, u, n, t, &cache, msg, msglen) == 0);
+        /* Fewer than t signers. */
+        if (t > 1) {
+            CHECK(secp256k1_frost_session_init(CTX, &session_tmp, &aggnonce, ids, NULL, t - 1, n, t, &cache, msg, msglen) == 0);
+        }
+        /* n > SECP256K1_FROST_MAX_PARTICIPANTS. */
+        {
+            uint32_t one_id = 0;
+            CHECK(secp256k1_frost_session_init(CTX, &session_tmp, &aggnonce, &one_id, NULL, 1, SECP256K1_FROST_MAX_PARTICIPANTS + 1, 1, &cache, msg, msglen) == 0);
+        }
+        /* Pubshares that do not match the threshold public key. */
+        {
+            secp256k1_pubkey bad_pubshares[FROST_SIGN_TEST_MAX_N];
+            secp256k1_pubkey random_pk;
+            unsigned char random_sk[32];
+
+            for (i = 0; i < u; i++) {
+                bad_pubshares[i] = signer_pubshares[i];
+            }
+            testutil_random_scalar_order_b32(random_sk);
+            CHECK(secp256k1_ec_pubkey_create(CTX, &random_pk, random_sk) == 1);
+            bad_pubshares[0] = random_pk;
+            CHECK(secp256k1_frost_session_init(CTX, &session_tmp, &aggnonce, ids, bad_pubshares, u, n, t, &cache, msg, msglen) == 0);
+        }
+    }
+
+    /* Deterministic signing produces a pubnonce and partial signature that
+     * are consistent with a session built from them. */
+    {
+        secp256k1_frost_partial_sig det_psig;
+        const secp256k1_frost_partial_sig *det_psig_ptrs[1] = { &det_psig };
+        secp256k1_frost_pubnonce det_pubnonce;
+        const secp256k1_frost_pubnonce *det_pubnonce_ptrs[FROST_SIGN_TEST_MAX_N];
+        secp256k1_frost_aggnonce det_aggnonce;
+        secp256k1_frost_session det_session;
+        unsigned char aux_rand[32];
+
+        det_pubnonce_ptrs[0] = &det_pubnonce;
+        for (i = 1; i < u; i++) {
+            det_pubnonce_ptrs[i] = &pubnonce[i];
+        }
+        testrand256(aux_rand);
+        if (u == 1) {
+            CHECK(secp256k1_frost_deterministic_sign(CTX, &det_psig, &det_pubnonce, &secshares[32 * ids[0]], ids[0], NULL, ids, signer_pubshares, u, n, t, &cache, msg, msglen, aux_rand) == 1);
+        } else {
+            secp256k1_frost_aggnonce aggothernonce;
+            CHECK(secp256k1_frost_nonce_agg(CTX, &aggothernonce, NULL, &pubnonce_ptrs[1], u - 1) == 1);
+            CHECK(secp256k1_frost_deterministic_sign(CTX, &det_psig, &det_pubnonce, &secshares[32 * ids[0]], ids[0], &aggothernonce, ids, signer_pubshares, u, n, t, &cache, msg, msglen, aux_rand) == 1);
+        }
+        CHECK(secp256k1_frost_nonce_agg(CTX, &det_aggnonce, NULL, det_pubnonce_ptrs, u) == 1);
+        CHECK(secp256k1_frost_session_init(CTX, &det_session, &det_aggnonce, ids, signer_pubshares, u, n, t, &cache, msg, msglen) == 1);
+        CHECK(secp256k1_frost_partial_sig_verify(CTX, &det_psig, &det_pubnonce, &signer_pubshares[0], &det_session, ids, u, 0) == 1);
+        if (u == 1) {
+            /* A sole deterministic signer produces a full valid signature. */
+            CHECK(secp256k1_frost_partial_sig_agg(CTX, sig64, NULL, &det_session, det_psig_ptrs, 1) == 1);
+            CHECK(secp256k1_schnorrsig_verify(CTX, sig64, msg, msglen, &tweaked_pk) == 1);
+        }
+    }
+
+    /* partial_sig_verify rejects an out-of-range signer index, and
+     * partial_sig_agg rejects a wrong number of partial signatures and a
+     * NULL element (reporting its index). */
+    CHECK(secp256k1_frost_partial_sig_verify(CTX, &psig[0], &pubnonce[0], &signer_pubshares[0], &session, ids, u, u) == 0);
+    CHECK(secp256k1_frost_partial_sig_agg(CTX, sig64, NULL, &session, psig_ptrs, u + 1) == 0);
+    if (u > 1) {
+        CHECK(secp256k1_frost_partial_sig_agg(CTX, sig64, NULL, &session, psig_ptrs, u - 1) == 0);
+    }
+    {
+        const secp256k1_frost_partial_sig *null_ptrs[FROST_SIGN_TEST_MAX_N];
+        size_t null_index = testrand_int((uint32_t)u);
+        size_t error_index = 0xFF;
+
+        for (i = 0; i < u; i++) {
+            null_ptrs[i] = psig_ptrs[i];
+        }
+        null_ptrs[null_index] = NULL;
+        CHECK(secp256k1_frost_partial_sig_agg(CTX, sig64, &error_index, &session, null_ptrs, u) == 0);
+        CHECK(error_index == null_index);
+        CHECK(secp256k1_frost_partial_sig_agg(CTX, sig64, NULL, &session, null_ptrs, u) == 0);
+    }
+
+    /* NULL and invalid argument coverage. */
+    {
+        secp256k1_frost_secnonce secnonce_tmp;
+        secp256k1_frost_pubnonce pubnonce_tmp;
+        secp256k1_frost_partial_sig psig_tmp;
+        secp256k1_frost_session session_tmp, invalid_session;
+        secp256k1_frost_aggnonce invalid_aggnonce;
+        secp256k1_frost_tweak_cache invalid_cache;
+
+        memset(&invalid_session, 0, sizeof(invalid_session));
+        memset(&invalid_aggnonce, 0, sizeof(invalid_aggnonce));
+        memset(&invalid_cache, 0, sizeof(invalid_cache));
+
+        /* session_init */
+        CHECK_ILLEGAL(CTX, secp256k1_frost_session_init(CTX, NULL, &aggnonce, ids, NULL, u, n, t, &cache, msg, msglen));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_session_init(CTX, &session_tmp, NULL, ids, NULL, u, n, t, &cache, msg, msglen));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_session_init(CTX, &session_tmp, &invalid_aggnonce, ids, NULL, u, n, t, &cache, msg, msglen));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_session_init(CTX, &session_tmp, &aggnonce, NULL, NULL, u, n, t, &cache, msg, msglen));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_session_init(CTX, &session_tmp, &aggnonce, ids, NULL, u, n, t, NULL, msg, msglen));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_session_init(CTX, &session_tmp, &aggnonce, ids, NULL, u, n, t, &invalid_cache, msg, msglen));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_session_init(CTX, &session_tmp, &aggnonce, ids, NULL, u, n, t, &cache, NULL, msglen));
+
+        /* sign: every call that reaches the secnonce load wipes the secnonce,
+         * so a fresh one is generated before each call. */
+        testrand256(rand);
+        CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce_tmp, &pubnonce_tmp, rand, NULL, NULL, NULL, NULL, 0, NULL, 0) == 1);
+        CHECK_ILLEGAL(CTX, secp256k1_frost_sign(CTX, NULL, &secnonce_tmp, &secshares[32 * ids[0]], &session, ids, NULL, u, ids[0]));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_sign(CTX, &psig_tmp, NULL, &secshares[32 * ids[0]], &session, ids, NULL, u, ids[0]));
+        testrand256(rand);
+        CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce_tmp, &pubnonce_tmp, rand, NULL, NULL, NULL, NULL, 0, NULL, 0) == 1);
+        CHECK_ILLEGAL(CTX, secp256k1_frost_sign(CTX, &psig_tmp, &secnonce_tmp, NULL, &session, ids, NULL, u, ids[0]));
+        testrand256(rand);
+        CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce_tmp, &pubnonce_tmp, rand, NULL, NULL, NULL, NULL, 0, NULL, 0) == 1);
+        CHECK_ILLEGAL(CTX, secp256k1_frost_sign(CTX, &psig_tmp, &secnonce_tmp, &secshares[32 * ids[0]], NULL, ids, NULL, u, ids[0]));
+        testrand256(rand);
+        CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce_tmp, &pubnonce_tmp, rand, NULL, NULL, NULL, NULL, 0, NULL, 0) == 1);
+        CHECK_ILLEGAL(CTX, secp256k1_frost_sign(CTX, &psig_tmp, &secnonce_tmp, &secshares[32 * ids[0]], &invalid_session, ids, NULL, u, ids[0]));
+        testrand256(rand);
+        CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce_tmp, &pubnonce_tmp, rand, NULL, NULL, NULL, NULL, 0, NULL, 0) == 1);
+        CHECK_ILLEGAL(CTX, secp256k1_frost_sign(CTX, &psig_tmp, &secnonce_tmp, &secshares[32 * ids[0]], &session, NULL, NULL, u, ids[0]));
+        /* A zeroed (already used) secnonce is detected. */
+        memset(&secnonce_tmp, 0, sizeof(secnonce_tmp));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_sign(CTX, &psig_tmp, &secnonce_tmp, &secshares[32 * ids[0]], &session, ids, NULL, u, ids[0]));
+
+        /* partial_sig_verify */
+        CHECK_ILLEGAL(CTX, secp256k1_frost_partial_sig_verify(CTX, NULL, &pubnonce[0], &signer_pubshares[0], &session, ids, u, 0));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_partial_sig_verify(CTX, &psig[0], NULL, &signer_pubshares[0], &session, ids, u, 0));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_partial_sig_verify(CTX, &psig[0], &pubnonce[0], NULL, &session, ids, u, 0));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_partial_sig_verify(CTX, &psig[0], &pubnonce[0], &signer_pubshares[0], NULL, ids, u, 0));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_partial_sig_verify(CTX, &psig[0], &pubnonce[0], &signer_pubshares[0], &invalid_session, ids, u, 0));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_partial_sig_verify(CTX, &psig[0], &pubnonce[0], &signer_pubshares[0], &session, NULL, u, 0));
+
+        /* partial_sig_agg */
+        CHECK_ILLEGAL(CTX, secp256k1_frost_partial_sig_agg(CTX, NULL, NULL, &session, psig_ptrs, u));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_partial_sig_agg(CTX, sig64, NULL, NULL, psig_ptrs, u));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_partial_sig_agg(CTX, sig64, NULL, &invalid_session, psig_ptrs, u));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_partial_sig_agg(CTX, sig64, NULL, &session, NULL, u));
+
+        /* deterministic_sign */
+        CHECK_ILLEGAL(CTX, secp256k1_frost_deterministic_sign(CTX, NULL, &pubnonce_tmp, &secshares[32 * ids[0]], ids[0], NULL, ids, NULL, u, n, t, &cache, msg, msglen, NULL));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_deterministic_sign(CTX, &psig_tmp, NULL, &secshares[32 * ids[0]], ids[0], NULL, ids, NULL, u, n, t, &cache, msg, msglen, NULL));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_deterministic_sign(CTX, &psig_tmp, &pubnonce_tmp, NULL, ids[0], NULL, ids, NULL, u, n, t, &cache, msg, msglen, NULL));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_deterministic_sign(CTX, &psig_tmp, &pubnonce_tmp, &secshares[32 * ids[0]], ids[0], NULL, NULL, NULL, u, n, t, &cache, msg, msglen, NULL));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_deterministic_sign(CTX, &psig_tmp, &pubnonce_tmp, &secshares[32 * ids[0]], ids[0], NULL, ids, NULL, u, n, t, NULL, msg, msglen, NULL));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_deterministic_sign(CTX, &psig_tmp, &pubnonce_tmp, &secshares[32 * ids[0]], ids[0], NULL, ids, NULL, u, n, t, &invalid_cache, msg, msglen, NULL));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_deterministic_sign(CTX, &psig_tmp, &pubnonce_tmp, &secshares[32 * ids[0]], ids[0], NULL, ids, NULL, u, n, t, &cache, NULL, msglen, NULL));
+    }
+}
+REPEAT_TEST(frost_sign_test)
+
 static const struct tf_test_entry tests_frost[] = {
     CASE1(frost_trusted_dealer_vector_test),
     CASE1(frost_trusted_dealer_test),
@@ -687,6 +1303,9 @@ static const struct tf_test_entry tests_frost[] = {
     CASE1(frost_tweak_test),
     CASE1(frost_nonce_vector_test),
     CASE1(frost_nonce_test),
+    CASE1(frost_sign_vector_test),
+    CASE1(frost_det_sign_vector_test),
+    CASE1(frost_sign_test),
 };
 
 #endif

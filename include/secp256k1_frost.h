@@ -466,10 +466,12 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_session_init(
 
 /** Produce a partial signature.
  *
- *  Implements Sign of BIP 445. Fails if the secret share does not match the
- *  signer's public share (when pubshares was given to `frost_session_init`)
- *  or if my_id is not in the session's signer set. The secnonce is wiped by
- *  this function; calling it again with the same secnonce fails.
+ *  Implements Sign of BIP 445. Fails if my_id is not in the session's
+ *  signer set. If pubshares is non-NULL, it must be the same array that was
+ *  passed to `frost_session_init`, and the secret share is checked against
+ *  the signer's public share (recommended; pass NULL only if the pubshares
+ *  are unavailable). The secnonce is wiped by this function; calling it
+ *  again with the same secnonce fails.
  *
  *  The same ids array that was passed to `frost_session_init` must be passed
  *  here.
@@ -483,6 +485,8 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_session_init(
  *               session: pointer to the session
  *                    ids: array of the u signer identifiers (identical to
  *                         session_init)
+ *              pubshares: array of u pubkeys with the signers' public shares
+ *                         (identical to session_init), or NULL
  *             n_signers: number of signers u
  *                 my_id: this signer's identifier
  */
@@ -493,6 +497,7 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_sign(
     const unsigned char *secshare32,
     const secp256k1_frost_session *session,
     const uint32_t *ids,
+    const secp256k1_pubkey *pubshares,
     size_t n_signers,
     uint32_t my_id
 ) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4) SECP256K1_ARG_NONNULL(5) SECP256K1_ARG_NONNULL(6);

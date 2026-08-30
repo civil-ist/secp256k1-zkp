@@ -379,6 +379,9 @@ int secp256k1_frost_tweaked_pubkey_get(const secp256k1_context *ctx, secp256k1_x
     if (!secp256k1_frost_tweak_cache_load(ctx, &cache_i, cache)) {
         return 0;
     }
+    /* x-only public keys carry the even-Y representative (required for BIP340
+     * verification), so the point is normalized to even Y before saving. */
+    secp256k1_extrakeys_ge_even_y(&cache_i.pk);
     secp256k1_xonly_pubkey_save(tweaked_pk, &cache_i.pk);
     return 1;
 }
@@ -422,7 +425,12 @@ static int secp256k1_frost_pubkey_tweak_add_internal(const secp256k1_context *ct
     VERIFY_CHECK(!secp256k1_ge_is_infinity(&cache_i.pk));
     secp256k1_frost_tweak_cache_save(cache, &cache_i);
     if (tweaked_pk != NULL) {
-        secp256k1_xonly_pubkey_save(tweaked_pk, &cache_i.pk);
+        secp256k1_ge pk_even = cache_i.pk;
+        /* x-only public keys carry the even-Y representative (required for
+         * BIP340 verification) */
+        secp256k1_fe_normalize_var(&pk_even.y);
+        secp256k1_extrakeys_ge_even_y(&pk_even);
+        secp256k1_xonly_pubkey_save(tweaked_pk, &pk_even);
     }
     return 1;
 }

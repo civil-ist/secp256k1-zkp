@@ -191,8 +191,6 @@ static void secp256k1_sha256_finalize(const secp256k1_hash_ctx *hash_ctx, secp25
     }
 }
 
-/* Initializes a sha256 struct and writes the 64 byte string
- * SHA256(tag)||SHA256(tag) into it. */
 static void secp256k1_sha256_initialize_tagged(const secp256k1_hash_ctx *hash_ctx, secp256k1_sha256 *hash, const unsigned char *tag, size_t taglen) {
     unsigned char buf[32];
     secp256k1_sha256_initialize(hash);

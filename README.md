@@ -12,6 +12,7 @@ Added features:
 * Experimental module for [address whitelisting](src/modules/whitelist/whitelist.md).
 * Experimental module for Schnorr signature half-aggregation.
 * Experimental module for [FROST (BIP 445)](src/modules/frost/frost.md).
+* Experimental module for [ChillDKG](src/modules/chilldkg/chilldkg.md), distributed key generation for FROST (bip-frost-dkg draft).
 
 Experimental features are made available for testing and review by the community. The APIs of these features should not be considered stable.
 

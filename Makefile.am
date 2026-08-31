@@ -118,6 +118,12 @@ bench_internal_CPPFLAGS = $(SECP_CONFIG_DEFINES)
 bench_ecmult_SOURCES = src/bench_ecmult.c
 bench_ecmult_LDADD = $(COMMON_LIB) $(PRECOMPUTED_LIB)
 bench_ecmult_CPPFLAGS = $(SECP_CONFIG_DEFINES)
+if ENABLE_MODULE_ICEBERG
+noinst_PROGRAMS += bench_iceberg
+bench_iceberg_SOURCES = src/bench_iceberg.c
+bench_iceberg_LDADD = $(COMMON_LIB) $(PRECOMPUTED_LIB)
+bench_iceberg_CPPFLAGS = $(SECP_CONFIG_DEFINES)
+endif
 endif
 
 TESTS =
@@ -233,6 +239,17 @@ if BUILD_WINDOWS
 chilldkg_example_LDFLAGS += -lbcrypt
 endif
 TESTS += chilldkg_example
+endif
+if ENABLE_MODULE_ICEBERG
+noinst_PROGRAMS += iceberg_example
+iceberg_example_SOURCES = examples/iceberg.c
+iceberg_example_CPPFLAGS = -I$(top_srcdir)/include -DSECP256K1_STATIC
+iceberg_example_LDADD = libsecp256k1.la
+iceberg_example_LDFLAGS = -static
+if BUILD_WINDOWS
+iceberg_example_LDFLAGS += -lbcrypt
+endif
+TESTS += iceberg_example
 endif
 endif
 
@@ -377,4 +394,8 @@ endif
 
 if ENABLE_MODULE_CHILLDKG
 include src/modules/chilldkg/Makefile.am.include
+endif
+
+if ENABLE_MODULE_ICEBERG
+include src/modules/iceberg/Makefile.am.include
 endif

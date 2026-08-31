@@ -1262,6 +1262,154 @@ static void chilldkg_participant_api_test(void) {
     }
 }
 
+static void chilldkg_coordinator_api_test(void) {
+    const size_t n = 3;
+    const uint32_t t = 2;
+    const size_t pmsg1_len = 33 * 2 + 32 * 3 + 97; /* 259 */
+    const size_t cmsg1_len = 162 * 3 + 33 * 1; /* 519 */
+    const size_t recovery_len = 4 + 33 * 2 + 162 * 3; /* 556 */
+    secp256k1_chilldkg_participant_state1 p_state1[3];
+    secp256k1_chilldkg_participant_state2 p_state2[3];
+    secp256k1_chilldkg_coordinator_state coord_state;
+    unsigned char pmsg1[3][259];
+    unsigned char pmsg2[3][64];
+    const unsigned char *pmsg1_ptrs[3];
+    const unsigned char *pmsg2_ptrs[3];
+    unsigned char cmsg1[519];
+    unsigned char cmsg2[192];
+    unsigned char hostpubkeys33[3 * 33];
+    unsigned char pubshares33[3 * 33];
+    unsigned char recovery[556];
+    unsigned char buf33[33];
+    unsigned char secshare32[32];
+    secp256k1_chilldkg_fault fault;
+    uint32_t fault_index = 0;
+    size_t i, j;
+
+    for (i = 0; i < n; i++) {
+        pmsg1_ptrs[i] = pmsg1[i];
+        pmsg2_ptrs[i] = pmsg2[i];
+        memcpy(hostpubkeys33 + 33 * i, vec3_hostpubkeys[i], 33);
+    }
+
+    /* A full session using only the public API on both sides. */
+    for (i = 0; i < n; i++) {
+        CHECK(secp256k1_chilldkg_participant_step1(CTX, &p_state1[i], pmsg1[i], vec3_hostseckeys[i], hostpubkeys33, n, t, vec3_randoms[i]) == 1);
+        CHECK(secp256k1_memcmp_var(pmsg1[i], vec3_pmsgs1[i], pmsg1_len) == 0);
+    }
+    fault = secp256k1_chilldkg_coordinator_step1(CTX, &coord_state, cmsg1, &fault_index, pmsg1_ptrs, hostpubkeys33, n, t);
+    CHECK(fault == SECP256K1_CHILLDKG_OK);
+    CHECK(secp256k1_memcmp_var(cmsg1, vec3_cmsg1, cmsg1_len) == 0);
+    for (i = 0; i < n; i++) {
+        fault = secp256k1_chilldkg_participant_step2(CTX, &p_state2[i], pmsg2[i], &fault_index, &p_state1[i], vec3_hostseckeys[i], cmsg1, vec3_aux_rands[i]);
+        CHECK(fault == SECP256K1_CHILLDKG_OK);
+        CHECK(secp256k1_memcmp_var(pmsg2[i], vec3_pmsgs2[i], 64) == 0);
+    }
+    fault = secp256k1_chilldkg_coordinator_finalize(CTX, cmsg2, buf33, pubshares33, recovery, &fault_index, &coord_state, pmsg2_ptrs);
+    CHECK(fault == SECP256K1_CHILLDKG_OK);
+    CHECK(secp256k1_memcmp_var(cmsg2, vec3_cmsg2, sizeof(cmsg2)) == 0);
+    CHECK(secp256k1_memcmp_var(buf33, vec3_thresh_pk, 33) == 0);
+    for (j = 0; j < n; j++) {
+        CHECK(secp256k1_memcmp_var(pubshares33 + 33 * j, vec3_pubshares[j], 33) == 0);
+    }
+    CHECK(secp256k1_memcmp_var(recovery, vec3_recovery, recovery_len) == 0);
+    /* The participants agree with the coordinator's outputs. */
+    for (i = 0; i < n; i++) {
+        unsigned char p_recovery[556];
+        unsigned char p_pubshares33[3 * 33];
+        fault = secp256k1_chilldkg_participant_finalize(CTX, secshare32, buf33, p_pubshares33, p_recovery, &fault_index, &p_state2[i], cmsg2);
+        CHECK(fault == SECP256K1_CHILLDKG_OK);
+        CHECK(secp256k1_memcmp_var(secshare32, vec3_secshares[i], 32) == 0);
+        CHECK(secp256k1_memcmp_var(buf33, vec3_thresh_pk, 33) == 0);
+        CHECK(secp256k1_memcmp_var(p_pubshares33, pubshares33, 33 * n) == 0);
+        CHECK(secp256k1_memcmp_var(p_recovery, recovery, recovery_len) == 0);
+    }
+
+    /* A malformed pmsg1 blames its sender and zeroes the outputs. */
+    {
+        secp256k1_chilldkg_coordinator_state tmp_state;
+        unsigned char pmsg1_bad[259];
+        const unsigned char *bad_ptrs[3];
+        bad_ptrs[0] = pmsg1[0];
+        bad_ptrs[1] = pmsg1_bad;
+        bad_ptrs[2] = pmsg1[2];
+
+        /* Invalid commitment encoding. */
+        memcpy(pmsg1_bad, pmsg1[1], pmsg1_len);
+        pmsg1_bad[0] = 0x04;
+        fault_index = 0;
+        fault = secp256k1_chilldkg_coordinator_step1(CTX, &tmp_state, cmsg1, &fault_index, bad_ptrs, hostpubkeys33, n, t);
+        CHECK(fault == SECP256K1_CHILLDKG_FAULTY_PARTICIPANT);
+        CHECK(fault_index == 1);
+        CHECK(secp256k1_is_zero_array(cmsg1, cmsg1_len));
+        CHECK(secp256k1_is_zero_array(tmp_state.data, sizeof(tmp_state.data)));
+
+        /* An encrypted share that overflows the group order. */
+        memcpy(pmsg1_bad, pmsg1[1], pmsg1_len);
+        memset(pmsg1_bad + 33 * 2 + 64 + 33, 0xff, 32);
+        fault_index = 0;
+        fault = secp256k1_chilldkg_coordinator_step1(CTX, &tmp_state, cmsg1, &fault_index, bad_ptrs, hostpubkeys33, n, t);
+        CHECK(fault == SECP256K1_CHILLDKG_FAULTY_PARTICIPANT);
+        CHECK(fault_index == 1);
+
+        /* Invalid session parameters are input errors. */
+        fault = secp256k1_chilldkg_coordinator_step1(CTX, &tmp_state, cmsg1, &fault_index, pmsg1_ptrs, hostpubkeys33, n, 0);
+        CHECK(fault == SECP256K1_CHILLDKG_INVALID_INPUT);
+        fault = secp256k1_chilldkg_coordinator_step1(CTX, &tmp_state, cmsg1, &fault_index, pmsg1_ptrs, hostpubkeys33, n, (uint32_t)(n + 1));
+        CHECK(fault == SECP256K1_CHILLDKG_INVALID_INPUT);
+    }
+
+    /* An invalid CertEq signature in a pmsg2 blames the signer (unlike on
+     * the participant side, where it blames the coordinator). */
+    {
+        secp256k1_chilldkg_coordinator_state fresh_state;
+        unsigned char pmsg2_bad[64];
+        const unsigned char *bad_ptrs[3];
+        bad_ptrs[0] = pmsg2[0];
+        bad_ptrs[1] = pmsg2[1];
+        bad_ptrs[2] = pmsg2_bad;
+
+        fault = secp256k1_chilldkg_coordinator_step1(CTX, &fresh_state, cmsg1, &fault_index, pmsg1_ptrs, hostpubkeys33, n, t);
+        CHECK(fault == SECP256K1_CHILLDKG_OK);
+        memcpy(pmsg2_bad, pmsg2[2], 64);
+        pmsg2_bad[10] ^= 1;
+        fault_index = 0;
+        fault = secp256k1_chilldkg_coordinator_finalize(CTX, cmsg2, buf33, pubshares33, recovery, &fault_index, &fresh_state, bad_ptrs);
+        CHECK(fault == SECP256K1_CHILLDKG_FAULTY_PARTICIPANT);
+        CHECK(fault_index == 2);
+        CHECK(secp256k1_is_zero_array(cmsg2, sizeof(cmsg2)));
+        CHECK(secp256k1_is_zero_array(buf33, 33));
+        CHECK(secp256k1_is_zero_array(pubshares33, 33 * n));
+        CHECK(secp256k1_is_zero_array(recovery, recovery_len));
+    }
+
+    /* API misuse of the enum-returning functions: the illegal-argument
+     * callback fires exactly once and the function returns INVALID_INPUT. */
+    CHECK_ILLEGAL_VOID(CTX, CHECK(secp256k1_chilldkg_coordinator_step1(CTX, NULL, cmsg1, &fault_index, pmsg1_ptrs, hostpubkeys33, n, t) == SECP256K1_CHILLDKG_INVALID_INPUT));
+    CHECK_ILLEGAL_VOID(CTX, CHECK(secp256k1_chilldkg_coordinator_step1(CTX, &coord_state, NULL, &fault_index, pmsg1_ptrs, hostpubkeys33, n, t) == SECP256K1_CHILLDKG_INVALID_INPUT));
+    CHECK_ILLEGAL_VOID(CTX, CHECK(secp256k1_chilldkg_coordinator_step1(CTX, &coord_state, cmsg1, NULL, pmsg1_ptrs, hostpubkeys33, n, t) == SECP256K1_CHILLDKG_INVALID_INPUT));
+    CHECK_ILLEGAL_VOID(CTX, CHECK(secp256k1_chilldkg_coordinator_step1(CTX, &coord_state, cmsg1, &fault_index, NULL, hostpubkeys33, n, t) == SECP256K1_CHILLDKG_INVALID_INPUT));
+    CHECK_ILLEGAL_VOID(CTX, CHECK(secp256k1_chilldkg_coordinator_step1(CTX, &coord_state, cmsg1, &fault_index, pmsg1_ptrs, NULL, n, t) == SECP256K1_CHILLDKG_INVALID_INPUT));
+    CHECK_ILLEGAL_VOID(CTX, CHECK(secp256k1_chilldkg_coordinator_finalize(CTX, NULL, buf33, pubshares33, recovery, &fault_index, &coord_state, pmsg2_ptrs) == SECP256K1_CHILLDKG_INVALID_INPUT));
+    CHECK_ILLEGAL_VOID(CTX, CHECK(secp256k1_chilldkg_coordinator_finalize(CTX, cmsg2, NULL, pubshares33, recovery, &fault_index, &coord_state, pmsg2_ptrs) == SECP256K1_CHILLDKG_INVALID_INPUT));
+    CHECK_ILLEGAL_VOID(CTX, CHECK(secp256k1_chilldkg_coordinator_finalize(CTX, cmsg2, buf33, NULL, recovery, &fault_index, &coord_state, pmsg2_ptrs) == SECP256K1_CHILLDKG_INVALID_INPUT));
+    CHECK_ILLEGAL_VOID(CTX, CHECK(secp256k1_chilldkg_coordinator_finalize(CTX, cmsg2, buf33, pubshares33, NULL, &fault_index, &coord_state, pmsg2_ptrs) == SECP256K1_CHILLDKG_INVALID_INPUT));
+    CHECK_ILLEGAL_VOID(CTX, CHECK(secp256k1_chilldkg_coordinator_finalize(CTX, cmsg2, buf33, pubshares33, recovery, NULL, &coord_state, pmsg2_ptrs) == SECP256K1_CHILLDKG_INVALID_INPUT));
+    CHECK_ILLEGAL_VOID(CTX, CHECK(secp256k1_chilldkg_coordinator_finalize(CTX, cmsg2, buf33, pubshares33, recovery, &fault_index, NULL, pmsg2_ptrs) == SECP256K1_CHILLDKG_INVALID_INPUT));
+    CHECK_ILLEGAL_VOID(CTX, CHECK(secp256k1_chilldkg_coordinator_finalize(CTX, cmsg2, buf33, pubshares33, recovery, &fault_index, &coord_state, NULL) == SECP256K1_CHILLDKG_INVALID_INPUT));
+
+    /* A state with a bad magic (uninitialized or corrupted) is rejected. */
+    {
+        secp256k1_chilldkg_coordinator_state bad_state;
+        memset(&bad_state, 0, sizeof(bad_state));
+        CHECK_ILLEGAL_VOID(CTX, CHECK(secp256k1_chilldkg_coordinator_finalize(CTX, cmsg2, buf33, pubshares33, recovery, &fault_index, &bad_state, pmsg2_ptrs) == SECP256K1_CHILLDKG_INVALID_INPUT));
+        fault = secp256k1_chilldkg_coordinator_step1(CTX, &bad_state, cmsg1, &fault_index, pmsg1_ptrs, hostpubkeys33, n, t);
+        CHECK(fault == SECP256K1_CHILLDKG_OK);
+        bad_state.data[0] ^= 1;
+        CHECK_ILLEGAL_VOID(CTX, CHECK(secp256k1_chilldkg_coordinator_finalize(CTX, cmsg2, buf33, pubshares33, recovery, &fault_index, &bad_state, pmsg2_ptrs) == SECP256K1_CHILLDKG_INVALID_INPUT));
+    }
+}
+
 static const struct tf_test_entry tests_chilldkg[] = {
     CASE1(chilldkg_tagged_hashes_test),
     CASE1(chilldkg_params_hash_test),
@@ -1273,6 +1421,7 @@ static const struct tf_test_entry tests_chilldkg[] = {
     CASE1(chilldkg_simplpedpop_test),
     CASE1(chilldkg_encpedpop_test),
     CASE1(chilldkg_participant_api_test),
+    CASE1(chilldkg_coordinator_api_test),
 };
 
 #endif

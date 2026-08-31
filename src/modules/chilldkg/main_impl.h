@@ -57,6 +57,7 @@ static int secp256k1_chilldkg_params_validate(const unsigned char *hostpubkeys33
 
 static const unsigned char secp256k1_chilldkg_participant_state1_magic[4] = { 0x3f, 0x2c, 0x9e, 0x51 };
 static const unsigned char secp256k1_chilldkg_participant_state2_magic[4] = { 0x7a, 0xd1, 0x44, 0x0b };
+static const unsigned char secp256k1_chilldkg_coordinator_state_magic[4] = { 0x1b, 0x8e, 0x63, 0xa7 };
 
 /* A state1 object consists of
  * - 4 byte magic set during initialization to allow detecting an
@@ -439,6 +440,177 @@ secp256k1_chilldkg_fault secp256k1_chilldkg_participant_finalize(const secp256k1
 
     /* state2i contains the secret share. */
     secp256k1_memclear_explicit(&state2i, sizeof(state2i));
+    return SECP256K1_CHILLDKG_OK;
+}
+
+typedef struct {
+    uint32_t t;
+    uint32_t n;
+    /* Only the first 4 + 33*t + 98*n bytes are meaningful. */
+    unsigned char eq_input[SECP256K1_CHILLDKG_MAX_EQ_INPUT_LEN];
+    unsigned char thresh_pk33[33];
+    unsigned char pubshares33[SECP256K1_CHILLDKG_MAX_PARTICIPANTS][33];
+} secp256k1_chilldkg_coordinator_state_internal;
+
+/* A coordinator state object consists of
+ * - 4 byte magic
+ * - 4 byte threshold t, 4 byte participant count n (big-endian)
+ * - eq_input (fixed-capacity buffer)
+ * - 33 byte threshold public key
+ * - 33*SECP256K1_CHILLDKG_MAX_PARTICIPANTS byte public shares (only the first
+ *   n entries are meaningful)
+ * The coordinator state contains no secret key material (the coordinator has
+ * no secret share). */
+static void secp256k1_chilldkg_coordinator_state_save(secp256k1_chilldkg_coordinator_state *state, const secp256k1_chilldkg_coordinator_state_internal *state_i) {
+    unsigned char *ptr = state->data;
+
+    memcpy(ptr, secp256k1_chilldkg_coordinator_state_magic, 4);
+    ptr += 4;
+    secp256k1_write_be32(ptr, state_i->t);
+    ptr += 4;
+    secp256k1_write_be32(ptr, state_i->n);
+    ptr += 4;
+    memcpy(ptr, state_i->eq_input, sizeof(state_i->eq_input));
+    ptr += sizeof(state_i->eq_input);
+    memcpy(ptr, state_i->thresh_pk33, 33);
+    ptr += 33;
+    memcpy(ptr, &state_i->pubshares33[0][0], 33 * SECP256K1_CHILLDKG_MAX_PARTICIPANTS);
+    VERIFY_CHECK(ptr + 33 * SECP256K1_CHILLDKG_MAX_PARTICIPANTS == state->data + sizeof(state->data));
+}
+
+static int secp256k1_chilldkg_coordinator_state_load(const secp256k1_context *ctx, secp256k1_chilldkg_coordinator_state_internal *state_i, const secp256k1_chilldkg_coordinator_state *state) {
+    const unsigned char *ptr = state->data;
+
+    ARG_CHECK(secp256k1_memcmp_var(ptr, secp256k1_chilldkg_coordinator_state_magic, 4) == 0);
+    ptr += 4;
+    state_i->t = secp256k1_read_be32(ptr);
+    ptr += 4;
+    state_i->n = secp256k1_read_be32(ptr);
+    ptr += 4;
+    /* The remaining contents were written by coordinator_state_save. */
+    VERIFY_CHECK(state_i->t >= 1
+                 && state_i->t <= state_i->n
+                 && state_i->n <= SECP256K1_CHILLDKG_MAX_PARTICIPANTS);
+    memcpy(state_i->eq_input, ptr, sizeof(state_i->eq_input));
+    ptr += sizeof(state_i->eq_input);
+    memcpy(state_i->thresh_pk33, ptr, 33);
+    ptr += 33;
+    memcpy(&state_i->pubshares33[0][0], ptr, 33 * SECP256K1_CHILLDKG_MAX_PARTICIPANTS);
+    return 1;
+}
+
+secp256k1_chilldkg_fault secp256k1_chilldkg_coordinator_step1(const secp256k1_context *ctx, secp256k1_chilldkg_coordinator_state *state, unsigned char *cmsg1, uint32_t *fault_index, const unsigned char *const *pmsgs1, const unsigned char *hostpubkeys33, size_t n_participants, uint32_t threshold) {
+    secp256k1_chilldkg_coordinator_state_internal state_i;
+    secp256k1_chilldkg_simplpedpop_dkg_output dkg_output;
+    secp256k1_scalar enc_secshares[SECP256K1_CHILLDKG_MAX_PARTICIPANTS];
+    secp256k1_chilldkg_fault fault = SECP256K1_CHILLDKG_INVALID_INPUT;
+    size_t cmsg1_len, enc_cmsg_len, eq_input_len;
+    size_t i;
+
+    VERIFY_CHECK(ctx != NULL);
+    SECP256K1_CHILLDKG_ARG_CHECK(secp256k1_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx));
+    SECP256K1_CHILLDKG_ARG_CHECK(state != NULL);
+    SECP256K1_CHILLDKG_ARG_CHECK(cmsg1 != NULL);
+    SECP256K1_CHILLDKG_ARG_CHECK(fault_index != NULL);
+    SECP256K1_CHILLDKG_ARG_CHECK(pmsgs1 != NULL);
+    SECP256K1_CHILLDKG_ARG_CHECK(hostpubkeys33 != NULL);
+
+    memset(&state_i, 0, sizeof(state_i));
+    memset(&dkg_output, 0, sizeof(dkg_output));
+    memset(state->data, 0, sizeof(state->data));
+    *fault_index = UINT32_MAX;
+    cmsg1_len = secp256k1_chilldkg_coordinator_msg1_len(n_participants, threshold);
+
+    if (!secp256k1_chilldkg_params_validate(hostpubkeys33, n_participants, threshold)) {
+        if (cmsg1_len > 0) {
+            memset(cmsg1, 0, cmsg1_len);
+        }
+        return SECP256K1_CHILLDKG_INVALID_INPUT;
+    }
+    memset(cmsg1, 0, cmsg1_len);
+
+    /* Aggregate SimplPedPop + EncPedPop. This parses every pmsg1 (invalid
+     * commitment encodings and overflowing encrypted shares blame the
+     * sender); the proofs of possession are not verified here (the
+     * participants verify them in step 2). */
+    fault = secp256k1_chilldkg_encpedpop_coordinator_step(ctx, cmsg1, &dkg_output, state_i.eq_input, enc_secshares, fault_index, pmsgs1, threshold, hostpubkeys33, n_participants);
+    if (fault != SECP256K1_CHILLDKG_OK) {
+        memset(cmsg1, 0, cmsg1_len);
+        goto cleanup;
+    }
+
+    /* cmsg1 = enc_cmsg || enc_secshares; the enc_secshares are also appended
+     * to eq_input (the participants do the same in participant_step2). */
+    enc_cmsg_len = 97 * n_participants + 33 * (size_t)(threshold - 1) + 33 * n_participants;
+    eq_input_len = 4 + 33 * (size_t)threshold + 66 * n_participants;
+    for (i = 0; i < n_participants; i++) {
+        secp256k1_scalar_get_b32(cmsg1 + enc_cmsg_len + 32 * i, &enc_secshares[i]);
+        secp256k1_scalar_get_b32(state_i.eq_input + eq_input_len + 32 * i, &enc_secshares[i]);
+    }
+    state_i.t = threshold;
+    state_i.n = (uint32_t)n_participants;
+    /* The coordinator's DKG output has no secret share. */
+    memcpy(state_i.thresh_pk33, dkg_output.thresh_pk33, 33);
+    memcpy(&state_i.pubshares33[0][0], &dkg_output.pubshares33[0][0], 33 * n_participants);
+    secp256k1_chilldkg_coordinator_state_save(state, &state_i);
+
+cleanup:
+    for (i = 0; i < n_participants; i++) {
+        secp256k1_scalar_clear(&enc_secshares[i]);
+    }
+    return fault;
+}
+
+secp256k1_chilldkg_fault secp256k1_chilldkg_coordinator_finalize(const secp256k1_context *ctx, unsigned char *cmsg2, unsigned char *thresh_pk33, unsigned char *pubshares33, unsigned char *recovery, uint32_t *fault_index, const secp256k1_chilldkg_coordinator_state *state, const unsigned char *const *pmsgs2) {
+    secp256k1_chilldkg_coordinator_state_internal state_i;
+    size_t n, t, eq_input_len;
+    size_t i;
+
+    VERIFY_CHECK(ctx != NULL);
+    SECP256K1_CHILLDKG_ARG_CHECK(secp256k1_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx));
+    SECP256K1_CHILLDKG_ARG_CHECK(cmsg2 != NULL);
+    SECP256K1_CHILLDKG_ARG_CHECK(thresh_pk33 != NULL);
+    SECP256K1_CHILLDKG_ARG_CHECK(pubshares33 != NULL);
+    SECP256K1_CHILLDKG_ARG_CHECK(recovery != NULL);
+    SECP256K1_CHILLDKG_ARG_CHECK(fault_index != NULL);
+    SECP256K1_CHILLDKG_ARG_CHECK(state != NULL);
+    SECP256K1_CHILLDKG_ARG_CHECK(pmsgs2 != NULL);
+
+    memset(thresh_pk33, 0, 33);
+    *fault_index = UINT32_MAX;
+
+    /* On a state load failure (uninitialized state), only thresh_pk33 is
+     * zeroed: the sizes of the other outputs depend on the state contents. */
+    if (!secp256k1_chilldkg_coordinator_state_load(ctx, &state_i, state)) {
+        return SECP256K1_CHILLDKG_INVALID_INPUT;
+    }
+    t = state_i.t;
+    n = state_i.n;
+    eq_input_len = 4 + 33 * t + 98 * n;
+
+    memset(cmsg2, 0, 64 * n);
+    memset(pubshares33, 0, 33 * n);
+    memset(recovery, 0, 4 + 33 * t + 162 * n);
+
+    /* certeq_coordinator_step: the certificate is the concatenation of the
+     * pmsg2 signatures. */
+    for (i = 0; i < n; i++) {
+        memcpy(cmsg2 + 64 * i, pmsgs2[i], 64);
+    }
+    /* certeq_verify: the host public keys are part of eq_input (at offset
+     * 4 + 33*t). An invalid signature in the certificate blames the signer
+     * (FaultyParticipantError in the reference, unlike on the participant
+     * side, where it blames the coordinator). */
+    if (!secp256k1_chilldkg_certeq_verify(ctx, state_i.eq_input + 4 + 33 * t, n, state_i.eq_input, eq_input_len, cmsg2, fault_index)) {
+        memset(cmsg2, 0, 64 * n);
+        return SECP256K1_CHILLDKG_FAULTY_PARTICIPANT;
+    }
+
+    memcpy(thresh_pk33, state_i.thresh_pk33, 33);
+    memcpy(pubshares33, &state_i.pubshares33[0][0], 33 * n);
+    /* recovery data = eq_input || cert */
+    memcpy(recovery, state_i.eq_input, eq_input_len);
+    memcpy(recovery + eq_input_len, cmsg2, 64 * n);
     return SECP256K1_CHILLDKG_OK;
 }
 

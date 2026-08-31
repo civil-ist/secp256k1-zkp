@@ -1,3 +1,7 @@
 include_HEADERS += include/secp256k1_chilldkg.h
 noinst_HEADERS += src/modules/chilldkg/main_impl.h
+noinst_HEADERS += src/modules/chilldkg/util.h
+noinst_HEADERS += src/modules/chilldkg/util_impl.h
+noinst_HEADERS += src/modules/chilldkg/vss.h
+noinst_HEADERS += src/modules/chilldkg/vss_impl.h
 noinst_HEADERS += src/modules/chilldkg/tests_impl.h

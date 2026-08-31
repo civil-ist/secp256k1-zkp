@@ -8,4 +8,7 @@
 
 #include "../../../include/secp256k1_chilldkg.h"
 
+#include "util_impl.h"
+#include "vss_impl.h"
+
 #endif

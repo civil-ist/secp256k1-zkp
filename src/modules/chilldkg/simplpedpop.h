@@ -78,6 +78,17 @@ static int secp256k1_chilldkg_simplpedpop_participant_step1(const secp256k1_cont
  * (simplpedpop.py participant_step2_prepare_secshare). */
 static void secp256k1_chilldkg_simplpedpop_participant_step2_prepare_secshare(secp256k1_scalar *out, const secp256k1_scalar *partial_secshares, size_t n);
 
+/* Investigation data captured when participant_step2 fails with
+ * SECP256K1_CHILLDKG_UNKNOWN_FAULTY_PARTICIPANT_OR_COORDINATOR
+ * (simplpedpop.py ParticipantInvestigationData). Contains secrets (the
+ * untweaked secshare); clear after use. */
+typedef struct {
+    uint32_t n;
+    uint32_t participant_id;
+    secp256k1_scalar secshare; /* untweaked */
+    secp256k1_ge pubshare;     /* untweaked */
+} secp256k1_chilldkg_simplpedpop_participant_inv_data;
+
 /* Participant step 2 (simplpedpop.py participant_step2): verify the
  * coordinator message, i.e., check that our own commitment to the secret was
  * echoed correctly, verify the pops of all other participants against the
@@ -93,9 +104,21 @@ static void secp256k1_chilldkg_simplpedpop_participant_step2_prepare_secshare(se
  *  - FAULTY_PARTICIPANT_OR_COORDINATOR(i) if participant i sent the point at
  *    infinity as commitment to their secret or an invalid pop;
  *  - UNKNOWN_FAULTY_PARTICIPANT_OR_COORDINATOR if the tweaked secshare does
- *    not match the tweaked pubshare (the investigation procedure of a later
- *    phase can attribute the fault). */
-static secp256k1_chilldkg_fault secp256k1_chilldkg_simplpedpop_participant_step2(const secp256k1_context *ctx, secp256k1_chilldkg_simplpedpop_dkg_output *dkg_output, unsigned char *eq_input, uint32_t *fault_index, const secp256k1_chilldkg_simplpedpop_participant_state *state, const unsigned char *cmsg, size_t cmsg_len, const secp256k1_scalar *secshare);
+ *    not match the tweaked pubshare; in this case, and only in this case,
+ *    inv_data (if not NULL) is filled for
+ *    secp256k1_chilldkg_simplpedpop_participant_investigate. */
+static secp256k1_chilldkg_fault secp256k1_chilldkg_simplpedpop_participant_step2(const secp256k1_context *ctx, secp256k1_chilldkg_simplpedpop_dkg_output *dkg_output, unsigned char *eq_input, uint32_t *fault_index, secp256k1_chilldkg_simplpedpop_participant_inv_data *inv_data, const secp256k1_chilldkg_simplpedpop_participant_state *state, const unsigned char *cmsg, size_t cmsg_len, const secp256k1_scalar *secshare);
+
+/* Determine the faulty party after an
+ * UNKNOWN_FAULTY_PARTICIPANT_OR_COORDINATOR fault of participant_step2
+ * (simplpedpop.py participant_investigate): check that the n partial
+ * pubshares sum to the pubshare, that the n partial secshares sum to the
+ * secshare, and that every partial secshare matches its partial pubshare.
+ * Returns FAULTY_COORDINATOR, or FAULTY_PARTICIPANT_OR_COORDINATOR(i) with
+ * *fault_index = i. If all inputs are consistent (i.e., the function was
+ * called even though no fault occurred), returns SECP256K1_CHILLDKG_INVALID_INPUT
+ * (the reference raises a RuntimeError in this case). */
+static secp256k1_chilldkg_fault secp256k1_chilldkg_simplpedpop_participant_investigate(const secp256k1_context *ctx, uint32_t *fault_index, const secp256k1_chilldkg_simplpedpop_participant_inv_data *inv_data, const secp256k1_ge *partial_pubshares, const secp256k1_scalar *partial_secshares);
 
 /* Assemble the summed VSS commitment (simplpedpop.py assemble_sum_coms):
  * sum_coms[0] = sum of the n coms_to_secrets, sum_coms[j] =

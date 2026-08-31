@@ -95,6 +95,16 @@ typedef struct {
  * public keys) or on negligible-probability derivation failures. */
 static int secp256k1_chilldkg_encpedpop_participant_step1(const secp256k1_context *ctx, secp256k1_chilldkg_encpedpop_participant_state *state, unsigned char *pmsg, const unsigned char *seed32, const unsigned char *deckey32, const unsigned char *enckeys33, uint32_t t, uint32_t participant_id, const unsigned char *random32, size_t n);
 
+/* Investigation data captured when participant_step2 fails with
+ * SECP256K1_CHILLDKG_UNKNOWN_FAULTY_PARTICIPANT_OR_COORDINATOR
+ * (encpedpop.py ParticipantInvestigationData). Contains secrets (the
+ * untweaked secshare and the pads); clear after use. */
+typedef struct {
+    secp256k1_chilldkg_simplpedpop_participant_inv_data simpl;
+    secp256k1_scalar enc_secshare;
+    secp256k1_scalar pads[SECP256K1_CHILLDKG_MAX_PARTICIPANTS];
+} secp256k1_chilldkg_encpedpop_participant_inv_data;
+
 /* Participant step 2 (encpedpop.py participant_step2): verify that the
  * coordinator echoed our pubnonce, decrypt our secshare from the summed
  * encrypted secshare, and run SimplPedPop participant_step2. Outputs the DKG
@@ -106,8 +116,22 @@ static int secp256k1_chilldkg_encpedpop_participant_step1(const secp256k1_contex
  * or the pubnonce echo is wrong, FAULTY_PARTICIPANT_OR_COORDINATOR(i) if
  * sender i's pubnonce is invalid or their pop/commitment is bad, and
  * UNKNOWN_FAULTY_PARTICIPANT_OR_COORDINATOR if the decrypted secshare does
- * not match the pubshare. */
-static secp256k1_chilldkg_fault secp256k1_chilldkg_encpedpop_participant_step2(const secp256k1_context *ctx, secp256k1_chilldkg_simplpedpop_dkg_output *dkg_output, unsigned char *eq_input, uint32_t *fault_index, const secp256k1_chilldkg_encpedpop_participant_state *state, const unsigned char *deckey32, const unsigned char *cmsg, size_t cmsg_len, const secp256k1_scalar *enc_secshare);
+ * not match the pubshare; in the latter case, and only in that case, inv_data
+ * (if not NULL) is filled for
+ * secp256k1_chilldkg_encpedpop_participant_investigate. */
+static secp256k1_chilldkg_fault secp256k1_chilldkg_encpedpop_participant_step2(const secp256k1_context *ctx, secp256k1_chilldkg_simplpedpop_dkg_output *dkg_output, unsigned char *eq_input, uint32_t *fault_index, secp256k1_chilldkg_encpedpop_participant_inv_data *inv_data, const secp256k1_chilldkg_encpedpop_participant_state *state, const unsigned char *deckey32, const unsigned char *cmsg, size_t cmsg_len, const secp256k1_scalar *enc_secshare);
+
+/* Determine the faulty party after an
+ * UNKNOWN_FAULTY_PARTICIPANT_OR_COORDINATOR fault of participant_step2
+ * (encpedpop.py participant_investigate). cinv is the coordinator's
+ * investigation message for this participant (65*n bytes: n encrypted partial
+ * secshares || n partial pubshares). Returns FAULTY_COORDINATOR if the
+ * investigation message is malformed or if the coordinator is to blame,
+ * FAULTY_PARTICIPANT_OR_COORDINATOR(i) (with *fault_index = i) if participant
+ * i is to blame, and SECP256K1_CHILLDKG_INVALID_INPUT if all inputs are
+ * consistent (i.e., the function was called even though no fault occurred;
+ * the reference raises a RuntimeError in this case). */
+static secp256k1_chilldkg_fault secp256k1_chilldkg_encpedpop_participant_investigate(const secp256k1_context *ctx, uint32_t *fault_index, const secp256k1_chilldkg_encpedpop_participant_inv_data *inv_data, const unsigned char *cinv, size_t cinv_len);
 
 /* Coordinator step (encpedpop.py coordinator_step): parse the n participant
  * messages (each 33*t + 64 + 33 + 32*n bytes), aggregate SimplPedPop, and sum

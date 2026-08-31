@@ -240,7 +240,7 @@ static int secp256k1_chilldkg_encpedpop_participant_step1(const secp256k1_contex
     return ret;
 }
 
-static secp256k1_chilldkg_fault secp256k1_chilldkg_encpedpop_participant_step2(const secp256k1_context *ctx, secp256k1_chilldkg_simplpedpop_dkg_output *dkg_output, unsigned char *eq_input, uint32_t *fault_index, const secp256k1_chilldkg_encpedpop_participant_state *state, const unsigned char *deckey32, const unsigned char *cmsg, size_t cmsg_len, const secp256k1_scalar *enc_secshare) {
+static secp256k1_chilldkg_fault secp256k1_chilldkg_encpedpop_participant_step2(const secp256k1_context *ctx, secp256k1_chilldkg_simplpedpop_dkg_output *dkg_output, unsigned char *eq_input, uint32_t *fault_index, secp256k1_chilldkg_encpedpop_participant_inv_data *inv_data, const secp256k1_chilldkg_encpedpop_participant_state *state, const unsigned char *deckey32, const unsigned char *cmsg, size_t cmsg_len, const secp256k1_scalar *enc_secshare) {
     const uint32_t t = state->simpl_state.t;
     const uint32_t n = state->simpl_state.n;
     const uint32_t participant_id = state->simpl_state.participant_id;
@@ -290,7 +290,17 @@ static secp256k1_chilldkg_fault secp256k1_chilldkg_encpedpop_participant_step2(c
     secp256k1_scalar_negate(&secshare, &padsum);
     secp256k1_scalar_add(&secshare, &secshare, enc_secshare);
 
-    fault = secp256k1_chilldkg_simplpedpop_participant_step2(ctx, dkg_output, eq_input, fault_index, &state->simpl_state, cmsg, simpl_cmsg_len, &secshare);
+    fault = secp256k1_chilldkg_simplpedpop_participant_step2(ctx, dkg_output, eq_input, fault_index, inv_data != NULL ? &inv_data->simpl : NULL, &state->simpl_state, cmsg, simpl_cmsg_len, &secshare);
+
+    /* On an UNKNOWN fault, capture the encrypted secshare and the pads so
+     * that the investigation procedure can decrypt the partial secshares
+     * (inv_data->simpl was filled by the SimplPedPop participant_step2). */
+    if (fault == SECP256K1_CHILLDKG_UNKNOWN_FAULTY_PARTICIPANT_OR_COORDINATOR && inv_data != NULL) {
+        inv_data->enc_secshare = *enc_secshare;
+        for (i = 0; i < n; i++) {
+            inv_data->pads[i] = pads[i];
+        }
+    }
 
     secp256k1_scalar_clear(&secshare);
     secp256k1_scalar_clear(&padsum);
@@ -373,6 +383,61 @@ static secp256k1_chilldkg_fault secp256k1_chilldkg_encpedpop_coordinator_step(co
     memcpy(eq_input + 4 + 33 * t, enckeys33, 33 * n);
     memcpy(eq_input + 4 + 33 * t + 33 * n, cmsg + simpl_cmsg_len, 33 * n);
     return SECP256K1_CHILLDKG_OK;
+}
+
+static secp256k1_chilldkg_fault secp256k1_chilldkg_encpedpop_participant_investigate(const secp256k1_context *ctx, uint32_t *fault_index, const secp256k1_chilldkg_encpedpop_participant_inv_data *inv_data, const unsigned char *cinv, size_t cinv_len) {
+    const uint32_t n = inv_data->simpl.n;
+    secp256k1_ge partial_pubshares[SECP256K1_CHILLDKG_MAX_PARTICIPANTS];
+    secp256k1_scalar enc_partial_secshares[SECP256K1_CHILLDKG_MAX_PARTICIPANTS];
+    secp256k1_scalar partial_secshares[SECP256K1_CHILLDKG_MAX_PARTICIPANTS];
+    secp256k1_chilldkg_fault fault;
+    uint32_t i;
+    int overflow;
+
+    VERIFY_CHECK(ctx != NULL);
+    ARG_CHECK(secp256k1_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx));
+    ARG_CHECK(fault_index != NULL);
+    ARG_CHECK(inv_data != NULL);
+    ARG_CHECK(cinv != NULL);
+    /* inv_data was written by participant_step2. */
+    VERIFY_CHECK(n >= 1 && n <= SECP256K1_CHILLDKG_MAX_PARTICIPANTS);
+
+    /* CoordinatorInvestigationMsg.from_bytes: enc_partial_secshares (32*n) ||
+     * partial_pubshares (33*n). Parse errors blame the coordinator
+     * (MsgParseError -> FaultyCoordinatorError in the reference). */
+    if (cinv_len != 65 * (size_t)n) {
+        return SECP256K1_CHILLDKG_FAULTY_COORDINATOR;
+    }
+    for (i = 0; i < n; i++) {
+        secp256k1_scalar_set_b32(&enc_partial_secshares[i], cinv + 32 * i, &overflow);
+        if (overflow) {
+            fault = SECP256K1_CHILLDKG_FAULTY_COORDINATOR;
+            goto cleanup;
+        }
+    }
+    for (i = 0; i < n; i++) {
+        if (!secp256k1_chilldkg_point_load(&partial_pubshares[i], cinv + 32 * n + 33 * i)) {
+            fault = SECP256K1_CHILLDKG_FAULTY_COORDINATOR;
+            goto cleanup;
+        }
+    }
+
+    /* Decrypt the partial secshares addressed to us. */
+    for (i = 0; i < n; i++) {
+        secp256k1_scalar pad_neg;
+        secp256k1_scalar_negate(&pad_neg, &inv_data->pads[i]);
+        secp256k1_scalar_add(&partial_secshares[i], &enc_partial_secshares[i], &pad_neg);
+        secp256k1_scalar_clear(&pad_neg);
+    }
+
+    fault = secp256k1_chilldkg_simplpedpop_participant_investigate(ctx, fault_index, &inv_data->simpl, partial_pubshares, partial_secshares);
+
+cleanup:
+    for (i = 0; i < n; i++) {
+        secp256k1_scalar_clear(&enc_partial_secshares[i]);
+        secp256k1_scalar_clear(&partial_secshares[i]);
+    }
+    return fault;
 }
 
 #endif

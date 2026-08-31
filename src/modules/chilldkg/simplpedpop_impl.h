@@ -117,7 +117,7 @@ static void secp256k1_chilldkg_simplpedpop_participant_step2_prepare_secshare(se
     }
 }
 
-static secp256k1_chilldkg_fault secp256k1_chilldkg_simplpedpop_participant_step2(const secp256k1_context *ctx, secp256k1_chilldkg_simplpedpop_dkg_output *dkg_output, unsigned char *eq_input, uint32_t *fault_index, const secp256k1_chilldkg_simplpedpop_participant_state *state, const unsigned char *cmsg, size_t cmsg_len, const secp256k1_scalar *secshare) {
+static secp256k1_chilldkg_fault secp256k1_chilldkg_simplpedpop_participant_step2(const secp256k1_context *ctx, secp256k1_chilldkg_simplpedpop_dkg_output *dkg_output, unsigned char *eq_input, uint32_t *fault_index, secp256k1_chilldkg_simplpedpop_participant_inv_data *inv_data, const secp256k1_chilldkg_simplpedpop_participant_state *state, const unsigned char *cmsg, size_t cmsg_len, const secp256k1_scalar *secshare) {
     const uint32_t t = state->t;
     const uint32_t n = state->n;
     const uint32_t participant_id = state->participant_id;
@@ -197,8 +197,16 @@ static secp256k1_chilldkg_fault secp256k1_chilldkg_simplpedpop_participant_step2
         /* Unreachable in practice: sum_coms[0] can only be the point at
          * infinity if some pop is invalid (checked above), and a tweak hash
          * overflow has negligible probability. The reference raises a
-         * non-protocol error here. */
+         * non-protocol error here. Fill inv_data with the untweaked values so
+         * that the investigation procedure can still run. */
         *fault_index = UINT32_MAX;
+        if (inv_data != NULL) {
+            inv_data->n = n;
+            inv_data->participant_id = participant_id;
+            inv_data->secshare = *secshare;
+            secp256k1_chilldkg_vss_pubshare(&pubsharej, sum_coms, t, participant_id);
+            secp256k1_ge_set_gej_var(&inv_data->pubshare, &pubsharej);
+        }
         return SECP256K1_CHILLDKG_UNKNOWN_FAULTY_PARTICIPANT_OR_COORDINATOR;
     }
 
@@ -209,9 +217,21 @@ static secp256k1_chilldkg_fault secp256k1_chilldkg_simplpedpop_participant_step2
     secp256k1_ge_set_gej_var(&pubshare, &pubsharej);
     secp256k1_scalar_add(&secshare_tweaked, secshare, &tweak);
     if (!secp256k1_chilldkg_vss_verify_secshare(ctx, &secshare_tweaked, &pubshare)) {
-        /* "Received invalid secshare"; the investigation procedure (a later
-         * phase) can determine the faulty party. */
+        /* "Received invalid secshare"; capture the investigation data so
+         * that the investigation procedure can determine the faulty party. */
         *fault_index = UINT32_MAX;
+        if (inv_data != NULL) {
+            secp256k1_ge pubtweak_neg;
+            inv_data->n = n;
+            inv_data->participant_id = participant_id;
+            /* The investigation works on the untweaked values. */
+            inv_data->secshare = *secshare;
+            /* pubshare = pubshare_tweaked - pubtweak (gej_add_ge_var handles
+             * a pubtweak at infinity, which occurs iff the tweak is zero). */
+            secp256k1_ge_neg(&pubtweak_neg, &pubtweak);
+            secp256k1_gej_add_ge_var(&pubsharej, &pubsharej, &pubtweak_neg, NULL);
+            secp256k1_ge_set_gej_var(&inv_data->pubshare, &pubsharej);
+        }
         secp256k1_scalar_clear(&tweak);
         secp256k1_scalar_clear(&secshare_tweaked);
         return SECP256K1_CHILLDKG_UNKNOWN_FAULTY_PARTICIPANT_OR_COORDINATOR;
@@ -351,6 +371,70 @@ static secp256k1_chilldkg_fault secp256k1_chilldkg_simplpedpop_coordinator_step(
 
     secp256k1_scalar_clear(&tweak);
     return SECP256K1_CHILLDKG_OK;
+}
+
+static secp256k1_chilldkg_fault secp256k1_chilldkg_simplpedpop_participant_investigate(const secp256k1_context *ctx, uint32_t *fault_index, const secp256k1_chilldkg_simplpedpop_participant_inv_data *inv_data, const secp256k1_ge *partial_pubshares, const secp256k1_scalar *partial_secshares) {
+    const uint32_t n = inv_data->n;
+    const uint32_t participant_id = inv_data->participant_id;
+    secp256k1_gej sumj;
+    secp256k1_ge sum;
+    secp256k1_scalar secshare_sum;
+    unsigned char buf33[33];
+    unsigned char buf33b[33];
+    uint32_t i;
+
+    VERIFY_CHECK(ctx != NULL);
+    ARG_CHECK(secp256k1_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx));
+
+    /* If the sum of the partial pubshares is not equal to the pubshare, the
+     * coordinator is faulty. */
+    secp256k1_gej_set_infinity(&sumj);
+    for (i = 0; i < n; i++) {
+        secp256k1_gej termj;
+        secp256k1_gej_set_ge(&termj, &partial_pubshares[i]);
+        secp256k1_gej_add_var(&sumj, &sumj, &termj, NULL);
+    }
+    secp256k1_ge_set_gej_var(&sum, &sumj);
+    secp256k1_chilldkg_point_save(buf33, &sum);
+    secp256k1_chilldkg_point_save(buf33b, &inv_data->pubshare);
+    if (secp256k1_memcmp_var(buf33, buf33b, 33) != 0) {
+        return SECP256K1_CHILLDKG_FAULTY_COORDINATOR;
+    }
+
+    /* If the sum of the partial secshares is not equal to the secshare, the
+     * coordinator is faulty (since the encryption is additively homomorphic,
+     * this means that the sum of the *encrypted* partial secshares in the
+     * investigation message was not equal to the encrypted secshare; the
+     * reference signals this case with SecshareSumError, which the EncPedPop
+     * layer translates to FaultyCoordinatorError). */
+    secp256k1_scalar_set_int(&secshare_sum, 0);
+    for (i = 0; i < n; i++) {
+        secp256k1_scalar_add(&secshare_sum, &secshare_sum, &partial_secshares[i]);
+    }
+    if (!secp256k1_scalar_eq(&secshare_sum, &inv_data->secshare)) {
+        secp256k1_scalar_clear(&secshare_sum);
+        return SECP256K1_CHILLDKG_FAULTY_COORDINATOR;
+    }
+    secp256k1_scalar_clear(&secshare_sum);
+
+    /* If some partial secshare does not match its partial pubshare, the
+     * corresponding participant or the coordinator is faulty; for our own
+     * index, only the coordinator can be at fault ("Coordinator fiddled with
+     * the share from me to myself"). */
+    for (i = 0; i < n; i++) {
+        if (!secp256k1_chilldkg_vss_verify_secshare(ctx, &partial_secshares[i], &partial_pubshares[i])) {
+            if (i != participant_id) {
+                *fault_index = i;
+                return SECP256K1_CHILLDKG_FAULTY_PARTICIPANT_OR_COORDINATOR;
+            }
+            return SECP256K1_CHILLDKG_FAULTY_COORDINATOR;
+        }
+    }
+
+    /* We now know that the secshare matches the pubshare. This means that
+     * this function was called even though no fault occurred (the reference
+     * raises a RuntimeError in this case). */
+    return SECP256K1_CHILLDKG_INVALID_INPUT;
 }
 
 #endif

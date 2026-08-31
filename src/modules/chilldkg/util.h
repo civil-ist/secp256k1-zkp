@@ -12,6 +12,32 @@
 #include "../../hash.h"
 #include "../../scalar.h"
 
+/* Maximum number of participants (and thus the maximum threshold) supported by
+ * this module. The state objects of the module are fixed-size and do not use
+ * dynamic allocation, so a compile-time cap is required. This matches the
+ * frost module's convention; the public header will expose the same constant
+ * in a later phase. */
+#define SECP256K1_CHILLDKG_MAX_PARTICIPANTS 128
+
+/* Return codes of the internal SimplPedPop/EncPedPop functions, mirroring the
+ * exception taxonomy of chilldkg_ref/util.py. The public API will expose its
+ * own enum in a later phase.
+ *
+ * For SECP256K1_CHILLDKG_FAULTY_PARTICIPANT and
+ * SECP256K1_CHILLDKG_FAULTY_PARTICIPANT_OR_COORDINATOR, the fault_index output
+ * of the failing function receives the index of the (suspected) faulty
+ * participant. For SECP256K1_CHILLDKG_UNKNOWN_FAULTY_PARTICIPANT_OR_COORDINATOR
+ * the faulty party cannot be identified without the investigation procedure
+ * (a later phase); fault_index is set to UINT32_MAX. */
+typedef enum {
+    SECP256K1_CHILLDKG_SUCCESS = 0,
+    SECP256K1_CHILLDKG_FAULTY_COORDINATOR,
+    SECP256K1_CHILLDKG_FAULTY_PARTICIPANT,
+    SECP256K1_CHILLDKG_FAULTY_PARTICIPANT_OR_COORDINATOR,
+    SECP256K1_CHILLDKG_UNKNOWN_FAULTY_PARTICIPANT_OR_COORDINATOR,
+    SECP256K1_CHILLDKG_INVALID_INPUT
+} secp256k1_chilldkg_fault;
+
 /* This file contains the internal primitives of the ChillDKG module that
  * mirror chilldkg_ref/util.py, secp256k1lab/bip340.py and secp256k1lab/ecdh.py
  * of the bip-frost-dkg reference implementation. Byte-exactness with the

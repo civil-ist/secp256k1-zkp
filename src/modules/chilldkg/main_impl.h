@@ -10,5 +10,7 @@
 
 #include "util_impl.h"
 #include "vss_impl.h"
+#include "simplpedpop_impl.h"
+#include "encpedpop_impl.h"
 
 #endif

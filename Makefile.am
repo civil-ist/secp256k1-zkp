@@ -223,6 +223,17 @@ frost_example_LDFLAGS += -lbcrypt
 endif
 TESTS += frost_example
 endif
+if ENABLE_MODULE_CHILLDKG
+noinst_PROGRAMS += chilldkg_example
+chilldkg_example_SOURCES = examples/chilldkg.c
+chilldkg_example_CPPFLAGS = -I$(top_srcdir)/include -DSECP256K1_STATIC
+chilldkg_example_LDADD = libsecp256k1.la
+chilldkg_example_LDFLAGS = -static
+if BUILD_WINDOWS
+chilldkg_example_LDFLAGS += -lbcrypt
+endif
+TESTS += chilldkg_example
+endif
 endif
 
 ### Precomputed tables

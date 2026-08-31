@@ -20,8 +20,9 @@ Key generation
 --------------
 
 Distributed key generation (DKG) is out of scope for BIP 445; the intended DKG
-is ChillDKG (https://github.com/BlockstreamResearch/bip-frost-dkg). This module
-therefore only provides key generation with a trusted dealer:
+is ChillDKG (https://github.com/BlockstreamResearch/bip-frost-dkg), implemented
+by the chilldkg module (`include/secp256k1_chilldkg.h`). This module therefore
+only provides key generation with a trusted dealer:
 `secp256k1_frost_trusted_dealer_keygen` derives, from a threshold secret key,
 one secret share and one public share per participant.
 

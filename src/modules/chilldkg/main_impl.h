@@ -794,11 +794,14 @@ static secp256k1_chilldkg_fault secp256k1_chilldkg_recover(const secp256k1_conte
     /* Verify the certificate over eq_input (the recovery data without the
      * cert). An invalid certificate is a RecoveryDataError in the reference
      * (the index of the invalid signature is not reported there). */
-    if (!secp256k1_chilldkg_certeq_verify(ctx, hostpubkeys33, n, recovery, recovery_len - 64 * n, cert, fault_index)) {
-        if (fault_index != NULL) {
-            *fault_index = UINT32_MAX;
+    {
+        uint32_t cert_fault_index = UINT32_MAX;
+        if (!secp256k1_chilldkg_certeq_verify(ctx, hostpubkeys33, n, recovery, recovery_len - 64 * n, cert, &cert_fault_index)) {
+            if (fault_index != NULL) {
+                *fault_index = UINT32_MAX;
+            }
+            goto cleanup;
         }
-        goto cleanup;
     }
 
     /* HostSeckeyError if the host secret key is invalid or does not match any

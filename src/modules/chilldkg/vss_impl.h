@@ -75,6 +75,10 @@ static void secp256k1_chilldkg_vss_commit(const secp256k1_context *ctx, secp256k
          * in the point at infinity, matching the reference. */
         secp256k1_ecmult_gen_gej(&ctx->ecmult_gen_ctx, &comj, &coeffs[j]);
         secp256k1_ge_set_gej(&coms[j], &comj);
+        /* The commitment is public (it is part of the participant message);
+         * declassify it so that the variable-time serialization is allowed
+         * to branch on it. */
+        secp256k1_declassify(ctx, &coms[j], sizeof(coms[j]));
         secp256k1_gej_clear(&comj);
     }
 }
@@ -121,6 +125,11 @@ static int secp256k1_chilldkg_vss_verify_secshare(const secp256k1_context *ctx, 
 
     VERIFY_CHECK(ctx != NULL);
     secp256k1_ecmult_gen_ge(&ctx->ecmult_gen_ctx, &actual, secshare);
+    /* We can declassify because in honest runs actual = secshare*G is the
+     * (public) pubshare itself, and because the verification result is always
+     * public: it determines a public fault code. The discrete log of actual
+     * (the secret share) is not revealed. */
+    secp256k1_declassify(ctx, &actual, sizeof(actual));
     if (secp256k1_ge_is_infinity(&actual) || secp256k1_ge_is_infinity(pubshare)) {
         return secp256k1_ge_is_infinity(&actual) && secp256k1_ge_is_infinity(pubshare);
     }

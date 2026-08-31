@@ -203,6 +203,7 @@ static int secp256k1_chilldkg_schnorrsig_sign(const secp256k1_context *ctx, unsi
     secp256k1_ecmult_gen_ge(&ctx->ecmult_gen_ctx, &pk, &sk);
     /* The public key is not secret, so variable-time normalization and
      * branching on its y parity are fine. */
+    secp256k1_declassify(ctx, &pk, sizeof(pk));
     secp256k1_fe_normalize_var(&pk.x);
     secp256k1_fe_normalize_var(&pk.y);
     if (secp256k1_fe_is_odd(&pk.y)) {
@@ -242,6 +243,10 @@ static int secp256k1_chilldkg_schnorrsig_sign(const secp256k1_context *ctx, unsi
     secp256k1_memclear_explicit(seckey, sizeof(seckey));
     secp256k1_memclear_explicit(nonce32, sizeof(nonce32));
 
+    /* Branching on the return value only leaks whether the derived nonce is
+     * zero, which happens with negligible probability (the case of an invalid
+     * secret key is declassified above). */
+    secp256k1_declassify(ctx, &ret, sizeof(ret));
     return ret;
 }
 

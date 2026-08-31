@@ -262,6 +262,9 @@ int secp256k1_chilldkg_hostpubkey_gen(const secp256k1_context *ctx, unsigned cha
         /* pubkey_gen_plain in the reference (IndividualPubkey of BIP 327). */
         secp256k1_ecmult_gen_gej(&ctx->ecmult_gen_ctx, &pubkeyj, &seckey);
         secp256k1_ge_set_gej(&pubkey, &pubkeyj);
+        /* The host public key is not secret; declassify it so that the
+         * variable-time serialization is allowed to branch on it. */
+        secp256k1_declassify(ctx, &pubkey, sizeof(pubkey));
         secp256k1_chilldkg_point_save(hostpubkey33, &pubkey);
         secp256k1_gej_clear(&pubkeyj);
     }
@@ -348,12 +351,18 @@ int secp256k1_chilldkg_participant_step1(const secp256k1_context *ctx, secp256k1
         }
         /* HostSeckeyError if there is no match; RandomnessError if the
          * randomness is all zeroes (guards against a malfunctioning random
-         * number generator). */
-        if (found && !secp256k1_is_zero_array(random32, 32)) {
-            /* In EncPedPop, both the seed and the deckey are the host secret
-             * key, and the enckeys are the host public keys (see
-             * chilldkg_ref/chilldkg.py participant_step1). */
-            ret = secp256k1_chilldkg_encpedpop_participant_step1(ctx, &enc_state, pmsg1, hostseckey32, hostseckey32, hostpubkeys33, threshold, participant_id, random32, n_participants);
+         * number generator). Whether the randomness is all zeroes does not
+         * leak anything about its value otherwise (if it is, the session
+         * fails), so the check can be declassified. */
+        {
+            int random_is_zero = secp256k1_is_zero_array(random32, 32);
+            secp256k1_declassify(ctx, &random_is_zero, sizeof(random_is_zero));
+            if (found && !random_is_zero) {
+                /* In EncPedPop, both the seed and the deckey are the host
+                 * secret key, and the enckeys are the host public keys (see
+                 * chilldkg_ref/chilldkg.py participant_step1). */
+                ret = secp256k1_chilldkg_encpedpop_participant_step1(ctx, &enc_state, pmsg1, hostseckey32, hostseckey32, hostpubkeys33, threshold, participant_id, random32, n_participants);
+            }
         }
     }
 

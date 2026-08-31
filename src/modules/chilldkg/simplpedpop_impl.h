@@ -411,9 +411,17 @@ static secp256k1_chilldkg_fault secp256k1_chilldkg_simplpedpop_participant_inves
     for (i = 0; i < n; i++) {
         secp256k1_scalar_add(&secshare_sum, &secshare_sum, &partial_secshares[i]);
     }
-    if (!secp256k1_scalar_eq(&secshare_sum, &inv_data->secshare)) {
-        secp256k1_scalar_clear(&secshare_sum);
-        return SECP256K1_CHILLDKG_FAULTY_COORDINATOR;
+    /* We can declassify the result of the comparison because branching on it
+     * only leaks whether the sum of the partial secshares equals the
+     * secshare, which is exactly what the resulting public fault code
+     * reveals. */
+    {
+        int sums_match = secp256k1_scalar_eq(&secshare_sum, &inv_data->secshare);
+        secp256k1_declassify(ctx, &sums_match, sizeof(sums_match));
+        if (!sums_match) {
+            secp256k1_scalar_clear(&secshare_sum);
+            return SECP256K1_CHILLDKG_FAULTY_COORDINATOR;
+        }
     }
     secp256k1_scalar_clear(&secshare_sum);
 

@@ -212,6 +212,10 @@ static int secp256k1_chilldkg_encpedpop_participant_step1(const secp256k1_contex
         secp256k1_ge pubnonce_ge;
         secp256k1_ecmult_gen_gej(&ctx->ecmult_gen_ctx, &pubnoncej, &secnonce);
         secp256k1_ge_set_gej(&pubnonce_ge, &pubnoncej);
+        /* The pubnonce is public (it is part of the participant message);
+         * declassify it so that the variable-time serialization is allowed
+         * to branch on it. */
+        secp256k1_declassify(ctx, &pubnonce_ge, sizeof(pubnonce_ge));
         secp256k1_chilldkg_point_save(pubnonce33, &pubnonce_ge);
         secp256k1_gej_clear(&pubnoncej);
 

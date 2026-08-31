@@ -57,6 +57,10 @@
 #include "../include/secp256k1_frost.h"
 #endif
 
+#ifdef ENABLE_MODULE_CHILLDKG
+#include "../include/secp256k1_chilldkg.h"
+#endif
+
 static void run_tests(secp256k1_context *ctx, unsigned char *key);
 
 int main(void) {
@@ -453,6 +457,134 @@ static void run_tests(secp256k1_context *ctx, unsigned char *key) {
             SECP256K1_CHECKMEM_DEFINE(&det_pubnonce, sizeof(det_pubnonce));
             SECP256K1_CHECKMEM_DEFINE(&det_partial_sig, sizeof(det_partial_sig));
         }
+    }
+#endif
+
+#ifdef ENABLE_MODULE_CHILLDKG
+    {
+        /* Full ChillDKG session with n = 2, t = 2 (pmsg1: 227 bytes, cmsg1:
+         * 357 bytes, cert: 128 bytes, recovery data: 394 bytes). */
+        unsigned char hostseckeys[2][32];
+        unsigned char hostpubkeys[2 * 33];
+        unsigned char dkg_random[2][32];
+        unsigned char aux_rands[2][32];
+        secp256k1_chilldkg_participant_state1 state1[2];
+        secp256k1_chilldkg_participant_state2 state2[2];
+        secp256k1_chilldkg_coordinator_state cstate;
+        unsigned char pmsgs1[2][227];
+        const unsigned char *pmsgs1_ptrs[2];
+        unsigned char cmsg1[357];
+        unsigned char pmsgs2[2][64];
+        const unsigned char *pmsgs2_ptrs[2];
+        unsigned char cmsg2[128];
+        unsigned char secshare32[32];
+        unsigned char thresh_pk33[33];
+        unsigned char pubshares33[2 * 33];
+        unsigned char recovery[394];
+        unsigned char rec_secshare32[32];
+        unsigned char rec_thresh_pk33[33];
+        unsigned char rec_pubshares33[33 * SECP256K1_CHILLDKG_MAX_PARTICIPANTS];
+        unsigned char rec_hostpubkeys33[33 * SECP256K1_CHILLDKG_MAX_PARTICIPANTS];
+        unsigned char ack_sig[64];
+        size_t rec_n;
+        uint32_t rec_t;
+        uint32_t fault_index;
+        secp256k1_chilldkg_fault fault;
+
+        pmsgs1_ptrs[0] = pmsgs1[0];
+        pmsgs1_ptrs[1] = pmsgs1[1];
+        pmsgs2_ptrs[0] = pmsgs2[0];
+        pmsgs2_ptrs[1] = pmsgs2[1];
+
+        /* All public inputs are derived from defined memory. key is reused as
+         * the base of the (secret) host keys, session randomness and
+         * auxiliary randomness. */
+        SECP256K1_CHECKMEM_DEFINE(key, 32);
+        for (i = 0; i < 2; i++) {
+            memcpy(hostseckeys[i], key, 32);
+            hostseckeys[i][0] = hostseckeys[i][0] + 4 + i;
+            memcpy(dkg_random[i], key, 32);
+            dkg_random[i][0] = dkg_random[i][0] + 6 + i;
+            memcpy(aux_rands[i], key, 32);
+            aux_rands[i][0] = aux_rands[i][0] + 8 + i;
+        }
+
+        /* Test chilldkg_hostpubkey_gen. The host secret keys are secret; the
+         * host public keys are public. */
+        for (i = 0; i < 2; i++) {
+            SECP256K1_CHECKMEM_UNDEFINE(hostseckeys[i], 32);
+            ret = secp256k1_chilldkg_hostpubkey_gen(ctx, &hostpubkeys[33 * i], hostseckeys[i]);
+            SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+            CHECK(ret == 1);
+            SECP256K1_CHECKMEM_DEFINE(&hostpubkeys[33 * i], 33);
+        }
+
+        /* Test chilldkg_participant_step1. The host secret key and the
+         * session randomness are secret; pmsg1 and the state1 object (which
+         * contains no secrets) are public. */
+        for (i = 0; i < 2; i++) {
+            SECP256K1_CHECKMEM_UNDEFINE(hostseckeys[i], 32);
+            SECP256K1_CHECKMEM_UNDEFINE(dkg_random[i], 32);
+            ret = secp256k1_chilldkg_participant_step1(ctx, &state1[i], pmsgs1[i], hostseckeys[i], hostpubkeys, 2, 2, dkg_random[i]);
+            SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+            CHECK(ret == 1);
+            SECP256K1_CHECKMEM_DEFINE(pmsgs1[i], sizeof(pmsgs1[i]));
+            SECP256K1_CHECKMEM_DEFINE(&state1[i], sizeof(state1[i]));
+        }
+
+        /* The coordinator's steps use only public inputs. */
+        fault = secp256k1_chilldkg_coordinator_step1(ctx, &cstate, cmsg1, &fault_index, pmsgs1_ptrs, hostpubkeys, 2, 2);
+        SECP256K1_CHECKMEM_DEFINE(&fault, sizeof(fault));
+        CHECK(fault == SECP256K1_CHILLDKG_OK);
+
+        /* Test chilldkg_participant_step2. The host secret key and the aux
+         * randomness are secret; the CertEq signature is public. The state2
+         * object contains the secret share and stays secret. */
+        for (i = 0; i < 2; i++) {
+            SECP256K1_CHECKMEM_UNDEFINE(hostseckeys[i], 32);
+            SECP256K1_CHECKMEM_UNDEFINE(aux_rands[i], 32);
+            fault = secp256k1_chilldkg_participant_step2(ctx, &state2[i], pmsgs2[i], &fault_index, NULL, &state1[i], hostseckeys[i], cmsg1, aux_rands[i]);
+            SECP256K1_CHECKMEM_DEFINE(&fault, sizeof(fault));
+            CHECK(fault == SECP256K1_CHILLDKG_OK);
+            SECP256K1_CHECKMEM_DEFINE(pmsgs2[i], sizeof(pmsgs2[i]));
+        }
+
+        fault = secp256k1_chilldkg_coordinator_finalize(ctx, cmsg2, thresh_pk33, pubshares33, recovery, &fault_index, &cstate, pmsgs2_ptrs);
+        SECP256K1_CHECKMEM_DEFINE(&fault, sizeof(fault));
+        CHECK(fault == SECP256K1_CHILLDKG_OK);
+
+        /* Test chilldkg_participant_finalize. The state2 input and the
+         * secshare output are secret; the threshold public key, the public
+         * shares and the recovery data are public. */
+        fault = secp256k1_chilldkg_participant_finalize(ctx, secshare32, thresh_pk33, pubshares33, recovery, &fault_index, &state2[0], cmsg2);
+        SECP256K1_CHECKMEM_DEFINE(&fault, sizeof(fault));
+        CHECK(fault == SECP256K1_CHILLDKG_OK);
+        SECP256K1_CHECKMEM_DEFINE(thresh_pk33, sizeof(thresh_pk33));
+        SECP256K1_CHECKMEM_DEFINE(pubshares33, sizeof(pubshares33));
+        SECP256K1_CHECKMEM_DEFINE(recovery, sizeof(recovery));
+
+        /* Test chilldkg_participant_recover. The host secret key and the
+         * recovered secret share are secret; the recovery data and the
+         * remaining outputs are public. */
+        SECP256K1_CHECKMEM_UNDEFINE(hostseckeys[0], 32);
+        fault = secp256k1_chilldkg_participant_recover(ctx, rec_secshare32, rec_thresh_pk33, rec_pubshares33, rec_hostpubkeys33, &rec_n, &rec_t, &fault_index, hostseckeys[0], recovery, sizeof(recovery));
+        SECP256K1_CHECKMEM_DEFINE(&fault, sizeof(fault));
+        CHECK(fault == SECP256K1_CHILLDKG_OK);
+        SECP256K1_CHECKMEM_DEFINE(rec_thresh_pk33, sizeof(rec_thresh_pk33));
+        SECP256K1_CHECKMEM_DEFINE(rec_pubshares33, 2 * 33);
+        SECP256K1_CHECKMEM_DEFINE(rec_hostpubkeys33, 2 * 33);
+        SECP256K1_CHECKMEM_DEFINE(&rec_n, sizeof(rec_n));
+        SECP256K1_CHECKMEM_DEFINE(&rec_t, sizeof(rec_t));
+        CHECK(rec_n == 2 && rec_t == 2);
+
+        /* Test chilldkg_recovery_ack_sign. The host secret key and the aux
+         * randomness are secret; the acknowledgment signature is public. */
+        SECP256K1_CHECKMEM_UNDEFINE(hostseckeys[0], 32);
+        SECP256K1_CHECKMEM_UNDEFINE(aux_rands[0], 32);
+        ret = secp256k1_chilldkg_recovery_ack_sign(ctx, ack_sig, hostseckeys[0], hostpubkeys, 2, 2, recovery, sizeof(recovery), aux_rands[0]);
+        SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+        CHECK(ret == 1);
+        SECP256K1_CHECKMEM_DEFINE(ack_sig, sizeof(ack_sig));
     }
 #endif
 }

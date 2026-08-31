@@ -5,6 +5,7 @@ bench_generator
 bench_rangeproof
 bench_internal
 bench_whitelist
+bench_iceberg
 noverify_tests
 tests
 exhaustive_tests

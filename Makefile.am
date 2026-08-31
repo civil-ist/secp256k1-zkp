@@ -118,6 +118,12 @@ bench_internal_CPPFLAGS = $(SECP_CONFIG_DEFINES)
 bench_ecmult_SOURCES = src/bench_ecmult.c
 bench_ecmult_LDADD = $(COMMON_LIB) $(PRECOMPUTED_LIB)
 bench_ecmult_CPPFLAGS = $(SECP_CONFIG_DEFINES)
+if ENABLE_MODULE_ICEBERG
+noinst_PROGRAMS += bench_iceberg
+bench_iceberg_SOURCES = src/bench_iceberg.c
+bench_iceberg_LDADD = $(COMMON_LIB) $(PRECOMPUTED_LIB)
+bench_iceberg_CPPFLAGS = $(SECP_CONFIG_DEFINES)
+endif
 endif
 
 TESTS =

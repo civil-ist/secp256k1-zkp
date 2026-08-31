@@ -39,3 +39,7 @@ endif()
 if(SECP256K1_ENABLE_MODULE_CHILLDKG)
   add_example(chilldkg)
 endif()
+
+if(SECP256K1_ENABLE_MODULE_ICEBERG)
+  add_example(iceberg)
+endif()

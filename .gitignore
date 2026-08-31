@@ -57,6 +57,7 @@ contrib/gh-pr-create.sh
 
 frost_example
 chilldkg_example
+iceberg_example
 
 ### CMake
 /CMakeUserPresets.json

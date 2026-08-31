@@ -234,6 +234,17 @@ chilldkg_example_LDFLAGS += -lbcrypt
 endif
 TESTS += chilldkg_example
 endif
+if ENABLE_MODULE_ICEBERG
+noinst_PROGRAMS += iceberg_example
+iceberg_example_SOURCES = examples/iceberg.c
+iceberg_example_CPPFLAGS = -I$(top_srcdir)/include -DSECP256K1_STATIC
+iceberg_example_LDADD = libsecp256k1.la
+iceberg_example_LDFLAGS = -static
+if BUILD_WINDOWS
+iceberg_example_LDFLAGS += -lbcrypt
+endif
+TESTS += iceberg_example
+endif
 endif
 
 ### Precomputed tables

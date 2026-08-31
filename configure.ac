@@ -250,6 +250,11 @@ AC_ARG_ENABLE(module_chilldkg,
     [],
     [SECP_SET_DEFAULT([enable_module_chilldkg], [no], [yes])])
 
+AC_ARG_ENABLE(module_iceberg,
+    AS_HELP_STRING([--enable-module-iceberg],[enable Iceberg threshold-MuSig module (experimental)]),
+    [],
+    [SECP_SET_DEFAULT([enable_module_iceberg], [no], [yes])])
+
 # Test-only override of the (autodetected by the C code) "widemul" setting.
 # Legal values are:
 #  * int64 (for [u]int64_t),
@@ -568,6 +573,14 @@ if test x"$enable_module_chilldkg" = x"yes"; then
   enable_module_ecdh=yes
 fi
 
+if test x"$enable_module_iceberg" = x"yes"; then
+  if test x"$enable_module_musig" = x"no"; then
+    AC_MSG_ERROR([Module dependency error: You have disabled the musig module explicitly, but it is required by the iceberg module.])
+  fi
+  enable_module_musig=yes
+  SECP_CONFIG_DEFINES="$SECP_CONFIG_DEFINES -DENABLE_MODULE_ICEBERG=1"
+fi
+
 if test x"$enable_external_default_callbacks" = x"yes"; then
   SECP_CONFIG_DEFINES="$SECP_CONFIG_DEFINES -DUSE_EXTERNAL_DEFAULT_CALLBACKS=1"
 fi
@@ -618,6 +631,9 @@ if test x"$enable_experimental" = x"no"; then
   if test x"$enable_module_chilldkg" = x"yes"; then
     AC_MSG_ERROR([ChillDKG module is experimental. Use --enable-experimental to allow.])
   fi
+  if test x"$enable_module_iceberg" = x"yes"; then
+    AC_MSG_ERROR([Iceberg module is experimental. Use --enable-experimental to allow.])
+  fi
 fi
 
 # Check for concurrency support (tests only)
@@ -657,6 +673,7 @@ AM_CONDITIONAL([ENABLE_MODULE_BPPP], [test x"$enable_module_bppp" = x"yes"])
 AM_CONDITIONAL([ENABLE_MODULE_SCHNORRSIG_HALFAGG], [test x"$enable_module_schnorrsig_halfagg" = x"yes"])
 AM_CONDITIONAL([ENABLE_MODULE_FROST], [test x"$enable_module_frost" = x"yes"])
 AM_CONDITIONAL([ENABLE_MODULE_CHILLDKG], [test x"$enable_module_chilldkg" = x"yes"])
+AM_CONDITIONAL([ENABLE_MODULE_ICEBERG], [test x"$enable_module_iceberg" = x"yes"])
 AM_CONDITIONAL([USE_REDUCED_SURJECTION_PROOF_SIZE], [test x"$use_reduced_surjection_proof_size" = x"yes"])
 AM_CONDITIONAL([USE_EXTERNAL_ASM], [test x"$enable_external_asm" = x"yes"])
 AM_CONDITIONAL([USE_ASM_ARM], [test x"$set_asm" = x"arm32"])
@@ -700,6 +717,7 @@ echo "  module bppp             = $enable_module_bppp"
 echo "  module schnorrsig-halfagg = $enable_module_schnorrsig_halfagg"
 echo "  module frost            = $enable_module_frost"
 echo "  module chilldkg         = $enable_module_chilldkg"
+echo "  module iceberg          = $enable_module_iceberg"
 echo
 echo "  asm                     = $set_asm"
 echo "  ecmult window size      = $set_ecmult_window"

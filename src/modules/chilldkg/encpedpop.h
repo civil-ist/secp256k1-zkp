@@ -61,7 +61,7 @@ static int secp256k1_chilldkg_encpedpop_encrypt_multi(const secp256k1_context *c
  * pubnonce (receiver-side ordering in the pad hash). deckey32 is our host
  * secret key and enckey33 our host public key.
  *
- * Returns SECP256K1_CHILLDKG_SUCCESS on success,
+ * Returns SECP256K1_CHILLDKG_OK on success,
  * SECP256K1_CHILLDKG_FAULTY_PARTICIPANT_OR_COORDINATOR (with *fault_index) if
  * some sender's pubnonce is invalid, and SECP256K1_CHILLDKG_INVALID_INPUT if
  * deckey32 is invalid. On failure, all pads are cleared. */
@@ -101,7 +101,7 @@ static int secp256k1_chilldkg_encpedpop_participant_step1(const secp256k1_contex
  * output and the EncPedPop eq_input (4 + 33*t + 33*n + 33*n bytes).
  *
  * cmsg must be exactly 97*n + 33*(t-1) + 33*n bytes. Returns
- * SECP256K1_CHILLDKG_SUCCESS on success; otherwise a fault code (with
+ * SECP256K1_CHILLDKG_OK on success; otherwise a fault code (with
  * *fault_index set when applicable): FAULTY_COORDINATOR if cmsg is malformed
  * or the pubnonce echo is wrong, FAULTY_PARTICIPANT_OR_COORDINATOR(i) if
  * sender i's pubnonce is invalid or their pop/commitment is bad, and
@@ -117,7 +117,7 @@ static secp256k1_chilldkg_fault secp256k1_chilldkg_encpedpop_participant_step2(c
  * the n summed encrypted secshares. (In pure EncPedPop the coordinator would
  * send enc_secshares[i] to participant i only; ChillDKG broadcasts them.)
  *
- * Returns SECP256K1_CHILLDKG_SUCCESS on success and
+ * Returns SECP256K1_CHILLDKG_OK on success and
  * SECP256K1_CHILLDKG_FAULTY_PARTICIPANT (with *fault_index) if a participant
  * message is malformed (invalid commitment, or an encrypted share that
  * overflows the group order). */

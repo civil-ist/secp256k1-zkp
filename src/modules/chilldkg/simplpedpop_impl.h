@@ -241,7 +241,7 @@ static secp256k1_chilldkg_fault secp256k1_chilldkg_simplpedpop_participant_step2
 
     secp256k1_scalar_clear(&tweak);
     secp256k1_scalar_clear(&secshare_tweaked);
-    return SECP256K1_CHILLDKG_SUCCESS;
+    return SECP256K1_CHILLDKG_OK;
 }
 
 static void secp256k1_chilldkg_simplpedpop_assemble_sum_coms(secp256k1_ge *sum_coms, const secp256k1_ge *coms_to_secrets, const secp256k1_ge *sum_coms_to_nonconst_terms, size_t n, size_t t) {
@@ -350,7 +350,7 @@ static secp256k1_chilldkg_fault secp256k1_chilldkg_simplpedpop_coordinator_step(
     }
 
     secp256k1_scalar_clear(&tweak);
-    return SECP256K1_CHILLDKG_SUCCESS;
+    return SECP256K1_CHILLDKG_OK;
 }
 
 #endif

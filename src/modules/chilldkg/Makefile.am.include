@@ -8,4 +8,6 @@ noinst_HEADERS += src/modules/chilldkg/simplpedpop.h
 noinst_HEADERS += src/modules/chilldkg/simplpedpop_impl.h
 noinst_HEADERS += src/modules/chilldkg/encpedpop.h
 noinst_HEADERS += src/modules/chilldkg/encpedpop_impl.h
+noinst_HEADERS += src/modules/chilldkg/certeq.h
+noinst_HEADERS += src/modules/chilldkg/certeq_impl.h
 noinst_HEADERS += src/modules/chilldkg/tests_impl.h

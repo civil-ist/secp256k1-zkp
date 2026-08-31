@@ -86,7 +86,7 @@ static void secp256k1_chilldkg_simplpedpop_participant_step2_prepare_secshare(se
  * verification). Outputs the DKG output and the SimplPedPop contribution to
  * eq_input (4 + 33*t bytes).
  *
- * cmsg must be exactly 97*n + 33*(t-1) bytes. Returns SECP256K1_CHILLDKG_SUCCESS
+ * cmsg must be exactly 97*n + 33*(t-1) bytes. Returns SECP256K1_CHILLDKG_OK
  * on success; otherwise a fault code (with *fault_index set when applicable):
  *  - FAULTY_COORDINATOR if cmsg is malformed or the echo of our own
  *    commitment to the secret is wrong;
@@ -109,7 +109,7 @@ static void secp256k1_chilldkg_simplpedpop_assemble_sum_coms(secp256k1_ge *sum_c
  * eq_input (4 + 33*t bytes). The pops are NOT verified here (participants
  * verify them in step 2).
  *
- * Outputs cmsg (97*n + 33*(t-1) bytes). Returns SECP256K1_CHILLDKG_SUCCESS on
+ * Outputs cmsg (97*n + 33*(t-1) bytes). Returns SECP256K1_CHILLDKG_OK on
  * success and SECP256K1_CHILLDKG_FAULTY_PARTICIPANT (with *fault_index) if a
  * participant message is malformed. */
 static secp256k1_chilldkg_fault secp256k1_chilldkg_simplpedpop_coordinator_step(const secp256k1_context *ctx, unsigned char *cmsg, secp256k1_chilldkg_simplpedpop_dkg_output *dkg_output, unsigned char *eq_input, uint32_t *fault_index, const unsigned char *const *pmsgs, uint32_t t, uint32_t n);

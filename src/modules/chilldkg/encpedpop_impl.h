@@ -125,7 +125,7 @@ static secp256k1_chilldkg_fault secp256k1_chilldkg_encpedpop_decaps_multi(const 
         }
     }
     secp256k1_scalar_clear(&deckey);
-    return SECP256K1_CHILLDKG_SUCCESS;
+    return SECP256K1_CHILLDKG_OK;
 }
 
 static secp256k1_chilldkg_fault secp256k1_chilldkg_encpedpop_decrypt_sum(const secp256k1_context *ctx, secp256k1_scalar *out, uint32_t *fault_index, const unsigned char *deckey32, const unsigned char *enckey33, const unsigned char *pubnonces33, const unsigned char *enc_context, size_t enc_context_len, uint32_t participant_id, const secp256k1_scalar *sum_ciphertexts, size_t n) {
@@ -135,7 +135,7 @@ static secp256k1_chilldkg_fault secp256k1_chilldkg_encpedpop_decrypt_sum(const s
 
     VERIFY_CHECK(n <= SECP256K1_CHILLDKG_MAX_PARTICIPANTS);
     fault = secp256k1_chilldkg_encpedpop_decaps_multi(ctx, pads, fault_index, deckey32, enckey33, pubnonces33, enc_context, enc_context_len, participant_id, n);
-    if (fault == SECP256K1_CHILLDKG_SUCCESS) {
+    if (fault == SECP256K1_CHILLDKG_OK) {
         secp256k1_scalar_set_int(out, 0);
         for (i = 0; i < n; i++) {
             secp256k1_scalar_add(out, out, &pads[i]);
@@ -277,7 +277,7 @@ static secp256k1_chilldkg_fault secp256k1_chilldkg_encpedpop_participant_step2(c
     /* secshare = enc_secshare - sum of the pads (decrypt_sum). */
     secp256k1_chilldkg_encpedpop_serialize_enc_context(enc_context, t, &state->enckeys33[0][0], n);
     fault = secp256k1_chilldkg_encpedpop_decaps_multi(ctx, pads, fault_index, deckey32, state->enckeys33[participant_id], pubnonces, enc_context, 4 + 33 * (size_t)n, participant_id, n);
-    if (fault != SECP256K1_CHILLDKG_SUCCESS) {
+    if (fault != SECP256K1_CHILLDKG_OK) {
         for (i = 0; i < n; i++) {
             secp256k1_scalar_clear(&pads[i]);
         }
@@ -297,14 +297,14 @@ static secp256k1_chilldkg_fault secp256k1_chilldkg_encpedpop_participant_step2(c
     for (i = 0; i < n; i++) {
         secp256k1_scalar_clear(&pads[i]);
     }
-    if (fault != SECP256K1_CHILLDKG_SUCCESS) {
+    if (fault != SECP256K1_CHILLDKG_OK) {
         return fault;
     }
 
     /* eq_input += enckeys || pubnonces */
     memcpy(eq_input + 4 + 33 * t, &state->enckeys33[0][0], 33 * (size_t)n);
     memcpy(eq_input + 4 + 33 * t + 33 * (size_t)n, pubnonces, 33 * (size_t)n);
-    return SECP256K1_CHILLDKG_SUCCESS;
+    return SECP256K1_CHILLDKG_OK;
 }
 
 static secp256k1_chilldkg_fault secp256k1_chilldkg_encpedpop_coordinator_step(const secp256k1_context *ctx, unsigned char *cmsg, secp256k1_chilldkg_simplpedpop_dkg_output *dkg_output, unsigned char *eq_input, secp256k1_scalar *enc_secshares, uint32_t *fault_index, const unsigned char *const *pmsgs, uint32_t t, const unsigned char *enckeys33, size_t n) {
@@ -365,14 +365,14 @@ static secp256k1_chilldkg_fault secp256k1_chilldkg_encpedpop_coordinator_step(co
     secp256k1_scalar_clear(&share);
 
     fault = secp256k1_chilldkg_simplpedpop_coordinator_step(ctx, cmsg, dkg_output, eq_input, fault_index, pmsgs, t, (uint32_t)n);
-    if (fault != SECP256K1_CHILLDKG_SUCCESS) {
+    if (fault != SECP256K1_CHILLDKG_OK) {
         return fault;
     }
 
     /* eq_input += enckeys || pubnonces */
     memcpy(eq_input + 4 + 33 * t, enckeys33, 33 * n);
     memcpy(eq_input + 4 + 33 * t + 33 * n, cmsg + simpl_cmsg_len, 33 * n);
-    return SECP256K1_CHILLDKG_SUCCESS;
+    return SECP256K1_CHILLDKG_OK;
 }
 
 #endif

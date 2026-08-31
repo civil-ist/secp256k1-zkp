@@ -7,36 +7,16 @@
 #define SECP256K1_MODULE_CHILLDKG_UTIL_H
 
 #include "../../../include/secp256k1.h"
+#include "../../../include/secp256k1_chilldkg.h"
 
 #include "../../group.h"
 #include "../../hash.h"
 #include "../../scalar.h"
 
-/* Maximum number of participants (and thus the maximum threshold) supported by
- * this module. The state objects of the module are fixed-size and do not use
- * dynamic allocation, so a compile-time cap is required. This matches the
- * frost module's convention; the public header will expose the same constant
- * in a later phase. */
-#define SECP256K1_CHILLDKG_MAX_PARTICIPANTS 128
-
-/* Return codes of the internal SimplPedPop/EncPedPop functions, mirroring the
- * exception taxonomy of chilldkg_ref/util.py. The public API will expose its
- * own enum in a later phase.
- *
- * For SECP256K1_CHILLDKG_FAULTY_PARTICIPANT and
- * SECP256K1_CHILLDKG_FAULTY_PARTICIPANT_OR_COORDINATOR, the fault_index output
- * of the failing function receives the index of the (suspected) faulty
- * participant. For SECP256K1_CHILLDKG_UNKNOWN_FAULTY_PARTICIPANT_OR_COORDINATOR
- * the faulty party cannot be identified without the investigation procedure
- * (a later phase); fault_index is set to UINT32_MAX. */
-typedef enum {
-    SECP256K1_CHILLDKG_SUCCESS = 0,
-    SECP256K1_CHILLDKG_FAULTY_COORDINATOR,
-    SECP256K1_CHILLDKG_FAULTY_PARTICIPANT,
-    SECP256K1_CHILLDKG_FAULTY_PARTICIPANT_OR_COORDINATOR,
-    SECP256K1_CHILLDKG_UNKNOWN_FAULTY_PARTICIPANT_OR_COORDINATOR,
-    SECP256K1_CHILLDKG_INVALID_INPUT
-} secp256k1_chilldkg_fault;
+/* The public header defines SECP256K1_CHILLDKG_MAX_PARTICIPANTS and the fault
+ * enum secp256k1_chilldkg_fault (SECP256K1_CHILLDKG_OK, ...), which the
+ * internal SimplPedPop/EncPedPop functions use directly as their return
+ * codes. */
 
 /* This file contains the internal primitives of the ChillDKG module that
  * mirror chilldkg_ref/util.py, secp256k1lab/bip340.py and secp256k1lab/ecdh.py
@@ -120,6 +100,6 @@ static void secp256k1_chilldkg_encpedpop_self_pad(const secp256k1_hash_ctx *hash
 /* Compute the session parameters hash (chilldkg.py `params_hash`):
  *   out32 = TH("BIP DKG/params_hash", u32be(t) || hostpubkeys[0] || ... || hostpubkeys[n-1])
  * where hostpubkeys33 is an array of n 33-byte compressed host public keys. */
-static void secp256k1_chilldkg_params_hash(const secp256k1_hash_ctx *hash_ctx, unsigned char *out32, const unsigned char *hostpubkeys33, size_t n, uint32_t t);
+static void secp256k1_chilldkg_params_hash_internal(const secp256k1_hash_ctx *hash_ctx, unsigned char *out32, const unsigned char *hostpubkeys33, size_t n, uint32_t t);
 
 #endif

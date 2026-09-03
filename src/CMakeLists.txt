@@ -73,6 +73,32 @@ if(SECP256K1_ENABLE_MODULE_ELLSWIFT)
   set_property(TARGET secp256k1 APPEND PROPERTY PUBLIC_HEADER ${PROJECT_SOURCE_DIR}/include/secp256k1_ellswift.h)
 endif()
 
+# Must precede the musig and frost blocks below: the set() calls here are what
+# force those modules on, and they are only observed by blocks that run after.
+if(SECP256K1_ENABLE_MODULE_PREFRACTAL)
+  # musig defaults to ON, so the guard every other block in this file uses
+  # reads as "the user turned it off explicitly" and is meaningful here.
+  if(DEFINED SECP256K1_ENABLE_MODULE_MUSIG AND NOT SECP256K1_ENABLE_MODULE_MUSIG)
+    message(FATAL_ERROR "Module dependency error: You have disabled the musig module explicitly, but it is required by the prefractal module.")
+  endif()
+  # frost is the first default-OFF module anything depends on. The same guard
+  # cannot be used: option() always leaves the variable DEFINED, so for a
+  # default-OFF module "DEFINED AND NOT" is true by default and would reject
+  # every prefractal build. There is no way to tell an explicit -D...=OFF from
+  # the default once both are in the cache, so enabling prefractal simply
+  # implies frost.
+  set(SECP256K1_ENABLE_MODULE_FROST ON)
+  set(SECP256K1_ENABLE_MODULE_MUSIG ON)
+  # Also lift them into the parent scope so the top-level configuration
+  # summary, which runs after add_subdirectory(src), reports what was actually
+  # built. Without this a prefractal-only configure prints "frost OFF" while
+  # compiling frost in.
+  set(SECP256K1_ENABLE_MODULE_FROST ON PARENT_SCOPE)
+  set(SECP256K1_ENABLE_MODULE_MUSIG ON PARENT_SCOPE)
+  add_compile_definitions(ENABLE_MODULE_PREFRACTAL=1)
+  set_property(TARGET secp256k1 APPEND PROPERTY PUBLIC_HEADER ${PROJECT_SOURCE_DIR}/include/secp256k1_prefractal.h)
+endif()
+
 if(SECP256K1_ENABLE_MODULE_ICEBERG)
   if(DEFINED SECP256K1_ENABLE_MODULE_MUSIG AND NOT SECP256K1_ENABLE_MODULE_MUSIG)
     message(FATAL_ERROR "Module dependency error: You have disabled the musig module explicitly, but it is required by the iceberg module.")

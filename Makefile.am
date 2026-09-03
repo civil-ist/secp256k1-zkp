@@ -396,6 +396,10 @@ if ENABLE_MODULE_CHILLDKG
 include src/modules/chilldkg/Makefile.am.include
 endif
 
+if ENABLE_MODULE_PREFRACTAL
+include src/modules/prefractal/Makefile.am.include
+endif
+
 if ENABLE_MODULE_ICEBERG
 include src/modules/iceberg/Makefile.am.include
 endif

@@ -255,6 +255,11 @@ AC_ARG_ENABLE(module_iceberg,
     [],
     [SECP_SET_DEFAULT([enable_module_iceberg], [no], [yes])])
 
+AC_ARG_ENABLE(module_prefractal,
+    AS_HELP_STRING([--enable-module-prefractal],[enable Prefractal nested FROST+MuSig2 module (experimental)]),
+    [],
+    [SECP_SET_DEFAULT([enable_module_prefractal], [no], [yes])])
+
 # Test-only override of the (autodetected by the C code) "widemul" setting.
 # Legal values are:
 #  * int64 (for [u]int64_t),
@@ -525,6 +530,27 @@ if test x"$enable_module_ellswift" = x"yes"; then
   SECP_CONFIG_DEFINES="$SECP_CONFIG_DEFINES -DENABLE_MODULE_ELLSWIFT=1"
 fi
 
+# This block must stay ahead of the musig and frost blocks below. The
+# enable_module_* assignments here are only observed by blocks that run after
+# them, and frost defaults to "no": placing this at the iceberg block's
+# position (further down) would leave -DENABLE_MODULE_FROST=1 unemitted while
+# AM_CONDITIONAL still saw the mutation, which builds frost's sources into a
+# library whose secp256k1.c never included them.
+if test x"$enable_module_prefractal" = x"yes"; then
+  # musig defaults to yes, so "no" here really does mean the user disabled it.
+  if test x"$enable_module_musig" = x"no"; then
+    AC_MSG_ERROR([Module dependency error: You have disabled the musig module explicitly, but it is required by the prefractal module.])
+  fi
+  # frost defaults to no, so the same test would reject every prefractal build.
+  # SECP_SET_DEFAULT only runs in AC_ARG_ENABLE's action-if-not-given branch,
+  # so telling an explicit --disable-module-frost from the default would mean
+  # changing frost's own declaration; enabling prefractal simply implies frost
+  # instead. The CMake block does the same, for the same reason.
+  enable_module_frost=yes
+  enable_module_musig=yes
+  SECP_CONFIG_DEFINES="$SECP_CONFIG_DEFINES -DENABLE_MODULE_PREFRACTAL=1"
+fi
+
 if test x"$enable_module_musig" = x"yes"; then
   if test x"$enable_module_schnorrsig" = x"no"; then
     AC_MSG_ERROR([Module dependency error: You have disabled the schnorrsig module explicitly, but it is required by the musig module.])
@@ -625,6 +651,9 @@ if test x"$enable_experimental" = x"no"; then
   if test x"$set_asm" = x"arm32"; then
     AC_MSG_ERROR([ARM32 assembly is experimental. Use --enable-experimental to allow.])
   fi
+  if test x"$enable_module_prefractal" = x"yes"; then
+    AC_MSG_ERROR([Prefractal module is experimental. Use --enable-experimental to allow.])
+  fi
   if test x"$enable_module_frost" = x"yes"; then
     AC_MSG_ERROR([FROST module is experimental. Use --enable-experimental to allow.])
   fi
@@ -674,6 +703,7 @@ AM_CONDITIONAL([ENABLE_MODULE_SCHNORRSIG_HALFAGG], [test x"$enable_module_schnor
 AM_CONDITIONAL([ENABLE_MODULE_FROST], [test x"$enable_module_frost" = x"yes"])
 AM_CONDITIONAL([ENABLE_MODULE_CHILLDKG], [test x"$enable_module_chilldkg" = x"yes"])
 AM_CONDITIONAL([ENABLE_MODULE_ICEBERG], [test x"$enable_module_iceberg" = x"yes"])
+AM_CONDITIONAL([ENABLE_MODULE_PREFRACTAL], [test x"$enable_module_prefractal" = x"yes"])
 AM_CONDITIONAL([USE_REDUCED_SURJECTION_PROOF_SIZE], [test x"$use_reduced_surjection_proof_size" = x"yes"])
 AM_CONDITIONAL([USE_EXTERNAL_ASM], [test x"$enable_external_asm" = x"yes"])
 AM_CONDITIONAL([USE_ASM_ARM], [test x"$set_asm" = x"arm32"])
@@ -718,6 +748,7 @@ echo "  module schnorrsig-halfagg = $enable_module_schnorrsig_halfagg"
 echo "  module frost            = $enable_module_frost"
 echo "  module chilldkg         = $enable_module_chilldkg"
 echo "  module iceberg          = $enable_module_iceberg"
+echo "  module prefractal       = $enable_module_prefractal"
 echo
 echo "  asm                     = $set_asm"
 echo "  ecmult window size      = $set_ecmult_window"

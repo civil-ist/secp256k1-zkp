@@ -7928,6 +7928,10 @@ static void run_ecdsa_wycheproof(void) {
 # include "modules/chilldkg/tests_impl.h"
 #endif
 
+#ifdef ENABLE_MODULE_PREFRACTAL
+# include "modules/prefractal/tests_impl.h"
+#endif
+
 #ifdef ENABLE_MODULE_ICEBERG
 # include "modules/iceberg/tests_impl.h"
 #endif
@@ -8305,6 +8309,9 @@ static const struct tf_test_module registry_modules[] = {
 #endif
 #ifdef ENABLE_MODULE_CHILLDKG
     MAKE_TEST_MODULE(chilldkg),
+#endif
+#ifdef ENABLE_MODULE_PREFRACTAL
+    MAKE_TEST_MODULE(prefractal),
 #endif
 #ifdef ENABLE_MODULE_ICEBERG
     MAKE_TEST_MODULE(iceberg),

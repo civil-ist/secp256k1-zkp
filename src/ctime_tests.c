@@ -65,6 +65,10 @@
 #include "../include/secp256k1_prefractal.h"
 #endif
 
+#ifdef ENABLE_MODULE_FROST_ENROLLMENT
+#include "../include/secp256k1_frost_enrollment.h"
+#endif
+
 #ifdef ENABLE_MODULE_ICEBERG
 #include "../include/secp256k1_iceberg.h"
 #include "../include/secp256k1_iceberg_dealer.h"
@@ -688,6 +692,85 @@ static void run_tests(secp256k1_context *ctx, unsigned char *key) {
         SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
         CHECK(ret == 1);
         SECP256K1_CHECKMEM_DEFINE(&pf_partial_sig, sizeof(pf_partial_sig));
+    }
+#endif
+
+#ifdef ENABLE_MODULE_FROST_ENROLLMENT
+    {
+        /* A 2-of-3 group enrolling a fourth participant, taken through all
+         * three rounds. Secret here is the threshold key, the secret shares
+         * derived from it, the session randomness the split comes from, and
+         * every delta and sigma value on the wire -- those are additive shares
+         * of real secret shares. Not secret: the identifiers, the public
+         * shares, the threshold public key, the parameters hashes, and the
+         * public share derived for the new participant. */
+        unsigned char thresh_seckey[32];
+        unsigned char secshares[3 * 32];
+        unsigned char session_secrand[2][32];
+        unsigned char shares[2][2 * 32];
+        unsigned char all_shares[2 * 32];
+        unsigned char received_hashes[2 * 32];
+        unsigned char params_hashes[2][32];
+        unsigned char sigmas[2 * 32];
+        unsigned char new_secshare[32];
+        unsigned char direct_hash[32];
+        secp256k1_pubkey thresh_pk, pubshares[3], new_pubshare;
+        uint32_t fe_ids[2] = { 0, 1 };
+        uint32_t mismatch_id;
+        int j;
+
+        SECP256K1_CHECKMEM_DEFINE(key, 32);
+        memcpy(thresh_seckey, key, sizeof(thresh_seckey));
+        thresh_seckey[0] = thresh_seckey[0] + 9;
+        memcpy(session_secrand[0], key, 32);
+        session_secrand[0][0] = session_secrand[0][0] + 10;
+        memcpy(session_secrand[1], key, 32);
+        session_secrand[1][0] = session_secrand[1][0] + 11;
+
+        SECP256K1_CHECKMEM_UNDEFINE(thresh_seckey, sizeof(thresh_seckey));
+        ret = secp256k1_frost_trusted_dealer_keygen(ctx, secshares, &thresh_pk, pubshares, 3, 2, thresh_seckey);
+        SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+        CHECK(ret == 1);
+        SECP256K1_CHECKMEM_DEFINE(&thresh_pk, sizeof(thresh_pk));
+        SECP256K1_CHECKMEM_DEFINE(pubshares, sizeof(pubshares));
+
+        /* The parameters hash and the public share at the target identifier
+         * are functions of public data alone. */
+        CHECK(secp256k1_frost_enrollment_params_hash(ctx, direct_hash, &thresh_pk, fe_ids, 2, 3, 3, 2) == 1);
+        CHECK(secp256k1_frost_enrollment_pubshare_derive(ctx, &new_pubshare, pubshares, fe_ids, 2, 3, 3, 2) == 1);
+
+        /* Round 1.1. The seed and the secret share are secret; the parameters
+         * hash is public, the delta values are not. */
+        for (i = 0; i < 2; i++) {
+            SECP256K1_CHECKMEM_UNDEFINE(session_secrand[i], 32);
+            SECP256K1_CHECKMEM_UNDEFINE(&secshares[32 * i], 32);
+            ret = secp256k1_frost_enrollment_shares_gen(ctx, shares[i], params_hashes[i], session_secrand[i], &secshares[32 * i], &thresh_pk, fe_ids, 2, fe_ids[i], 3, 3, 2);
+            SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+            CHECK(ret == 1);
+            SECP256K1_CHECKMEM_DEFINE(params_hashes[i], 32);
+        }
+
+        /* Round 1.2, for both helpers. The delta values stay secret through
+         * the sum; only the return value is examined. */
+        for (j = 0; j < 2; j++) {
+            memset(received_hashes, 0, sizeof(received_hashes));
+            for (i = 0; i < 2; i++) {
+                memcpy(&all_shares[32 * i], &shares[i][32 * j], 32);
+                if (i != j) {
+                    memcpy(&received_hashes[32 * i], params_hashes[i], 32);
+                }
+            }
+            ret = secp256k1_frost_enrollment_share_agg(ctx, &sigmas[32 * j], &mismatch_id, all_shares, received_hashes, &thresh_pk, fe_ids, 2, fe_ids[j], 3, 3, 2);
+            SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+            CHECK(ret == 1);
+        }
+
+        /* Round 2, with both optional checks on. The resulting share is
+         * secret; the verification against the expected public share is the
+         * one place a secret-derived point is deliberately declassified. */
+        ret = secp256k1_frost_enrollment_secshare_gen(ctx, new_secshare, sigmas, &thresh_pk, fe_ids, 2, 3, 3, 2, params_hashes[0], &new_pubshare);
+        SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+        CHECK(ret == 1);
     }
 #endif
 

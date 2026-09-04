@@ -251,6 +251,17 @@ iceberg_example_LDFLAGS += -lbcrypt
 endif
 TESTS += iceberg_example
 endif
+if ENABLE_MODULE_FROST_ENROLLMENT
+noinst_PROGRAMS += frost_enrollment_example
+frost_enrollment_example_SOURCES = examples/frost_enrollment.c
+frost_enrollment_example_CPPFLAGS = -I$(top_srcdir)/include -DSECP256K1_STATIC
+frost_enrollment_example_LDADD = libsecp256k1.la
+frost_enrollment_example_LDFLAGS = -static
+if BUILD_WINDOWS
+frost_enrollment_example_LDFLAGS += -lbcrypt
+endif
+TESTS += frost_enrollment_example
+endif
 endif
 
 ### Precomputed tables

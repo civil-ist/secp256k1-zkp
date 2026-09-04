@@ -43,3 +43,7 @@ endif()
 if(SECP256K1_ENABLE_MODULE_ICEBERG)
   add_example(iceberg)
 endif()
+
+if(SECP256K1_ENABLE_MODULE_FROST_ENROLLMENT)
+  add_example(frost_enrollment)
+endif()

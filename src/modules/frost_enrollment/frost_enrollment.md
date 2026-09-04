@@ -324,3 +324,14 @@ operations. Every branch driven by identifiers, counts or hash comparisons
 operates on public values. Secret intermediates are cleansed with
 `secp256k1_memclear_explicit` before the functions return, and outputs are
 zeroed on every failure path.
+
+The one exception is `shares32_out` in
+`secp256k1_frost_enrollment_shares_gen`, the only output in this module whose
+size is caller-supplied. When the parameter tuple is rejected, that buffer is
+left untouched rather than zeroed: its extent is only known to be `u*32` once
+`n_ids` has been validated against the rest of the tuple, so zeroing first
+would write past a buffer whose length the caller got wrong. Failures
+detected after validation — an unusable `thresh_pk`, `my_id` not among the
+helpers, an invalid secret share — do zero it. Callers that inspect an output
+buffer after a failed call must therefore treat a rejected tuple as leaving it
+unmodified, not as leaving it zeroed.

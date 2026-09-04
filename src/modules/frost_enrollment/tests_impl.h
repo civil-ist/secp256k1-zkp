@@ -911,8 +911,10 @@ static void run_frost_enrollment_contract_test(void) {
 
     /* share_agg reports a share that is not a valid scalar the same way it
      * reports a parameters disagreement: by naming the responsible helper.
-     * The helper set here is {0, 2}, so an implementation returning the array
-     * index rather than the identifier would be caught. */
+     * The helper set is {0, 2}; note that it is the SECOND case below, which
+     * corrupts slot 1 (identifier 2), that discriminates -- slot 0's
+     * identifier is also 0, so on its own it would pass for an
+     * implementation returning array indices. */
     frost_enrollment_test_deal(&r, 3, 2, 2, 1);
     CHECK(r.ids[0] == 0 && r.ids[1] == 2);
     frost_enrollment_test_round1_gen(&r);
@@ -934,6 +936,33 @@ static void run_frost_enrollment_contract_test(void) {
     CHECK(secp256k1_frost_enrollment_share_agg(CTX, sigma, &mismatch_id, all_shares, received, &r.thresh_pk, r.ids, r.u, r.ids[1], r.new_id, r.n, (uint32_t)r.t) == 0);
     CHECK(mismatch_id == r.ids[1]);
     CHECK(mismatch_id == 2);
+
+    /* The other attribution path -- a disagreeing parameters hash -- also has
+     * to name the identifier. Its own tests use the helper set {0, 1}, where
+     * every identifier equals its index, so it is pinned here instead on
+     * {1, 3}: the corrupted slot is index 0 and must be reported as 1. */
+    frost_enrollment_test_deal(&r, 5, 2, 2, 4);
+    {
+        static const uint32_t skewed[2] = { 1, 3 };
+        frost_enrollment_test_use_helpers(&r, skewed, 2);
+        frost_enrollment_test_round1_gen(&r);
+        frost_enrollment_test_collect(&r, 1, all_shares, received);
+        memset(&received[0], 0xa5, 32);
+        mismatch_id = 0;
+        memset(sigma, 0xff, sizeof(sigma));
+        CHECK(secp256k1_frost_enrollment_share_agg(CTX, sigma, &mismatch_id, all_shares, received, &r.thresh_pk, r.ids, r.u, r.ids[1], r.new_id, r.n, (uint32_t)r.t) == 0);
+        CHECK(mismatch_id == r.ids[0]);
+        CHECK(mismatch_id == 1);
+        CHECK(secp256k1_is_zero_array(sigma, sizeof(sigma)));
+        /* And the same corruption one slot along, to fix the mapping at both
+         * ends: index 1, identifier 3. */
+        frost_enrollment_test_collect(&r, 0, all_shares, received);
+        memset(&received[32], 0xa5, 32);
+        mismatch_id = 0;
+        CHECK(secp256k1_frost_enrollment_share_agg(CTX, sigma, &mismatch_id, all_shares, received, &r.thresh_pk, r.ids, r.u, r.ids[0], r.new_id, r.n, (uint32_t)r.t) == 0);
+        CHECK(mismatch_id == r.ids[1]);
+        CHECK(mismatch_id == 3);
+    }
 
     /* An out-of-range sigma is rejected by secshare_gen too, which has no
      * attribution to offer. */

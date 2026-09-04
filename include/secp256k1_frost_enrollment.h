@@ -172,10 +172,11 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_enrollment_params
  *  Returns: 0 if the arguments are invalid, 1 otherwise
  *  Args:            ctx: pointer to a context object
  *  Out:    shares32_out: pointer to an array of u*32 bytes for the enrollment
- *                        shares, aligned with `ids`. Zeroed if this function
- *                        returns 0 -- except when n_ids itself is out of
- *                        range, in which case the buffer is not written at
- *                        all, since its size is not known to be u*32.
+ *                        shares, aligned with `ids`. Not written at all when
+ *                        the parameter tuple is rejected, since its extent is
+ *                        only known to be u*32 once n_ids has been validated
+ *                        against the rest of the tuple; zeroed on every
+ *                        failure detected after that point.
  *      params_hash32_out: pointer to a 32-byte array for the parameters hash,
  *                        identical to what
  *                        `secp256k1_frost_enrollment_params_hash` returns for

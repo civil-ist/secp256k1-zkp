@@ -247,10 +247,14 @@ def emit_case(c):
 CASES = [
     # A 2-of-3 group enrolling a fourth participant with the minimum helper
     # set. The base case, and the one the module documentation walks through.
-    # This key has EVEN Y; the three below have odd Y. Nothing in enrollment
-    # depends on the parity of the threshold key -- unlike frost signing, it
-    # never takes an x-only view of it -- so this is coverage rather than a
-    # distinction the code makes.
+    # This key and the next have EVEN Y, the last two odd Y; among the derived
+    # public shares, case 3 is the even one and the rest are odd. Nothing in
+    # enrollment depends on either parity -- unlike frost signing, it never
+    # takes an x-only view of a key -- so this is coverage rather than a
+    # distinction the code makes. run_case() in this file prints nothing about
+    # parity; the values above were read off the generated vectors, so treat
+    # this comment as documentation of the current set rather than a
+    # constraint on it.
     dict(
         thresh_sk=0x0202020202020202020202020202020202020202020202020202020202020202,
         n_participants=3,
@@ -282,8 +286,8 @@ CASES = [
         new_id=2,
         seeds=[bytes([0x30 + i] * 32) for i in range(3)],
     ),
-    # A larger enrollment, 4-of-6 to 4-of-7, and the only case whose DERIVED
-    # public share has odd Y.
+    # A larger enrollment, 4-of-6 to 4-of-7, at the largest threshold and
+    # helper count in this set.
     dict(
         thresh_sk=0x1122334455667788990011223344556677889900112233445566778899001122,
         n_participants=6,

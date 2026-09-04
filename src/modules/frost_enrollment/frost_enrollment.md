@@ -19,6 +19,14 @@ example can be found in `examples/frost_enrollment.c`.
 **This module is experimental.** Do not use it in production. The API should
 not be considered stable.
 
+"Not stable" and "frozen" apply to different things, and the distinction
+matters if you are writing an interoperating implementation. The C API — the
+function signatures, the argument order, the buffer conventions — may change.
+The wire-visible encodings — the two tagged hashes below, the parameters hash
+serialization and the share-splitting derivation — are frozen by the
+regression vectors, so changing one is a deliberate, vector-breaking change
+rather than a silent one.
+
 The protocol
 ------------
 

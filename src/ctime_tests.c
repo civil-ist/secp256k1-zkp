@@ -735,12 +735,15 @@ static void run_tests(secp256k1_context *ctx, unsigned char *key) {
         SECP256K1_CHECKMEM_DEFINE(pubshares, sizeof(pubshares));
 
         /* The parameters hash and the public share at the target identifier
-         * are functions of public data alone. */
+         * are functions of public data alone, so these calls take no secret
+         * input. Their outputs are not compared against anything here: this
+         * is a constant-time harness, and correctness is tests_impl.h's job. */
         CHECK(secp256k1_frost_enrollment_params_hash(ctx, direct_hash, &thresh_pk, fe_ids, 2, 3, 3, 2) == 1);
         CHECK(secp256k1_frost_enrollment_pubshare_derive(ctx, &new_pubshare, pubshares, fe_ids, 2, 3, 3, 2) == 1);
 
         /* Round 1.1. The seed and the secret share are secret; the parameters
-         * hash is public, the delta values are not. */
+         * hash is public and is marked so, while the delta values stay
+         * secret and are carried into round 1.2 undefined. */
         for (i = 0; i < 2; i++) {
             SECP256K1_CHECKMEM_UNDEFINE(session_secrand[i], 32);
             SECP256K1_CHECKMEM_UNDEFINE(&secshares[32 * i], 32);

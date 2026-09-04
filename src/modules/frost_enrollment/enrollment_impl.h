@@ -46,11 +46,10 @@ static void secp256k1_frost_enrollment_sha256_tagged_share_split(const secp256k1
  *     allowed.
  *
  * threshold >= 2 is a deliberate divergence from the frost module, which
- * accepts threshold >= 1. Because this API permits any threshold <= n_ids,
- * t = 1 would permit u = 1, and at u = 1 the additive split of shares_gen
- * degenerates to a single share -- the lone helper would send the unsplit
- * v_1, which at t = 1 is the whole group secret. Requiring t >= 2 forces
- * u >= 2, which is what makes the split non-degenerate.
+ * accepts threshold >= 1: it is what forces u >= 2 and so keeps the additive
+ * split in shares_gen non-degenerate. The argument is given in full in
+ * frost_enrollment.md, "Threshold must be at least 2", which is the single
+ * place to edit if the policy ever moves.
  *
  * Operates on public data only. Returns 1 if the parameters are valid, 0
  * otherwise. */

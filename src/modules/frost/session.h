@@ -31,6 +31,13 @@ typedef struct {
     int g_times_gacc_parity;
 } secp256k1_frost_session_internal;
 
+/* Sorts n_ids identifiers from ids into out (which must have room for
+ * n_ids entries and must not alias ids) in ascending order. Used to
+ * canonicalize a signer set before hashing it, so that parties holding the
+ * same set in different orders agree on the digest. Requires n_ids <=
+ * SECP256K1_FROST_MAX_PARTICIPANTS. */
+static void secp256k1_frost_sort_ids(uint32_t *out, const uint32_t *ids, size_t n_ids);
+
 /* Saves the two secret scalars k[0], k[1] into a secnonce. */
 static void secp256k1_frost_secnonce_save(secp256k1_frost_secnonce *secnonce, const secp256k1_scalar *k);
 

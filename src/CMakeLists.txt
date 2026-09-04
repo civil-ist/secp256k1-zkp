@@ -73,6 +73,20 @@ if(SECP256K1_ENABLE_MODULE_ELLSWIFT)
   set_property(TARGET secp256k1 APPEND PROPERTY PUBLIC_HEADER ${PROJECT_SOURCE_DIR}/include/secp256k1_ellswift.h)
 endif()
 
+# Like the prefractal block below, this must precede the FROST block: the
+# set() call here is what forces frost on, and it is only observed by blocks
+# that run after it.
+if(SECP256K1_ENABLE_MODULE_FROST_ENROLLMENT)
+  # frost defaults to OFF, so the "DEFINED AND NOT" guard the other blocks use
+  # would reject every frost-enrollment build; enabling frost-enrollment
+  # simply implies frost. See the prefractal block below for the full
+  # reasoning, including why the flag is also lifted into the parent scope.
+  set(SECP256K1_ENABLE_MODULE_FROST ON)
+  set(SECP256K1_ENABLE_MODULE_FROST ON PARENT_SCOPE)
+  add_compile_definitions(ENABLE_MODULE_FROST_ENROLLMENT=1)
+  set_property(TARGET secp256k1 APPEND PROPERTY PUBLIC_HEADER ${PROJECT_SOURCE_DIR}/include/secp256k1_frost_enrollment.h)
+endif()
+
 # Must precede the musig and frost blocks below: the set() calls here are what
 # force those modules on, and they are only observed by blocks that run after.
 if(SECP256K1_ENABLE_MODULE_PREFRACTAL)

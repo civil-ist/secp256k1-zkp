@@ -215,7 +215,9 @@ static void secp256k1_frost_enrollment_lagrange_at(secp256k1_scalar *out, const 
         secp256k1_scalar_add(&term, &term, &id_i);
         secp256k1_scalar_mul(&deno, &deno, &term);
     }
-    /* deno != 0 because the ids are distinct and new_id is not among them */
+    /* deno != 0 because the ids are distinct. (new_id not being among them
+     * is what keeps num nonzero, which is not required for correctness --
+     * lambda == 0 would simply mean this helper contributes nothing.) */
     VERIFY_CHECK(!secp256k1_scalar_is_zero(&deno));
     secp256k1_scalar_inverse_var(&deno, &deno);
     secp256k1_scalar_mul(out, &num, &deno);
@@ -289,13 +291,30 @@ int secp256k1_frost_enrollment_shares_gen(const secp256k1_context *ctx, unsigned
     ARG_CHECK(secshare32 != NULL);
     ARG_CHECK(thresh_pk != NULL);
     ARG_CHECK(ids != NULL);
-    /* By contract shares32_out holds n_ids entries, whatever n_ids is; the
-     * value itself is bounded by params_are_valid below. */
+
+    /* Validate BEFORE touching shares32_out, which is the only output in this
+     * module whose size is caller-supplied. A caller that passes a fixed
+     * buffer and an out-of-range n_ids -- relying on this API's "invalid
+     * ranges return 0" convention -- would otherwise have memory past the
+     * buffer zeroed before the call reported failure. The frost module
+     * validates counts first for the same reason
+     * (secp256k1_frost_trusted_dealer_keygen, keygen_impl.h:228). */
+    if (!secp256k1_frost_enrollment_params_are_valid(ids, n_ids, new_id, n_participants, threshold)) {
+        /* The seed is consumed on this path too, so that "a failed call
+         * cannot be retried with the same randomness" holds without
+         * exception. params_hash32_out was zeroed above; shares32_out is
+         * deliberately left untouched, which is the whole point of
+         * validating here. */
+        secp256k1_memzero_explicit(session_secrand32, 32);
+        return 0;
+    }
     memset(shares32_out, 0, n_ids * 32);
 
     hash_ctx = secp256k1_get_hash_context(ctx);
     memset(rand32, 0, sizeof(rand32));
 
+    /* Re-validates, which is cheap and keeps this the single place the hash
+     * encoding is produced. */
     if (!secp256k1_frost_enrollment_params_hash_checked(ctx, params_hash32_out, thresh_pk, ids, n_ids, new_id, n_participants, threshold)) {
         goto cleanup;
     }
@@ -379,9 +398,10 @@ int secp256k1_frost_enrollment_share_agg(const secp256k1_context *ctx, unsigned 
 
     /* set_int, not scalar_clear: this accumulator is READ on the first add,
      * and secp256k1_memclear_explicit marks its target undefined in VERIFY
-     * builds (src/util.h:295) precisely to catch reads of cleared memory. */
+     * builds (src/util.h:295) precisely to catch reads of cleared memory.
+     * `term` is always written by set_b32 before it is read, so it needs no
+     * initializer -- but it is cleared on the way out. */
     secp256k1_scalar_set_int(&sigma, 0);
-    secp256k1_scalar_set_int(&term, 0);
     memset(params_hash32, 0, sizeof(params_hash32));
 
     /* The full parameter tuple is present here, so the mode and bounds are
@@ -487,11 +507,18 @@ int secp256k1_frost_enrollment_secshare_gen(const secp256k1_context *ctx, unsign
     ARG_CHECK(sigmas32 != NULL);
     ARG_CHECK(thresh_pk != NULL);
     ARG_CHECK(ids != NULL);
-    ARG_CHECK(secp256k1_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx));
+    /* The ecmult_gen context is needed only for the public-share check, so it
+     * is only required when that check will run: a caller passing
+     * expected_pubshare == NULL never reaches a generator multiplication and
+     * should not need a context built for one. The check stays here at the
+     * top, where returning early cannot skip the cleanup that wipes the
+     * secrets below. */
+    ARG_CHECK(expected_pubshare == NULL
+              || secp256k1_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx));
 
-    /* set_int for the same reason as in share_agg above. */
+    /* set_int for the same reason as in share_agg above; `term` likewise
+     * needs no initializer. */
     secp256k1_scalar_set_int(&secshare, 0);
-    secp256k1_scalar_set_int(&term, 0);
     memset(params_hash32, 0, sizeof(params_hash32));
 
     /* Recomputed from the parameters the target believes and the group key it

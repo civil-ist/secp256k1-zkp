@@ -814,6 +814,143 @@ static void run_frost_enrollment_random_test(void) {
     }
 }
 
+/* Contract details that are easy to regress and that a caller can reasonably
+ * depend on. */
+static void run_frost_enrollment_contract_test(void) {
+    frost_enrollment_test_run r;
+    unsigned char guarded[4 * 32];
+    unsigned char hash32[32];
+    unsigned char secrand[32];
+    unsigned char sigma[32];
+    unsigned char out[32];
+    unsigned char all_shares[2 * 32];
+    unsigned char received[2 * 32];
+    uint32_t mismatch_id;
+    size_t i;
+
+    /* An out-of-range n_ids must be rejected WITHOUT writing shares32_out,
+     * whose size is only u*32 by contract: a caller passing a fixed buffer
+     * and a bad count would otherwise have memory past it zeroed. The seed is
+     * still consumed, so a failed call cannot be retried on it. */
+    frost_enrollment_test_deal(&r, 3, 2, 2, 3);
+    memset(guarded, 0xa5, sizeof(guarded));
+    testrand256(secrand);
+    memset(hash32, 0xff, sizeof(hash32));
+    CHECK(secp256k1_frost_enrollment_shares_gen(CTX, guarded, hash32, secrand, r.secshares[0], &r.thresh_pk, r.ids, SECP256K1_FROST_MAX_PARTICIPANTS + 1, r.ids[0], r.new_id, r.n, (uint32_t)r.t) == 0);
+    for (i = 0; i < sizeof(guarded); i++) {
+        CHECK(guarded[i] == 0xa5);
+    }
+    CHECK(secp256k1_is_zero_array(hash32, sizeof(hash32)));
+    CHECK(secp256k1_is_zero_array(secrand, sizeof(secrand)));
+
+    /* The same holds for an n_ids that is merely inconsistent with the rest
+     * of the tuple rather than out of the absolute range. */
+    memset(guarded, 0xa5, sizeof(guarded));
+    testrand256(secrand);
+    CHECK(secp256k1_frost_enrollment_shares_gen(CTX, guarded, hash32, secrand, r.secshares[0], &r.thresh_pk, r.ids, 1, r.ids[0], r.new_id, r.n, (uint32_t)r.t) == 0);
+    for (i = 0; i < sizeof(guarded); i++) {
+        CHECK(guarded[i] == 0xa5);
+    }
+    CHECK(secp256k1_is_zero_array(secrand, sizeof(secrand)));
+
+    /* A valid call does zero the buffer it is allowed to write, and only
+     * that part of it. */
+    memset(guarded, 0xa5, sizeof(guarded));
+    testrand256(secrand);
+    CHECK(secp256k1_frost_enrollment_shares_gen(CTX, guarded, hash32, secrand, r.secshares[0], &r.thresh_pk, r.ids, r.u, r.ids[0], r.new_id, r.n, (uint32_t)r.t) == 1);
+    for (i = r.u * 32; i < sizeof(guarded); i++) {
+        CHECK(guarded[i] == 0xa5);
+    }
+
+    /* secshare_gen needs a signing-capable context only when it is going to
+     * check the public share. With expected_pubshare == NULL it must work on
+     * the static context; with a public share it is API misuse there. */
+    frost_enrollment_test_full_run(&r, 3, 2, 2, 3);
+    memset(out, 0xff, sizeof(out));
+    CHECK(secp256k1_frost_enrollment_secshare_gen(STATIC_CTX, out, r.sigmas, &r.thresh_pk, r.ids, r.u, r.new_id, r.n, (uint32_t)r.t, r.params_hashes[0], NULL) == 1);
+    CHECK(secp256k1_memcmp_var(out, r.new_secshare, 32) == 0);
+    CHECK_ILLEGAL(STATIC_CTX, secp256k1_frost_enrollment_secshare_gen(STATIC_CTX, out, r.sigmas, &r.thresh_pk, r.ids, r.u, r.new_id, r.n, (uint32_t)r.t, r.params_hashes[0], &r.new_pubshare));
+
+    /* Both optional checks are genuinely optional: skipping either, or both,
+     * still produces the same share on an honest run. */
+    memset(out, 0xff, sizeof(out));
+    CHECK(secp256k1_frost_enrollment_secshare_gen(CTX, out, r.sigmas, &r.thresh_pk, r.ids, r.u, r.new_id, r.n, (uint32_t)r.t, NULL, &r.new_pubshare) == 1);
+    CHECK(secp256k1_memcmp_var(out, r.new_secshare, 32) == 0);
+    memset(out, 0xff, sizeof(out));
+    CHECK(secp256k1_frost_enrollment_secshare_gen(CTX, out, r.sigmas, &r.thresh_pk, r.ids, r.u, r.new_id, r.n, (uint32_t)r.t, NULL, NULL) == 1);
+    CHECK(secp256k1_memcmp_var(out, r.new_secshare, 32) == 0);
+
+    /* share_agg reports a share that is not a valid scalar the same way it
+     * reports a parameters disagreement: by naming the responsible helper.
+     * The helper set here is {0, 2}, so an implementation returning the array
+     * index rather than the identifier would be caught. */
+    frost_enrollment_test_deal(&r, 3, 2, 2, 1);
+    CHECK(r.ids[0] == 0 && r.ids[1] == 2);
+    frost_enrollment_test_round1_gen(&r);
+    frost_enrollment_test_collect(&r, 1, all_shares, received);
+    /* All-ones is larger than the group order. */
+    memset(&all_shares[0], 0xff, 32);
+    mismatch_id = 0;
+    memset(sigma, 0xff, sizeof(sigma));
+    CHECK(secp256k1_frost_enrollment_share_agg(CTX, sigma, &mismatch_id, all_shares, received, &r.thresh_pk, r.ids, r.u, r.ids[1], r.new_id, r.n, (uint32_t)r.t) == 0);
+    CHECK(mismatch_id == r.ids[0]);
+    CHECK(mismatch_id == 0);
+    CHECK(secp256k1_is_zero_array(sigma, sizeof(sigma)));
+
+    /* And at the caller's OWN slot, which the header calls out: the kept
+     * share is summed along with the rest, so the caller can be named. */
+    frost_enrollment_test_collect(&r, 1, all_shares, received);
+    memset(&all_shares[32], 0xff, 32);
+    mismatch_id = 0;
+    CHECK(secp256k1_frost_enrollment_share_agg(CTX, sigma, &mismatch_id, all_shares, received, &r.thresh_pk, r.ids, r.u, r.ids[1], r.new_id, r.n, (uint32_t)r.t) == 0);
+    CHECK(mismatch_id == r.ids[1]);
+    CHECK(mismatch_id == 2);
+
+    /* An out-of-range sigma is rejected by secshare_gen too, which has no
+     * attribution to offer. */
+    frost_enrollment_test_full_run(&r, 3, 2, 2, 3);
+    {
+        unsigned char sigmas[2 * 32];
+        memcpy(sigmas, r.sigmas, sizeof(sigmas));
+        memset(&sigmas[32], 0xff, 32);
+        memset(out, 0xff, sizeof(out));
+        CHECK(secp256k1_frost_enrollment_secshare_gen(CTX, out, sigmas, &r.thresh_pk, r.ids, r.u, r.new_id, r.n, (uint32_t)r.t, r.params_hashes[0], &r.new_pubshare) == 0);
+        CHECK(secp256k1_is_zero_array(out, sizeof(out)));
+    }
+
+    /* Sigmas summing to zero mod the group order are rejected: a zero share
+     * is not a usable secret key. secshare = 1 + (order - 1). */
+    {
+        unsigned char sigmas[2 * 32];
+        static const unsigned char order_minus_one[32] = {
+            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE,
+            0xBA, 0xAE, 0xDC, 0xE6, 0xAF, 0x48, 0xA0, 0x3B,
+            0xBF, 0xD2, 0x5E, 0x8C, 0xD0, 0x36, 0x41, 0x40
+        };
+        memset(sigmas, 0, sizeof(sigmas));
+        sigmas[31] = 1;
+        memcpy(&sigmas[32], order_minus_one, 32);
+        memset(out, 0xff, sizeof(out));
+        CHECK(secp256k1_frost_enrollment_secshare_gen(CTX, out, sigmas, &r.thresh_pk, r.ids, r.u, r.new_id, r.n, (uint32_t)r.t, NULL, NULL) == 0);
+        CHECK(secp256k1_is_zero_array(out, sizeof(out)));
+    }
+
+    /* shares_gen rejects a secret share that is not a valid secret key. */
+    {
+        unsigned char bad_secshare[32];
+        memset(bad_secshare, 0, sizeof(bad_secshare));
+        testrand256(secrand);
+        CHECK(secp256k1_frost_enrollment_shares_gen(CTX, guarded, hash32, secrand, bad_secshare, &r.thresh_pk, r.ids, r.u, r.ids[0], r.new_id, r.n, (uint32_t)r.t) == 0);
+        CHECK(secp256k1_is_zero_array(guarded, r.u * 32));
+        CHECK(secp256k1_is_zero_array(secrand, sizeof(secrand)));
+        memset(bad_secshare, 0xff, sizeof(bad_secshare));
+        testrand256(secrand);
+        CHECK(secp256k1_frost_enrollment_shares_gen(CTX, guarded, hash32, secrand, bad_secshare, &r.thresh_pk, r.ids, r.u, r.ids[0], r.new_id, r.n, (uint32_t)r.t) == 0);
+        CHECK(secp256k1_is_zero_array(secrand, sizeof(secrand)));
+    }
+}
+
 static const struct tf_test_entry tests_frost_enrollment[] = {
     CASE1(run_frost_enrollment_vectors_test),
     CASE1(run_frost_enrollment_reconstruction_test),
@@ -823,6 +960,7 @@ static const struct tf_test_entry tests_frost_enrollment[] = {
     CASE1(run_frost_enrollment_fault_injection_test),
     CASE1(run_frost_enrollment_mismatch_test),
     CASE1(run_frost_enrollment_own_slot_test),
+    CASE1(run_frost_enrollment_contract_test),
     CASE1(run_frost_enrollment_invalid_params_test),
     CASE1(run_frost_enrollment_rejects_empty_set_test),
     CASE1(run_frost_enrollment_pubshare_derive_test),

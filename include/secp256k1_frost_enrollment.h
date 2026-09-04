@@ -106,19 +106,31 @@ extern "C" {
  *
  *  This function operates on public data only.
  *
- *  Returns: 0 if the arguments are invalid (duplicate ids, n_ids == 0, n_ids
- *           greater than SECP256K1_FROST_MAX_PARTICIPANTS, unparseable
- *           thresh_pk), 1 otherwise
+ *  This is also the natural place to pre-validate a parameter tuple: it
+ *  enforces exactly the same constraints as the four functions below, and
+ *  nothing else. Note that an unusable `thresh_pk` object is API MISUSE, not
+ *  an invalid parameter: like every other entry point in the library, this
+ *  function reports it through the illegal-argument callback rather than by
+ *  returning 0.
+ *
+ *  Returns: 0 if the parameters are invalid, 1 otherwise
  *  Args:            ctx: pointer to a context object
  *  Out:           out32: pointer to a 32-byte array for the hash. Set to zero
  *                        if this function returns 0.
  *  In:        thresh_pk: pointer to the threshold public key of the group
  *                    ids: array of the u helper identifiers. Every id must be
- *                        unique; the order is irrelevant.
- *                 n_ids: number of helpers u
- *                new_id: identifier of the participant receiving the share
- *        n_participants: total number of participants n
- *             threshold: threshold t
+ *                        unique, smaller than n_participants and different
+ *                        from new_id; the order is irrelevant.
+ *                 n_ids: number of helpers u. Must be between threshold and
+ *                        n_participants.
+ *                new_id: identifier of the participant receiving the share.
+ *                        Must equal n_participants (enrollment) or be smaller
+ *                        than it (repair).
+ *        n_participants: total number of participants n. Must be at most
+ *                        SECP256K1_FROST_MAX_PARTICIPANTS, and strictly
+ *                        smaller in enrollment mode.
+ *             threshold: threshold t. Must be at least 2 (see
+ *                        frost_enrollment.md) and at most n_participants.
  */
 SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_enrollment_params_hash(
     const secp256k1_context *ctx,
@@ -160,8 +172,10 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_enrollment_params
  *  Returns: 0 if the arguments are invalid, 1 otherwise
  *  Args:            ctx: pointer to a context object
  *  Out:    shares32_out: pointer to an array of u*32 bytes for the enrollment
- *                        shares, aligned with `ids`. Set to zero if this
- *                        function returns 0.
+ *                        shares, aligned with `ids`. Zeroed if this function
+ *                        returns 0 -- except when n_ids itself is out of
+ *                        range, in which case the buffer is not written at
+ *                        all, since its size is not known to be u*32.
  *      params_hash32_out: pointer to a 32-byte array for the parameters hash,
  *                        identical to what
  *                        `secp256k1_frost_enrollment_params_hash` returns for
@@ -208,11 +222,27 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_enrollment_shares
  *
  *  The function recomputes its own parameters hash from `thresh_pk` and the
  *  parameter tuple it is given, and compares every entry of
- *  `received_params_hashes32` against it. On the first disagreement it returns
- *  0 and, if `mismatch_id` is not NULL, stores the IDENTIFIER of the
- *  disagreeing helper there (not an array index, which would be ambiguous
- *  because identifiers need not be 0..u-1). `mismatch_id` is set to
- *  UINT32_MAX when the failure has another cause.
+ *  `received_params_hashes32` against it. It then sums the shares.
+ *
+ *  `mismatch_id` reports fault attribution for BOTH ways a specific helper's
+ *  contribution can be at fault:
+ *
+ *    - its parameters hash disagrees with the recomputed one, meaning that
+ *      helper ran round 1.1 on a different parameter tuple or in a different
+ *      group;
+ *    - its entry in `all_shares32` is not a valid scalar (it is not smaller
+ *      than the group order), meaning the value was corrupted in transit or
+ *      fabricated.
+ *
+ *  In both cases the function returns 0 and, if `mismatch_id` is not NULL,
+ *  stores the IDENTIFIER of the responsible helper there -- not an array
+ *  index, which would be ambiguous because identifiers need not be 0..u-1.
+ *  The two causes are not distinguished, so a caller should not report one of
+ *  them specifically. Note that the second cause can name the CALLER'S OWN
+ *  identifier, since the share kept locally is summed along with the rest.
+ *
+ *  `mismatch_id` is set to UINT32_MAX when the failure has neither cause,
+ *  which covers every invalid-parameter and API-misuse case.
  *
  *  Note the deliberately OPPOSITE own-slot conventions of the two u*32 input
  *  buffers, both of which are aligned with `ids`:
@@ -349,7 +379,10 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_enrollment_pubsha
  *                        from the helpers, or NULL to skip the comparison
  *      expected_pubshare: pointer to the expected public share, from
  *                        `secp256k1_frost_enrollment_pubshare_derive`, or NULL
- *                        to skip the verification (not recommended)
+ *                        to skip the verification (not recommended). When it
+ *                        is non-NULL, ctx must have been initialized for
+ *                        signing; when it is NULL, no context capability
+ *                        beyond the default is required.
  */
 SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_enrollment_secshare_gen(
     const secp256k1_context *ctx,

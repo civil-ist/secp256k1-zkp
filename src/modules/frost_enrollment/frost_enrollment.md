@@ -22,6 +22,10 @@ The full and reduced protocols MUST NOT be mixed within a run. They have
 incompatible message graphs and tagged-hash encodings. The example in
 `examples/frost_enrollment.c` uses reduced enrollment.
 
+For optional future distributed-integration lessons from Kyber, see
+`src/modules/frost_enrollment/kyber-future.md`. That design note does not change
+the current protocol or API.
+
 Unlike the frost module, which tracks BIP 445, these protocols have no BIP.
 Their tagged hashes and parameter serializations are this module's own and are
 pinned by `src/modules/frost_enrollment/vectors.h`.

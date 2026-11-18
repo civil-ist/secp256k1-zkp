@@ -119,6 +119,31 @@ static void frost_enrollment_test_helper_pubshares(const frost_enrollment_test_r
     }
 }
 
+/* Serializes the trusted dealer's polynomial as an aggregate VSS commitment,
+ * in ascending coefficient order and with the constant commitment first. */
+static void frost_enrollment_test_commitments(const frost_enrollment_test_run *r, unsigned char *out33) {
+    secp256k1_scalar coeff;
+    size_t k;
+
+    for (k = 0; k < r->t; k++) {
+        secp256k1_gej comj;
+        secp256k1_ge com;
+
+        if (k == 0) {
+            CHECK(secp256k1_scalar_set_b32_seckey(&coeff, r->thresh_sk) == 1);
+        } else {
+            CHECK(secp256k1_frost_derive_coefficient(secp256k1_get_hash_context(CTX), &coeff, r->thresh_sk, (uint32_t)(r->t - k)) == 1);
+        }
+        secp256k1_ecmult_gen_gej(&CTX->ecmult_gen_ctx, &comj, &coeff);
+        secp256k1_ge_set_gej(&com, &comj);
+        CHECK(!secp256k1_ge_is_infinity(&com));
+        secp256k1_eckey_pubkey_serialize33(&com, &out33[33 * k]);
+        secp256k1_ge_clear(&com);
+        secp256k1_gej_clear(&comj);
+    }
+    secp256k1_scalar_clear(&coeff);
+}
+
 /* Runs round 2, with both optional checks enabled. */
 static void frost_enrollment_test_round2(frost_enrollment_test_run *r) {
     secp256k1_pubkey helper_pubshares[SECP256K1_FROST_MAX_PARTICIPANTS];
@@ -363,6 +388,48 @@ static void run_frost_enrollment_reduced_roundtrip_test(void) {
     frost_enrollment_test_reduced_full_run(&reduced, 3, 2, 2, 1);
     CHECK(secp256k1_memcmp_var(reduced.new_secshare, reduced.secshares[1], 32) == 0);
     CHECK(secp256k1_memcmp_var(&reduced.new_pubshare, &reduced.pubshares[1], sizeof(reduced.new_pubshare)) == 0);
+}
+
+static void run_frost_enrollment_reduced_commitments_test(void) {
+    static frost_enrollment_test_run r;
+    unsigned char commitments[SECP256K1_FROST_MAX_PARTICIPANTS * 33];
+    unsigned char saved[33];
+    unsigned char out[32];
+    secp256k1_pubkey derived;
+
+    frost_enrollment_test_reduced_full_run(&r, 4, 3, 3, 4);
+    frost_enrollment_test_commitments(&r, commitments);
+    CHECK(secp256k1_frost_enrollment_pubshare_derive_from_commitments(CTX, &derived, &r.thresh_pk, commitments, r.t, r.new_id, r.n) == 1);
+    CHECK(secp256k1_memcmp_var(&derived, &r.new_pubshare, sizeof(derived)) == 0);
+    CHECK(secp256k1_frost_enrollment_reduced_secshare_gen(CTX, out, r.sigmas, &r.params_hashes[0][0], &r.thresh_pk, r.ids, r.u, r.new_id, r.n, (uint32_t)r.t, r.session_id, &derived) == 1);
+    CHECK(secp256k1_memcmp_var(out, r.new_secshare, 32) == 0);
+
+    /* A different valid nonconstant commitment produces a different expected
+     * public share, against which the actual secret share does not verify. */
+    memcpy(saved, &commitments[33], 33);
+    commitments[33] ^= 1;
+    CHECK(secp256k1_frost_enrollment_pubshare_derive_from_commitments(CTX, &derived, &r.thresh_pk, commitments, r.t, r.new_id, r.n) == 1);
+    CHECK(secp256k1_memcmp_var(&derived, &r.new_pubshare, sizeof(derived)) != 0);
+    memset(out, 0xff, sizeof(out));
+    CHECK(secp256k1_frost_enrollment_reduced_secshare_gen(CTX, out, r.sigmas, &r.params_hashes[0][0], &r.thresh_pk, r.ids, r.u, r.new_id, r.n, (uint32_t)r.t, r.session_id, &derived) == 0);
+    CHECK(secp256k1_is_zero_array(out, sizeof(out)));
+
+    /* Infinity is a valid nonconstant coefficient commitment. */
+    memset(&commitments[33], 0, 33);
+    CHECK(secp256k1_frost_enrollment_pubshare_derive_from_commitments(CTX, &derived, &r.thresh_pk, commitments, r.t, r.new_id, r.n) == 1);
+    CHECK(secp256k1_memcmp_var(&derived, &r.new_pubshare, sizeof(derived)) != 0);
+    memcpy(&commitments[33], saved, 33);
+
+    /* The constant commitment must match the authenticated group key. */
+    commitments[0] ^= 1;
+    memset(&derived, 0xff, sizeof(derived));
+    CHECK(secp256k1_frost_enrollment_pubshare_derive_from_commitments(CTX, &derived, &r.thresh_pk, commitments, r.t, r.new_id, r.n) == 0);
+    CHECK(secp256k1_is_zero_array((unsigned char *)&derived, sizeof(derived)));
+    commitments[0] ^= 1;
+
+    /* A nonzero entry with an invalid prefix is not the infinity encoding. */
+    commitments[33] = 0;
+    CHECK(secp256k1_frost_enrollment_pubshare_derive_from_commitments(CTX, &derived, &r.thresh_pk, commitments, r.t, r.new_id, r.n) == 0);
 }
 
 /* Repair mode: participant 1 "loses" its share and the same protocol run at
@@ -1268,6 +1335,7 @@ static const struct tf_test_entry tests_frost_enrollment[] = {
     CASE1(run_frost_enrollment_reconstruction_test),
     CASE1(run_frost_enrollment_signing_test),
     CASE1(run_frost_enrollment_reduced_roundtrip_test),
+    CASE1(run_frost_enrollment_reduced_commitments_test),
     CASE1(run_frost_enrollment_repair_test),
     CASE1(run_frost_enrollment_oversized_set_test),
     CASE1(run_frost_enrollment_fault_injection_test),

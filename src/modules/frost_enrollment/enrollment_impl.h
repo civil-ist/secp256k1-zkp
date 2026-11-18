@@ -605,6 +605,76 @@ int secp256k1_frost_enrollment_pubshare_derive(const secp256k1_context *ctx, sec
     return 1;
 }
 
+static int secp256k1_frost_enrollment_commitment_load(secp256k1_ge *out, const unsigned char *in33) {
+    static const unsigned char zeros33[33] = { 0 };
+
+    if (secp256k1_memcmp_var(in33, zeros33, 33) == 0) {
+        secp256k1_ge_set_infinity(out);
+        return 1;
+    }
+    return secp256k1_eckey_pubkey_parse(out, in33, 33);
+}
+
+int secp256k1_frost_enrollment_pubshare_derive_from_commitments(const secp256k1_context *ctx, secp256k1_pubkey *new_pubshare_out, const secp256k1_pubkey *thresh_pk, const unsigned char *commitments33, size_t n_commitments, uint32_t new_id, size_t n_participants) {
+    secp256k1_ge expected_pk, result;
+    secp256k1_gej resultj;
+    secp256k1_scalar x, power;
+    size_t j;
+    int ret = 0;
+
+    VERIFY_CHECK(ctx != NULL);
+    ARG_CHECK(new_pubshare_out != NULL);
+    memset(new_pubshare_out, 0, sizeof(*new_pubshare_out));
+    ARG_CHECK(thresh_pk != NULL);
+    ARG_CHECK(commitments33 != NULL);
+
+    if (n_participants < 1 || n_participants > SECP256K1_FROST_MAX_PARTICIPANTS
+            || n_commitments < 2 || n_commitments > n_participants
+            || (size_t)new_id > n_participants
+            || ((size_t)new_id == n_participants && n_participants >= SECP256K1_FROST_MAX_PARTICIPANTS)) {
+        return 0;
+    }
+
+    secp256k1_scalar_set_int(&x, new_id);
+    secp256k1_scalar_add(&x, &x, &secp256k1_scalar_one);
+    secp256k1_scalar_set_int(&power, 1);
+    secp256k1_gej_set_infinity(&resultj);
+
+    if (!secp256k1_pubkey_load(ctx, &expected_pk, thresh_pk)) {
+        goto cleanup;
+    }
+    for (j = 0; j < n_commitments; j++) {
+        secp256k1_ge com;
+
+        if (!secp256k1_frost_enrollment_commitment_load(&com, &commitments33[33 * j])) {
+            goto cleanup;
+        }
+        if (j == 0) {
+            if (secp256k1_ge_is_infinity(&com) || !secp256k1_ge_eq_var(&com, &expected_pk)) {
+                goto cleanup;
+            }
+        }
+        if (!secp256k1_ge_is_infinity(&com)) {
+            secp256k1_gej term;
+            secp256k1_gej_set_ge(&term, &com);
+            secp256k1_ecmult(&term, &term, &power, NULL);
+            secp256k1_gej_add_var(&resultj, &resultj, &term, NULL);
+        }
+        secp256k1_scalar_mul(&power, &power, &x);
+    }
+    if (secp256k1_gej_is_infinity(&resultj)) {
+        goto cleanup;
+    }
+    secp256k1_ge_set_gej_var(&result, &resultj);
+    secp256k1_pubkey_save(new_pubshare_out, &result);
+    ret = 1;
+
+cleanup:
+    secp256k1_scalar_clear(&x);
+    secp256k1_scalar_clear(&power);
+    return ret;
+}
+
 int secp256k1_frost_enrollment_secshare_gen(const secp256k1_context *ctx, unsigned char *secshare32_out, const unsigned char *sigmas32, const secp256k1_pubkey *thresh_pk, const uint32_t *ids, size_t n_ids, uint32_t new_id, size_t n_participants, uint32_t threshold, const unsigned char *expected_params_hash32, const secp256k1_pubkey *expected_pubshare) {
     secp256k1_scalar secshare, term;
     unsigned char params_hash32[32];

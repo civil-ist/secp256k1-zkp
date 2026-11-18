@@ -343,6 +343,36 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_enrollment_pubsha
     uint32_t threshold
 ) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4);
 
+/** Derive a public share from an aggregate VSS commitment polynomial.
+ *
+ *  commitments33 contains threshold 33-byte commitments C[0], ..., C[t-1] in
+ *  ascending coefficient order, where C[k] commits to the coefficient of x^k
+ *  in the group's joint polynomial. n_commitments is the threshold t and must
+ *  be at least 2. Each entry uses compressed encoding, except that 33 zero
+ *  bytes represent the point at infinity for a zero coefficient.
+ *
+ *  Computes sum_k (new_id+1)^k*C[k], checks that C[0] equals thresh_pk, and
+ *  rejects an infinity result. Both enrollment (new_id == n_participants) and
+ *  repair (new_id < n_participants) follow the same bounds as pubshare_derive.
+ *
+ *  AUTHENTICATION: this arithmetic does not authenticate the commitments.
+ *  thresh_pk and commitments33 must come from group state authenticated
+ *  independently of the enrollment helpers. Otherwise colluding helpers can
+ *  supply a different polynomial with the same constant-term commitment.
+ *
+ *  Returns: 0 if the arguments, encodings, constant commitment or result are
+ *           invalid, 1 otherwise. new_pubshare_out is zeroed on failure.
+ */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_enrollment_pubshare_derive_from_commitments(
+    const secp256k1_context *ctx,
+    secp256k1_pubkey *new_pubshare_out,
+    const secp256k1_pubkey *thresh_pk,
+    const unsigned char *commitments33,
+    size_t n_commitments,
+    uint32_t new_id,
+    size_t n_participants
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4);
+
 /** Round 2: derive the target participant's secret share.
  *
  *  In order:
@@ -520,6 +550,13 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_enrollment_reduce
  *  thresh_pk and the data used to derive expected_pubshare MUST be
  *  authenticated independently of the helpers' enrollment messages. Otherwise
  *  colluding helpers can provide a consistent fabricated polynomial.
+ *
+ *  After a successful enrollment, every participant must append the same
+ *  expected_pubshare to its public-share table and update n_participants to
+ *  n_participants+1. Validate the extended table with
+ *  secp256k1_frost_threshold_info_validate before using it for signing. Repair
+ *  leaves the table and n_participants unchanged. Transport, consensus and
+ *  atomic persistent state updates remain caller responsibilities.
  */
 SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_enrollment_reduced_secshare_gen(
     const secp256k1_context *ctx,

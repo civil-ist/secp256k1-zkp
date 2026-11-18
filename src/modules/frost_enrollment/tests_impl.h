@@ -390,6 +390,38 @@ static void run_frost_enrollment_reduced_roundtrip_test(void) {
     CHECK(secp256k1_memcmp_var(&reduced.new_pubshare, &reduced.pubshares[1], sizeof(reduced.new_pubshare)) == 0);
 }
 
+static void run_frost_enrollment_reduced_sequential_test(void) {
+    static frost_enrollment_test_run r;
+    static const uint32_t second_helpers[2] = { 1, 3 };
+    const unsigned char *signer_shares[2];
+    secp256k1_pubkey signer_pubshares[2];
+    secp256k1_pubkey original_thresh_pk;
+    uint32_t signer_ids[2] = { 3, 4 };
+
+    frost_enrollment_test_reduced_full_run(&r, 3, 2, 2, 3);
+    original_thresh_pk = r.thresh_pk;
+    memcpy(r.secshares[3], r.new_secshare, 32);
+    r.pubshares[3] = r.new_pubshare;
+    CHECK(secp256k1_frost_threshold_info_validate(CTX, &r.thresh_pk, r.pubshares, 4, 2) == 1);
+
+    r.n = 4;
+    r.new_id = 4;
+    frost_enrollment_test_use_helpers(&r, second_helpers, 2);
+    frost_enrollment_test_reduced_round1_gen(&r);
+    frost_enrollment_test_reduced_round1_agg(&r);
+    frost_enrollment_test_reduced_round2(&r);
+    memcpy(r.secshares[4], r.new_secshare, 32);
+    r.pubshares[4] = r.new_pubshare;
+
+    CHECK(secp256k1_memcmp_var(&r.thresh_pk, &original_thresh_pk, sizeof(r.thresh_pk)) == 0);
+    CHECK(secp256k1_frost_threshold_info_validate(CTX, &r.thresh_pk, r.pubshares, 5, 2) == 1);
+    signer_shares[0] = r.secshares[3];
+    signer_shares[1] = r.secshares[4];
+    signer_pubshares[0] = r.pubshares[3];
+    signer_pubshares[1] = r.pubshares[4];
+    frost_enrollment_test_sign(signer_ids, signer_shares, signer_pubshares, 2, 5, 2, &r.thresh_pk);
+}
+
 static void run_frost_enrollment_reduced_commitments_test(void) {
     static frost_enrollment_test_run r;
     unsigned char commitments[SECP256K1_FROST_MAX_PARTICIPANTS * 33];
@@ -430,6 +462,87 @@ static void run_frost_enrollment_reduced_commitments_test(void) {
     /* A nonzero entry with an invalid prefix is not the infinity encoding. */
     commitments[33] = 0;
     CHECK(secp256k1_frost_enrollment_pubshare_derive_from_commitments(CTX, &derived, &r.thresh_pk, commitments, r.t, r.new_id, r.n) == 0);
+}
+
+static void run_frost_enrollment_reduced_fault_injection_test(void) {
+    static frost_enrollment_test_run r;
+    unsigned char hashes[3 * 32];
+    unsigned char sigmas[3 * 32];
+    unsigned char session[32];
+    unsigned char out[32];
+    size_t i;
+
+    frost_enrollment_test_reduced_full_run(&r, 3, 2, 2, 3);
+    for (i = 0; i < r.u; i++) {
+        memcpy(hashes, &r.params_hashes[0][0], r.u * 32);
+        hashes[32 * i] ^= 1;
+        memset(out, 0xff, sizeof(out));
+        CHECK(secp256k1_frost_enrollment_reduced_secshare_gen(CTX, out, r.sigmas, hashes, &r.thresh_pk, r.ids, r.u, r.new_id, r.n, (uint32_t)r.t, r.session_id, &r.new_pubshare) == 0);
+        CHECK(secp256k1_is_zero_array(out, sizeof(out)));
+
+        memcpy(sigmas, r.sigmas, r.u * 32);
+        sigmas[32 * i] ^= 1;
+        memset(out, 0xff, sizeof(out));
+        CHECK(secp256k1_frost_enrollment_reduced_secshare_gen(CTX, out, sigmas, &r.params_hashes[0][0], &r.thresh_pk, r.ids, r.u, r.new_id, r.n, (uint32_t)r.t, r.session_id, &r.new_pubshare) == 0);
+        CHECK(secp256k1_is_zero_array(out, sizeof(out)));
+    }
+
+    memcpy(session, r.session_id, 32);
+    session[0] ^= 1;
+    CHECK(secp256k1_frost_enrollment_reduced_secshare_gen(CTX, out, r.sigmas, &r.params_hashes[0][0], &r.thresh_pk, r.ids, r.u, r.new_id, r.n, (uint32_t)r.t, session, &r.new_pubshare) == 0);
+
+    memcpy(sigmas, r.sigmas, r.u * 32);
+    memcpy(&sigmas[32], &sigmas[0], 32);
+    CHECK(secp256k1_frost_enrollment_reduced_secshare_gen(CTX, out, sigmas, &r.params_hashes[0][0], &r.thresh_pk, r.ids, r.u, r.new_id, r.n, (uint32_t)r.t, r.session_id, &r.new_pubshare) == 0);
+    memset(&sigmas[32], 0xff, 32);
+    CHECK(secp256k1_frost_enrollment_reduced_secshare_gen(CTX, out, sigmas, &r.params_hashes[0][0], &r.thresh_pk, r.ids, r.u, r.new_id, r.n, (uint32_t)r.t, r.session_id, &r.new_pubshare) == 0);
+
+    /* The smallest-ranked helper receives no hashes, so its own and every
+     * higher-ranked hash slot is ignored. A nonzero omitted share is not. */
+    frost_enrollment_test_deal(&r, 3, 2, 3, 3);
+    frost_enrollment_test_reduced_round1_gen(&r);
+    {
+        unsigned char all_shares[3 * 32];
+        unsigned char received[3 * 32];
+        unsigned char sigma[32];
+        uint32_t mismatch_id;
+
+        frost_enrollment_test_reduced_collect(&r, 0, all_shares, received);
+        memset(received, 0xa5, sizeof(received));
+        CHECK(secp256k1_frost_enrollment_reduced_share_agg(CTX, sigma, NULL, all_shares, received, &r.thresh_pk, r.ids, r.u, r.ids[0], r.new_id, r.n, (uint32_t)r.t, r.session_id) == 1);
+
+        frost_enrollment_test_reduced_collect(&r, 0, all_shares, received);
+        all_shares[32] ^= 1;
+        mismatch_id = UINT32_MAX;
+        memset(sigma, 0xff, sizeof(sigma));
+        CHECK(secp256k1_frost_enrollment_reduced_share_agg(CTX, sigma, &mismatch_id, all_shares, received, &r.thresh_pk, r.ids, r.u, r.ids[0], r.new_id, r.n, (uint32_t)r.t, r.session_id) == 0);
+        CHECK(mismatch_id == r.ids[1]);
+        CHECK(secp256k1_is_zero_array(sigma, sizeof(sigma)));
+
+        frost_enrollment_test_reduced_collect(&r, 1, all_shares, received);
+        received[0] ^= 1;
+        mismatch_id = UINT32_MAX;
+        CHECK(secp256k1_frost_enrollment_reduced_share_agg(CTX, sigma, &mismatch_id, all_shares, received, &r.thresh_pk, r.ids, r.u, r.ids[1], r.new_id, r.n, (uint32_t)r.t, r.session_id) == 0);
+        CHECK(mismatch_id == r.ids[0]);
+    }
+
+    /* Equal randomness under different session identifiers is domain
+     * separated, although session randomness must still never be reused. */
+    {
+        unsigned char shares_a[3 * 32], shares_b[3 * 32];
+        unsigned char hash_a[32], hash_b[32];
+        unsigned char session_a[32], session_b[32];
+        unsigned char secrand[32];
+
+        memset(session_a, 0x11, sizeof(session_a));
+        memset(session_b, 0x22, sizeof(session_b));
+        memset(secrand, 0x42, sizeof(secrand));
+        CHECK(secp256k1_frost_enrollment_reduced_shares_gen(CTX, shares_a, hash_a, secrand, r.secshares[r.ids[0]], &r.thresh_pk, r.ids, r.u, r.ids[0], r.new_id, r.n, (uint32_t)r.t, session_a) == 1);
+        memset(secrand, 0x42, sizeof(secrand));
+        CHECK(secp256k1_frost_enrollment_reduced_shares_gen(CTX, shares_b, hash_b, secrand, r.secshares[r.ids[0]], &r.thresh_pk, r.ids, r.u, r.ids[0], r.new_id, r.n, (uint32_t)r.t, session_b) == 1);
+        CHECK(secp256k1_memcmp_var(hash_a, hash_b, 32) != 0);
+        CHECK(secp256k1_memcmp_var(shares_a, shares_b, r.u * 32) != 0);
+    }
 }
 
 /* Repair mode: participant 1 "loses" its share and the same protocol run at
@@ -947,6 +1060,103 @@ static void frost_enrollment_random_iteration(void) {
     }
 }
 
+static void frost_enrollment_reduced_random_iteration(void) {
+    frost_enrollment_test_run r;
+    uint32_t perm[SECP256K1_FROST_MAX_PARTICIPANTS][SECP256K1_FROST_MAX_PARTICIPANTS];
+    unsigned char hash32[32];
+    unsigned char target_hashes[SECP256K1_FROST_MAX_PARTICIPANTS * 32];
+    size_t n, t, u, i, j;
+    uint32_t new_id;
+
+    t = 2 + testrand_int(3);
+    u = t + testrand_int(4);
+    n = u + testrand_int(8 - (unsigned int)u);
+    if (n > 7) {
+        n = 7;
+    }
+    if (u > n) {
+        u = n;
+    }
+    new_id = testrand_bits(1) ? (uint32_t)n : (uint32_t)testrand_int((unsigned int)n);
+    if ((size_t)new_id < n && u > n - 1) {
+        u = n - 1;
+    }
+    if (u < t) {
+        return;
+    }
+
+    frost_enrollment_test_deal(&r, n, t, u, new_id);
+    testrand256(r.session_id);
+    CHECK(secp256k1_frost_enrollment_reduced_params_hash(CTX, hash32, &r.thresh_pk, r.ids, u, new_id, n, (uint32_t)t, r.session_id) == 1);
+
+    for (i = 0; i < u; i++) {
+        memcpy(perm[i], r.ids, u * sizeof(r.ids[0]));
+        for (j = u; j > 1; j--) {
+            size_t k = testrand_int((unsigned int)j);
+            uint32_t tmp = perm[i][j - 1];
+            perm[i][j - 1] = perm[i][k];
+            perm[i][k] = tmp;
+        }
+    }
+
+    for (i = 0; i < u; i++) {
+        unsigned char secrand[32];
+        testrand256(secrand);
+        CHECK(secp256k1_frost_enrollment_reduced_shares_gen(CTX, r.shares[i], r.params_hashes[i], secrand, r.secshares[r.ids[i]], &r.thresh_pk, perm[i], u, r.ids[i], new_id, n, (uint32_t)t, r.session_id) == 1);
+        CHECK(secp256k1_memcmp_var(r.params_hashes[i], hash32, 32) == 0);
+        memcpy(&target_hashes[32 * i], hash32, 32);
+    }
+
+    for (j = 0; j < u; j++) {
+        unsigned char all_shares[SECP256K1_FROST_MAX_PARTICIPANTS * 32];
+        unsigned char received[SECP256K1_FROST_MAX_PARTICIPANTS * 32];
+        uint32_t recipient_id = r.ids[j];
+
+        memset(all_shares, 0, u * 32);
+        memset(received, 0, u * 32);
+        for (i = 0; i < u; i++) {
+            size_t source_pos, dest_pos;
+            uint32_t source_id = r.ids[i];
+
+            for (source_pos = 0; source_pos < u && perm[i][source_pos] != recipient_id; source_pos++) { }
+            for (dest_pos = 0; dest_pos < u && perm[j][dest_pos] != source_id; dest_pos++) { }
+            CHECK(source_pos < u && dest_pos < u);
+            memcpy(&all_shares[32 * dest_pos], &r.shares[i][32 * source_pos], 32);
+            if (source_id < recipient_id) {
+                memcpy(&received[32 * dest_pos], r.params_hashes[i], 32);
+            }
+        }
+        CHECK(secp256k1_frost_enrollment_reduced_share_agg(CTX, &r.sigmas[32 * j], NULL, all_shares, received, &r.thresh_pk, perm[j], u, recipient_id, new_id, n, (uint32_t)t, r.session_id) == 1);
+    }
+
+    {
+        secp256k1_pubkey helper_pubshares[SECP256K1_FROST_MAX_PARTICIPANTS];
+        frost_enrollment_test_helper_pubshares(&r, helper_pubshares);
+        CHECK(secp256k1_frost_enrollment_pubshare_derive(CTX, &r.new_pubshare, helper_pubshares, r.ids, u, new_id, n, (uint32_t)t) == 1);
+    }
+    CHECK(secp256k1_frost_enrollment_reduced_secshare_gen(CTX, r.new_secshare, r.sigmas, target_hashes, &r.thresh_pk, r.ids, u, new_id, n, (uint32_t)t, r.session_id, &r.new_pubshare) == 1);
+
+    if ((size_t)new_id < n) {
+        CHECK(secp256k1_memcmp_var(r.new_secshare, r.secshares[new_id], 32) == 0);
+        CHECK(secp256k1_memcmp_var(&r.new_pubshare, &r.pubshares[new_id], sizeof(r.new_pubshare)) == 0);
+    } else {
+        secp256k1_pubkey extended[SECP256K1_FROST_MAX_PARTICIPANTS];
+        for (i = 0; i < n; i++) {
+            extended[i] = r.pubshares[i];
+        }
+        extended[n] = r.new_pubshare;
+        CHECK(secp256k1_frost_threshold_info_validate(CTX, &r.thresh_pk, extended, n + 1, (uint32_t)t) == 1);
+    }
+}
+
+static void run_frost_enrollment_reduced_random_test(void) {
+    int i;
+
+    for (i = 0; i < COUNT; i++) {
+        frost_enrollment_reduced_random_iteration();
+    }
+}
+
 /* The frozen regression vectors. They pin the two tag strings, the parameters
  * hash encoding and the share-splitting derivation: any change to those is a
  * vector-breaking change, and this is where it shows up. */
@@ -1005,6 +1215,68 @@ static void run_frost_enrollment_vectors_test(void) {
         CHECK(secp256k1_memcmp_var(ser, v->new_pubshare33, 33) == 0);
 
         CHECK(secp256k1_frost_enrollment_secshare_gen(CTX, secshare, sigmas, &thresh_pk, v->ids, v->n_ids, v->new_id, v->n_participants, v->threshold, v->params_hash32, &new_pubshare) == 1);
+        CHECK(secp256k1_memcmp_var(secshare, v->new_secshare32, 32) == 0);
+    }
+}
+
+static void run_frost_enrollment_reduced_vectors_test(void) {
+    size_t c;
+
+    for (c = 0; c < sizeof(frost_enrollment_reduced_vec_cases) / sizeof(frost_enrollment_reduced_vec_cases[0]); c++) {
+        const struct frost_enrollment_reduced_vec_case *v = &frost_enrollment_reduced_vec_cases[c];
+        secp256k1_pubkey thresh_pk, pubshares[SECP256K1_FROST_MAX_PARTICIPANTS], new_pubshare;
+        unsigned char hash32[32];
+        unsigned char shares[SECP256K1_FROST_MAX_PARTICIPANTS * 32];
+        unsigned char all_shares[SECP256K1_FROST_MAX_PARTICIPANTS * 32];
+        unsigned char received[SECP256K1_FROST_MAX_PARTICIPANTS * 32];
+        unsigned char target_hashes[SECP256K1_FROST_MAX_PARTICIPANTS * 32];
+        unsigned char sigmas[SECP256K1_FROST_MAX_PARTICIPANTS * 32];
+        unsigned char secshare[32];
+        unsigned char secrand[32];
+        unsigned char ser[33];
+        size_t len;
+        size_t i, j;
+
+        CHECK(secp256k1_ec_pubkey_parse(CTX, &thresh_pk, v->thresh_pk33, 33) == 1);
+        for (i = 0; i < v->n_ids; i++) {
+            CHECK(secp256k1_ec_pubkey_parse(CTX, &pubshares[i], v->pubshares33[i], 33) == 1);
+            memcpy(&target_hashes[32 * i], v->params_hash32, 32);
+        }
+
+        CHECK(secp256k1_frost_enrollment_reduced_params_hash(CTX, hash32, &thresh_pk, v->ids, v->n_ids, v->new_id, v->n_participants, v->threshold, v->session_id32) == 1);
+        CHECK(secp256k1_memcmp_var(hash32, v->params_hash32, 32) == 0);
+
+        for (i = 0; i < v->n_ids; i++) {
+            memcpy(secrand, v->session_secrand32[i], 32);
+            CHECK(secp256k1_frost_enrollment_reduced_shares_gen(CTX, shares, hash32, secrand, v->secshares32[i], &thresh_pk, v->ids, v->n_ids, v->ids[i], v->new_id, v->n_participants, v->threshold, v->session_id32) == 1);
+            CHECK(secp256k1_memcmp_var(hash32, v->params_hash32, 32) == 0);
+            CHECK(secp256k1_memcmp_var(shares, v->shares32[i], v->n_ids * 32) == 0);
+            for (j = 0; j < v->n_ids; j++) {
+                if (v->ids[j] < v->ids[i]) {
+                    CHECK(secp256k1_is_zero_array(&shares[32 * j], 32));
+                }
+            }
+        }
+
+        for (j = 0; j < v->n_ids; j++) {
+            memset(received, 0, v->n_ids * 32);
+            for (i = 0; i < v->n_ids; i++) {
+                memcpy(&all_shares[32 * i], &v->shares32[i][32 * j], 32);
+                if (v->ids[i] < v->ids[j]) {
+                    memcpy(&received[32 * i], v->params_hash32, 32);
+                }
+            }
+            CHECK(secp256k1_frost_enrollment_reduced_share_agg(CTX, &sigmas[32 * j], NULL, all_shares, received, &thresh_pk, v->ids, v->n_ids, v->ids[j], v->new_id, v->n_participants, v->threshold, v->session_id32) == 1);
+        }
+        CHECK(secp256k1_memcmp_var(sigmas, v->sigmas32, v->n_ids * 32) == 0);
+
+        CHECK(secp256k1_frost_enrollment_pubshare_derive(CTX, &new_pubshare, pubshares, v->ids, v->n_ids, v->new_id, v->n_participants, v->threshold) == 1);
+        len = sizeof(ser);
+        CHECK(secp256k1_ec_pubkey_serialize(CTX, ser, &len, &new_pubshare, SECP256K1_EC_COMPRESSED) == 1);
+        CHECK(len == 33);
+        CHECK(secp256k1_memcmp_var(ser, v->new_pubshare33, 33) == 0);
+
+        CHECK(secp256k1_frost_enrollment_reduced_secshare_gen(CTX, secshare, sigmas, target_hashes, &thresh_pk, v->ids, v->n_ids, v->new_id, v->n_participants, v->threshold, v->session_id32, &new_pubshare) == 1);
         CHECK(secp256k1_memcmp_var(secshare, v->new_secshare32, 32) == 0);
     }
 }
@@ -1246,6 +1518,59 @@ static void run_frost_enrollment_api_test(void) {
     }
 }
 
+static void run_frost_enrollment_reduced_api_test(void) {
+    static frost_enrollment_test_run r;
+    unsigned char hash32[32];
+    unsigned char shares[2 * 32];
+    unsigned char secrand[32];
+    unsigned char out[32];
+    unsigned char commitments[2 * 33];
+
+    frost_enrollment_test_reduced_full_run(&r, 3, 2, 2, 3);
+    frost_enrollment_test_commitments(&r, commitments);
+    testrand256(secrand);
+
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_reduced_params_hash(CTX, NULL, &r.thresh_pk, r.ids, r.u, r.new_id, r.n, (uint32_t)r.t, r.session_id));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_reduced_params_hash(CTX, hash32, NULL, r.ids, r.u, r.new_id, r.n, (uint32_t)r.t, r.session_id));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_reduced_params_hash(CTX, hash32, &r.thresh_pk, NULL, r.u, r.new_id, r.n, (uint32_t)r.t, r.session_id));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_reduced_params_hash(CTX, hash32, &r.thresh_pk, r.ids, r.u, r.new_id, r.n, (uint32_t)r.t, NULL));
+
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_reduced_shares_gen(CTX, NULL, hash32, secrand, r.secshares[0], &r.thresh_pk, r.ids, r.u, r.ids[0], r.new_id, r.n, (uint32_t)r.t, r.session_id));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_reduced_shares_gen(CTX, shares, NULL, secrand, r.secshares[0], &r.thresh_pk, r.ids, r.u, r.ids[0], r.new_id, r.n, (uint32_t)r.t, r.session_id));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_reduced_shares_gen(CTX, shares, hash32, NULL, r.secshares[0], &r.thresh_pk, r.ids, r.u, r.ids[0], r.new_id, r.n, (uint32_t)r.t, r.session_id));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_reduced_shares_gen(CTX, shares, hash32, secrand, NULL, &r.thresh_pk, r.ids, r.u, r.ids[0], r.new_id, r.n, (uint32_t)r.t, r.session_id));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_reduced_shares_gen(CTX, shares, hash32, secrand, r.secshares[0], NULL, r.ids, r.u, r.ids[0], r.new_id, r.n, (uint32_t)r.t, r.session_id));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_reduced_shares_gen(CTX, shares, hash32, secrand, r.secshares[0], &r.thresh_pk, NULL, r.u, r.ids[0], r.new_id, r.n, (uint32_t)r.t, r.session_id));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_reduced_shares_gen(CTX, shares, hash32, secrand, r.secshares[0], &r.thresh_pk, r.ids, r.u, r.ids[0], r.new_id, r.n, (uint32_t)r.t, NULL));
+
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_reduced_share_agg(CTX, NULL, NULL, shares, &r.params_hashes[0][0], &r.thresh_pk, r.ids, r.u, r.ids[0], r.new_id, r.n, (uint32_t)r.t, r.session_id));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_reduced_share_agg(CTX, out, NULL, NULL, &r.params_hashes[0][0], &r.thresh_pk, r.ids, r.u, r.ids[0], r.new_id, r.n, (uint32_t)r.t, r.session_id));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_reduced_share_agg(CTX, out, NULL, shares, NULL, &r.thresh_pk, r.ids, r.u, r.ids[0], r.new_id, r.n, (uint32_t)r.t, r.session_id));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_reduced_share_agg(CTX, out, NULL, shares, &r.params_hashes[0][0], NULL, r.ids, r.u, r.ids[0], r.new_id, r.n, (uint32_t)r.t, r.session_id));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_reduced_share_agg(CTX, out, NULL, shares, &r.params_hashes[0][0], &r.thresh_pk, NULL, r.u, r.ids[0], r.new_id, r.n, (uint32_t)r.t, r.session_id));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_reduced_share_agg(CTX, out, NULL, shares, &r.params_hashes[0][0], &r.thresh_pk, r.ids, r.u, r.ids[0], r.new_id, r.n, (uint32_t)r.t, NULL));
+
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_reduced_secshare_gen(CTX, NULL, r.sigmas, &r.params_hashes[0][0], &r.thresh_pk, r.ids, r.u, r.new_id, r.n, (uint32_t)r.t, r.session_id, &r.new_pubshare));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_reduced_secshare_gen(CTX, out, NULL, &r.params_hashes[0][0], &r.thresh_pk, r.ids, r.u, r.new_id, r.n, (uint32_t)r.t, r.session_id, &r.new_pubshare));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_reduced_secshare_gen(CTX, out, r.sigmas, NULL, &r.thresh_pk, r.ids, r.u, r.new_id, r.n, (uint32_t)r.t, r.session_id, &r.new_pubshare));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_reduced_secshare_gen(CTX, out, r.sigmas, &r.params_hashes[0][0], NULL, r.ids, r.u, r.new_id, r.n, (uint32_t)r.t, r.session_id, &r.new_pubshare));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_reduced_secshare_gen(CTX, out, r.sigmas, &r.params_hashes[0][0], &r.thresh_pk, NULL, r.u, r.new_id, r.n, (uint32_t)r.t, r.session_id, &r.new_pubshare));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_reduced_secshare_gen(CTX, out, r.sigmas, &r.params_hashes[0][0], &r.thresh_pk, r.ids, r.u, r.new_id, r.n, (uint32_t)r.t, NULL, &r.new_pubshare));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_reduced_secshare_gen(CTX, out, r.sigmas, &r.params_hashes[0][0], &r.thresh_pk, r.ids, r.u, r.new_id, r.n, (uint32_t)r.t, r.session_id, NULL));
+    CHECK_ILLEGAL(STATIC_CTX, secp256k1_frost_enrollment_reduced_secshare_gen(STATIC_CTX, out, r.sigmas, &r.params_hashes[0][0], &r.thresh_pk, r.ids, r.u, r.new_id, r.n, (uint32_t)r.t, r.session_id, &r.new_pubshare));
+
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_pubshare_derive_from_commitments(CTX, NULL, &r.thresh_pk, commitments, r.t, r.new_id, r.n));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_pubshare_derive_from_commitments(CTX, &r.new_pubshare, NULL, commitments, r.t, r.new_id, r.n));
+    CHECK_ILLEGAL(CTX, secp256k1_frost_enrollment_pubshare_derive_from_commitments(CTX, &r.new_pubshare, &r.thresh_pk, NULL, r.t, r.new_id, r.n));
+
+    memset(hash32, 0xff, sizeof(hash32));
+    CHECK(secp256k1_frost_enrollment_reduced_params_hash(CTX, hash32, &r.thresh_pk, r.ids, 0, r.new_id, r.n, (uint32_t)r.t, r.session_id) == 0);
+    CHECK(secp256k1_is_zero_array(hash32, sizeof(hash32)));
+    CHECK(secp256k1_frost_enrollment_pubshare_derive_from_commitments(CTX, &r.new_pubshare, &r.thresh_pk, commitments, 1, r.new_id, r.n) == 0);
+    CHECK(secp256k1_frost_enrollment_pubshare_derive_from_commitments(CTX, &r.new_pubshare, &r.thresh_pk, commitments, r.n + 1, r.new_id, r.n) == 0);
+    CHECK(secp256k1_frost_enrollment_pubshare_derive_from_commitments(CTX, &r.new_pubshare, &r.thresh_pk, commitments, r.t, r.n + 1, r.n) == 0);
+}
+
 /* pubshare_derive must reject an input set whose interpolation lands on the
  * point at infinity. With u = 2 and new_id = 2 the coefficients are -1 and 2,
  * so P_0 = 2*P_1 makes the sum vanish. */
@@ -1270,6 +1595,35 @@ static void run_frost_enrollment_infinity_test(void) {
     /* The same points at a different target do not vanish, so the rejection
      * above is the infinity check and not a parameter problem. */
     CHECK(secp256k1_frost_enrollment_pubshare_derive(CTX, &out, pubshares, ids, 2, 3, 4, 2) == 1);
+}
+
+static void run_frost_enrollment_commitment_infinity_test(void) {
+    unsigned char sk1[32] = { 0 };
+    unsigned char commitments[2 * 33];
+    secp256k1_pubkey thresh_pk, derived;
+    secp256k1_scalar inv3;
+    secp256k1_ge com;
+    secp256k1_gej comj;
+
+    sk1[31] = 1;
+    CHECK(secp256k1_ec_pubkey_create(CTX, &thresh_pk, sk1) == 1);
+    CHECK(secp256k1_pubkey_load(CTX, &com, &thresh_pk) == 1);
+    secp256k1_eckey_pubkey_serialize33(&com, &commitments[0]);
+
+    /* C[0] = G and C[1] = -G/3, so evaluation at x = 3 (identifier 2)
+     * produces infinity, while evaluation at x = 4 does not. */
+    secp256k1_scalar_set_int(&inv3, 3);
+    secp256k1_scalar_inverse_var(&inv3, &inv3);
+    secp256k1_scalar_negate(&inv3, &inv3);
+    secp256k1_ecmult_gen_gej(&CTX->ecmult_gen_ctx, &comj, &inv3);
+    secp256k1_ge_set_gej(&com, &comj);
+    secp256k1_eckey_pubkey_serialize33(&com, &commitments[33]);
+
+    memset(&derived, 0xff, sizeof(derived));
+    CHECK(secp256k1_frost_enrollment_pubshare_derive_from_commitments(CTX, &derived, &thresh_pk, commitments, 2, 2, 3) == 0);
+    CHECK(secp256k1_is_zero_array((unsigned char *)&derived, sizeof(derived)));
+    CHECK(secp256k1_frost_enrollment_pubshare_derive_from_commitments(CTX, &derived, &thresh_pk, commitments, 2, 3, 3) == 1);
+    secp256k1_scalar_clear(&inv3);
 }
 
 /* Enrollment leaves every existing participant's key material untouched --
@@ -1332,10 +1686,13 @@ static void run_frost_enrollment_max_size_test(void) {
 
 static const struct tf_test_entry tests_frost_enrollment[] = {
     CASE1(run_frost_enrollment_vectors_test),
+    CASE1(run_frost_enrollment_reduced_vectors_test),
     CASE1(run_frost_enrollment_reconstruction_test),
     CASE1(run_frost_enrollment_signing_test),
     CASE1(run_frost_enrollment_reduced_roundtrip_test),
+    CASE1(run_frost_enrollment_reduced_sequential_test),
     CASE1(run_frost_enrollment_reduced_commitments_test),
+    CASE1(run_frost_enrollment_reduced_fault_injection_test),
     CASE1(run_frost_enrollment_repair_test),
     CASE1(run_frost_enrollment_oversized_set_test),
     CASE1(run_frost_enrollment_fault_injection_test),
@@ -1346,10 +1703,13 @@ static const struct tf_test_entry tests_frost_enrollment[] = {
     CASE1(run_frost_enrollment_rejects_empty_set_test),
     CASE1(run_frost_enrollment_pubshare_derive_test),
     CASE1(run_frost_enrollment_infinity_test),
+    CASE1(run_frost_enrollment_commitment_infinity_test),
     CASE1(run_frost_enrollment_no_side_effects_test),
     CASE1(run_frost_enrollment_max_size_test),
     CASE1(run_frost_enrollment_api_test),
+    CASE1(run_frost_enrollment_reduced_api_test),
     CASE1(run_frost_enrollment_random_test),
+    CASE1(run_frost_enrollment_reduced_random_test),
 };
 
 #endif /* SECP256K1_MODULE_FROST_ENROLLMENT_TESTS_IMPL_H */

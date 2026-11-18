@@ -714,6 +714,7 @@ static void run_tests(secp256k1_context *ctx, unsigned char *key) {
         unsigned char sigmas[2 * 32];
         unsigned char new_secshare[32];
         unsigned char direct_hash[32];
+        unsigned char session_id[32];
         secp256k1_pubkey thresh_pk, pubshares[3], new_pubshare;
         uint32_t fe_ids[2] = { 0, 1 };
         uint32_t mismatch_id;
@@ -772,6 +773,43 @@ static void run_tests(secp256k1_context *ctx, unsigned char *key) {
          * secret; the verification against the expected public share is the
          * one place a secret-derived point is deliberately declassified. */
         ret = secp256k1_frost_enrollment_secshare_gen(ctx, new_secshare, sigmas, &thresh_pk, fe_ids, 2, 3, 3, 2, params_hashes[0], &new_pubshare);
+        SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+        CHECK(ret == 1);
+
+        /* Repeat the run with reduced enrollment. The session identifier is
+         * public; all key material, randomness and additive shares are secret. */
+        memcpy(session_id, key, sizeof(session_id));
+        session_id[0] = session_id[0] + 12;
+        SECP256K1_CHECKMEM_DEFINE(session_id, sizeof(session_id));
+        CHECK(secp256k1_frost_enrollment_reduced_params_hash(ctx, direct_hash, &thresh_pk, fe_ids, 2, 3, 3, 2, session_id) == 1);
+        memcpy(session_secrand[0], key, 32);
+        session_secrand[0][0] = session_secrand[0][0] + 13;
+        memcpy(session_secrand[1], key, 32);
+        session_secrand[1][0] = session_secrand[1][0] + 14;
+
+        for (i = 0; i < 2; i++) {
+            SECP256K1_CHECKMEM_UNDEFINE(session_secrand[i], 32);
+            SECP256K1_CHECKMEM_UNDEFINE(&secshares[32 * i], 32);
+            ret = secp256k1_frost_enrollment_reduced_shares_gen(ctx, shares[i], params_hashes[i], session_secrand[i], &secshares[32 * i], &thresh_pk, fe_ids, 2, fe_ids[i], 3, 3, 2, session_id);
+            SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+            CHECK(ret == 1);
+            SECP256K1_CHECKMEM_DEFINE(params_hashes[i], 32);
+        }
+
+        for (j = 0; j < 2; j++) {
+            memset(received_hashes, 0, sizeof(received_hashes));
+            for (i = 0; i < 2; i++) {
+                memcpy(&all_shares[32 * i], &shares[i][32 * j], 32);
+                if (i < j) {
+                    memcpy(&received_hashes[32 * i], params_hashes[i], 32);
+                }
+            }
+            ret = secp256k1_frost_enrollment_reduced_share_agg(ctx, &sigmas[32 * j], &mismatch_id, all_shares, received_hashes, &thresh_pk, fe_ids, 2, fe_ids[j], 3, 3, 2, session_id);
+            SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+            CHECK(ret == 1);
+        }
+
+        ret = secp256k1_frost_enrollment_reduced_secshare_gen(ctx, new_secshare, sigmas, &params_hashes[0][0], &thresh_pk, fe_ids, 2, 3, 3, 2, session_id, &new_pubshare);
         SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
         CHECK(ret == 1);
     }

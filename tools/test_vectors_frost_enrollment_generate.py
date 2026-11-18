@@ -9,12 +9,12 @@ secrets.randbits, which is not seedable -- so there is nothing to check the C
 implementation against. This script therefore re-implements the same math
 independently, in plain Python, and freezes the result.
 
-What that buys is real but bounded: it pins the two tag strings, the exact
-parameters hash serialization, the share-splitting derivation and the
-identifier conventions, so that any change to them is a loud, deliberate,
-vector-breaking change rather than a silent one. It is NOT evidence that the
-protocol is implemented correctly -- the algebraic invariants in
-src/modules/frost_enrollment/tests_impl.h are what carry that.
+What that buys is real but bounded: it pins the full and reduced tag strings,
+both parameters hash serializations, both share-splitting derivations, the
+session binding and the identifier conventions, so that any change to them is a
+loud, deliberate, vector-breaking change rather than a silent one. It is NOT
+evidence that the protocol is implemented correctly -- the algebraic invariants
+in src/modules/frost_enrollment/tests_impl.h are what carry that.
 
 The one thing this file does establish independently is the group arithmetic:
 the elliptic curve operations below are written from the secp256k1 parameters
@@ -139,6 +139,40 @@ def shares_gen(secshare, thresh_pk, ids, my_id, new_id, n_participants, threshol
     return out, ph32
 
 
+def reduced_params_hash(thresh_pk, ids, new_id, n_participants, threshold, session_id):
+    msg = cbytes(thresh_pk)
+    msg += ser32(n_participants) + ser32(threshold) + ser32(new_id)
+    msg += ser32(len(ids))
+    for i in sorted(ids):
+        msg += ser32(i)
+    msg += session_id
+    return tagged_hash("FROST enrollment/reduced/params_hash", msg)
+
+
+def reduced_shares_gen(secshare, thresh_pk, ids, my_id, new_id, n_participants, threshold, secrand32, session_id):
+    ph32 = reduced_params_hash(thresh_pk, ids, new_id, n_participants, threshold, session_id)
+    v = lagrange_at(ids, my_id, new_id) * secshare % ORDER
+    rand32 = bytes(
+        a ^ b
+        for a, b in zip(
+            tagged_hash("FROST enrollment/reduced/share_split", secrand32),
+            secshare.to_bytes(32, "big"),
+        )
+    )
+    out = [0] * len(ids)
+    my_pos = ids.index(my_id)
+    for j, recipient in enumerate(ids):
+        if j == my_pos or recipient < my_id:
+            continue
+        msg = rand32 + ph32 + ser32(my_id) + ser32(recipient)
+        out[j] = int.from_bytes(
+            tagged_hash("FROST enrollment/reduced/share_split", msg), "big"
+        ) % ORDER
+        v = (v - out[j]) % ORDER
+    out[my_pos] = v
+    return out, ph32
+
+
 def trusted_dealer_keygen(thresh_sk, n_participants, threshold):
     """The frost module's trusted dealer (src/modules/frost/keygen_impl.h)."""
     coeffs = []
@@ -200,6 +234,50 @@ def run_case(thresh_sk, n_participants, threshold, ids, new_id, seeds):
     }
 
 
+def run_reduced_case(thresh_sk, n_participants, threshold, ids, new_id, seeds, session_id):
+    secshares, thresh_pk, pubshares = trusted_dealer_keygen(thresh_sk, n_participants, threshold)
+    ph32 = reduced_params_hash(thresh_pk, ids, new_id, n_participants, threshold, session_id)
+
+    shares = []
+    for k, my_id in enumerate(ids):
+        out, ph = reduced_shares_gen(
+            secshares[my_id], thresh_pk, ids, my_id, new_id,
+            n_participants, threshold, seeds[k], session_id,
+        )
+        assert ph == ph32
+        shares.append(out)
+
+    for i, source in enumerate(ids):
+        for j, recipient in enumerate(ids):
+            if recipient < source:
+                assert shares[i][j] == 0
+    sigmas = [sum(shares[i][j] for i in range(len(ids))) % ORDER for j in range(len(ids))]
+    new_secshare = sum(sigmas) % ORDER
+    expected = sum(lagrange_at(ids, i, new_id) * secshares[i] for i in ids) % ORDER
+    assert new_secshare == expected
+    new_pubshare = None
+    for i in ids:
+        new_pubshare = point_add(new_pubshare, point_mul(pubshares[i], lagrange_at(ids, i, new_id)))
+    assert new_pubshare == point_mul(G, new_secshare)
+
+    return {
+        "n_participants": n_participants,
+        "threshold": threshold,
+        "ids": ids,
+        "new_id": new_id,
+        "thresh_pk": thresh_pk,
+        "pubshares": [pubshares[i] for i in ids],
+        "secshares": [secshares[i] for i in ids],
+        "session_id": session_id,
+        "seeds": seeds,
+        "params_hash": ph32,
+        "shares": shares,
+        "sigmas": sigmas,
+        "new_secshare": new_secshare,
+        "new_pubshare": new_pubshare,
+    }
+
+
 # --- C emission ---
 
 
@@ -223,6 +301,33 @@ def emit_case(c):
     lines.append("%s," % byte_array(cbytes(c["thresh_pk"])))
     lines.append("{ %s }," % ", ".join(byte_array(cbytes(p)) for p in c["pubshares"]))
     lines.append("{ %s }," % ", ".join(scalar_array(s) for s in c["secshares"]))
+    lines.append("{ %s }," % ", ".join(byte_array(s) for s in c["seeds"]))
+    lines.append("%s," % byte_array(c["params_hash"]))
+    lines.append(
+        "{ %s },"
+        % ", ".join(
+            "{ %s }" % ", ".join("0x%02X" % b for s in row for b in s.to_bytes(32, "big"))
+            for row in c["shares"]
+        )
+    )
+    lines.append(
+        "{ %s },"
+        % ", ".join("0x%02X" % b for s in c["sigmas"] for b in s.to_bytes(32, "big"))
+    )
+    lines.append("%s," % scalar_array(c["new_secshare"]))
+    lines.append("%s" % byte_array(cbytes(c["new_pubshare"])))
+    return "{\n" + indent("\n".join(lines)) + "\n},"
+
+
+def emit_reduced_case(c):
+    n_ids = len(c["ids"])
+    lines = []
+    lines.append("%d, %d, %d, %d," % (c["n_participants"], c["threshold"], n_ids, c["new_id"]))
+    lines.append("{ %s }," % ", ".join(str(i) for i in c["ids"]))
+    lines.append("%s," % byte_array(cbytes(c["thresh_pk"])))
+    lines.append("{ %s }," % ", ".join(byte_array(cbytes(p)) for p in c["pubshares"]))
+    lines.append("{ %s }," % ", ".join(scalar_array(s) for s in c["secshares"]))
+    lines.append("%s," % byte_array(c["session_id"]))
     lines.append("{ %s }," % ", ".join(byte_array(s) for s in c["seeds"]))
     lines.append("%s," % byte_array(c["params_hash"]))
     lines.append(
@@ -298,9 +403,50 @@ CASES = [
     ),
 ]
 
+REDUCED_CASES = [
+    dict(
+        thresh_sk=0x0202020202020202020202020202020202020202020202020202020202020202,
+        n_participants=3,
+        threshold=2,
+        ids=[0, 1],
+        new_id=3,
+        seeds=[bytes([0x50 + i] * 32) for i in range(2)],
+        session_id=bytes([0xA0] * 32),
+    ),
+    dict(
+        thresh_sk=0x0202020202020202020202020202020202020202020202020202020202020202,
+        n_participants=3,
+        threshold=2,
+        ids=[0, 1, 2],
+        new_id=3,
+        seeds=[bytes([0x60 + i] * 32) for i in range(3)],
+        session_id=bytes([0xA1] * 32),
+    ),
+    dict(
+        thresh_sk=0x02030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F2021,
+        n_participants=5,
+        threshold=3,
+        ids=[4, 0, 3],
+        new_id=2,
+        seeds=[bytes([0x70 + i] * 32) for i in range(3)],
+        session_id=bytes([0xA2] * 32),
+    ),
+    dict(
+        thresh_sk=0x1122334455667788990011223344556677889900112233445566778899001122,
+        n_participants=6,
+        threshold=4,
+        ids=[0, 2, 3, 5],
+        new_id=6,
+        seeds=[bytes([0x80 + i] * 32) for i in range(4)],
+        session_id=bytes([0xA3] * 32),
+    ),
+]
+
 
 def main():
     cases = [run_case(**c) for c in CASES]
+    reduced_cases = [run_reduced_case(**c) for c in REDUCED_CASES]
+    reduced_max_ids = max(len(c["ids"]) for c in reduced_cases)
     max_ids = max(len(c["ids"]) for c in cases)
 
     out = """/**
@@ -313,11 +459,11 @@ def main():
  * against. The generator re-implements the math independently in Python and
  * freezes the result.
  *
- * What these pin: the two tag strings ("FROST enrollment/params_hash" and
- * "FROST enrollment/share_split"), the parameters hash serialization, the
- * share-splitting derivation, and the identifier conventions. Changing any of
- * them is a vector-breaking change. What they do NOT establish is protocol
- * correctness -- the algebraic invariants in tests_impl.h carry that.
+ * What these pin: the full and reduced tag strings, both parameters hash
+ * serializations, both share-splitting derivations, the session identifier
+ * binding, the triangular reduced matrix, and the identifier conventions.
+ * Changing any of them is a vector-breaking change. What they do NOT establish
+ * is protocol correctness -- the algebraic invariants in tests_impl.h carry that.
  *
  * Used by the tests in src/modules/frost_enrollment/tests_impl.h. */
 
@@ -355,6 +501,32 @@ static const struct frost_enrollment_vec_case frost_enrollment_vec_cases[%d] = {
     )
     for c in cases:
         out += indent(emit_case(c)) + "\n"
+    out += """};
+
+#define FROST_ENROLLMENT_REDUCED_VEC_MAX_IDS %d
+
+struct frost_enrollment_reduced_vec_case {
+    size_t n_participants;
+    uint32_t threshold;
+    size_t n_ids;
+    uint32_t new_id;
+    uint32_t ids[FROST_ENROLLMENT_REDUCED_VEC_MAX_IDS];
+    unsigned char thresh_pk33[33];
+    unsigned char pubshares33[FROST_ENROLLMENT_REDUCED_VEC_MAX_IDS][33];
+    unsigned char secshares32[FROST_ENROLLMENT_REDUCED_VEC_MAX_IDS][32];
+    unsigned char session_id32[32];
+    unsigned char session_secrand32[FROST_ENROLLMENT_REDUCED_VEC_MAX_IDS][32];
+    unsigned char params_hash32[32];
+    unsigned char shares32[FROST_ENROLLMENT_REDUCED_VEC_MAX_IDS][FROST_ENROLLMENT_REDUCED_VEC_MAX_IDS * 32];
+    unsigned char sigmas32[FROST_ENROLLMENT_REDUCED_VEC_MAX_IDS * 32];
+    unsigned char new_secshare32[32];
+    unsigned char new_pubshare33[33];
+};
+
+static const struct frost_enrollment_reduced_vec_case frost_enrollment_reduced_vec_cases[%d] = {
+""" % (reduced_max_ids, len(reduced_cases))
+    for c in reduced_cases:
+        out += indent(emit_reduced_case(c)) + "\n"
     out += "};\n\n#endif /* SECP256K1_MODULE_FROST_ENROLLMENT_VECTORS_H */\n"
     sys.stdout.write(out)
 

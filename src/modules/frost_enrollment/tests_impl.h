@@ -16,6 +16,7 @@
 typedef struct {
     size_t n, t, u;
     uint32_t new_id;
+    unsigned char session_id[32];
     unsigned char thresh_sk[32];
     unsigned char secshares[SECP256K1_FROST_MAX_PARTICIPANTS][32];
     secp256k1_pubkey pubshares[SECP256K1_FROST_MAX_PARTICIPANTS];
@@ -132,6 +133,59 @@ static void frost_enrollment_test_full_run(frost_enrollment_test_run *r, size_t 
     frost_enrollment_test_round1_gen(r);
     frost_enrollment_test_round1_agg(r);
     frost_enrollment_test_round2(r);
+}
+
+static void frost_enrollment_test_reduced_round1_gen(frost_enrollment_test_run *r) {
+    size_t i;
+
+    testrand256(r->session_id);
+    for (i = 0; i < r->u; i++) {
+        unsigned char secrand[32];
+        testrand256(secrand);
+        CHECK(secp256k1_frost_enrollment_reduced_shares_gen(CTX, r->shares[i], r->params_hashes[i], secrand, r->secshares[r->ids[i]], &r->thresh_pk, r->ids, r->u, r->ids[i], r->new_id, r->n, (uint32_t)r->t, r->session_id) == 1);
+        CHECK(secp256k1_is_zero_array(secrand, sizeof(secrand)));
+    }
+}
+
+static void frost_enrollment_test_reduced_collect(const frost_enrollment_test_run *r, size_t j, unsigned char *all_shares, unsigned char *received) {
+    size_t i;
+
+    memset(received, 0, r->u * 32);
+    for (i = 0; i < r->u; i++) {
+        memcpy(&all_shares[32 * i], &r->shares[i][32 * j], 32);
+        if (r->ids[i] < r->ids[j]) {
+            memcpy(&received[32 * i], r->params_hashes[i], 32);
+        }
+    }
+}
+
+static void frost_enrollment_test_reduced_round1_agg(frost_enrollment_test_run *r) {
+    size_t j;
+
+    for (j = 0; j < r->u; j++) {
+        unsigned char all_shares[SECP256K1_FROST_MAX_PARTICIPANTS * 32];
+        unsigned char received[SECP256K1_FROST_MAX_PARTICIPANTS * 32];
+        uint32_t mismatch_id = 0;
+
+        frost_enrollment_test_reduced_collect(r, j, all_shares, received);
+        CHECK(secp256k1_frost_enrollment_reduced_share_agg(CTX, &r->sigmas[32 * j], &mismatch_id, all_shares, received, &r->thresh_pk, r->ids, r->u, r->ids[j], r->new_id, r->n, (uint32_t)r->t, r->session_id) == 1);
+        CHECK(mismatch_id == UINT32_MAX);
+    }
+}
+
+static void frost_enrollment_test_reduced_round2(frost_enrollment_test_run *r) {
+    secp256k1_pubkey helper_pubshares[SECP256K1_FROST_MAX_PARTICIPANTS];
+
+    frost_enrollment_test_helper_pubshares(r, helper_pubshares);
+    CHECK(secp256k1_frost_enrollment_pubshare_derive(CTX, &r->new_pubshare, helper_pubshares, r->ids, r->u, r->new_id, r->n, (uint32_t)r->t) == 1);
+    CHECK(secp256k1_frost_enrollment_reduced_secshare_gen(CTX, r->new_secshare, r->sigmas, &r->params_hashes[0][0], &r->thresh_pk, r->ids, r->u, r->new_id, r->n, (uint32_t)r->t, r->session_id, &r->new_pubshare) == 1);
+}
+
+static void frost_enrollment_test_reduced_full_run(frost_enrollment_test_run *r, size_t n, size_t t, size_t u, uint32_t new_id) {
+    frost_enrollment_test_deal(r, n, t, u, new_id);
+    frost_enrollment_test_reduced_round1_gen(r);
+    frost_enrollment_test_reduced_round1_agg(r);
+    frost_enrollment_test_reduced_round2(r);
 }
 
 /* Reconstructs the threshold secret from the shares of the given identifiers
@@ -254,6 +308,61 @@ static void run_frost_enrollment_signing_test(void) {
         signer_pubshares[1] = pubshares[3];
         frost_enrollment_test_sign(ids, shares, signer_pubshares, 2, 4, 2, &r.thresh_pk);
     }
+}
+
+/* The reduced protocol computes the same share as the full protocol while
+ * sending only the upper triangle of the share-exchange matrix. */
+static void run_frost_enrollment_reduced_roundtrip_test(void) {
+    static frost_enrollment_test_run full, reduced;
+    secp256k1_pubkey extended[4];
+    const unsigned char *shares[2];
+    size_t i, j, messages = 0;
+    uint32_t ids[2] = { 2, 3 };
+
+    frost_enrollment_test_deal(&reduced, 3, 2, 3, 3);
+    memcpy(&full, &reduced, sizeof(full));
+    frost_enrollment_test_round1_gen(&full);
+    frost_enrollment_test_round1_agg(&full);
+    frost_enrollment_test_round2(&full);
+    frost_enrollment_test_reduced_round1_gen(&reduced);
+    frost_enrollment_test_reduced_round1_agg(&reduced);
+    frost_enrollment_test_reduced_round2(&reduced);
+
+    CHECK(secp256k1_memcmp_var(full.new_secshare, reduced.new_secshare, 32) == 0);
+    CHECK(secp256k1_memcmp_var(&full.new_pubshare, &reduced.new_pubshare, sizeof(full.new_pubshare)) == 0);
+    CHECK(secp256k1_memcmp_var(full.params_hashes[0], reduced.params_hashes[0], 32) != 0);
+
+    for (i = 0; i < reduced.u; i++) {
+        for (j = 0; j < reduced.u; j++) {
+            if (i == j) {
+                continue;
+            }
+            if (reduced.ids[j] > reduced.ids[i]) {
+                messages++;
+            } else {
+                CHECK(secp256k1_is_zero_array(&reduced.shares[i][32 * j], 32));
+            }
+        }
+    }
+    CHECK(messages == reduced.u * (reduced.u - 1) / 2);
+
+    for (i = 0; i < 3; i++) {
+        extended[i] = reduced.pubshares[i];
+    }
+    extended[3] = reduced.new_pubshare;
+    CHECK(secp256k1_frost_threshold_info_validate(CTX, &reduced.thresh_pk, extended, 4, 2) == 1);
+    shares[0] = reduced.secshares[2];
+    shares[1] = reduced.new_secshare;
+    {
+        secp256k1_pubkey signer_pubshares[2];
+        signer_pubshares[0] = extended[2];
+        signer_pubshares[1] = extended[3];
+        frost_enrollment_test_sign(ids, shares, signer_pubshares, 2, 4, 2, &reduced.thresh_pk);
+    }
+
+    frost_enrollment_test_reduced_full_run(&reduced, 3, 2, 2, 1);
+    CHECK(secp256k1_memcmp_var(reduced.new_secshare, reduced.secshares[1], 32) == 0);
+    CHECK(secp256k1_memcmp_var(&reduced.new_pubshare, &reduced.pubshares[1], sizeof(reduced.new_pubshare)) == 0);
 }
 
 /* Repair mode: participant 1 "loses" its share and the same protocol run at
@@ -1158,6 +1267,7 @@ static const struct tf_test_entry tests_frost_enrollment[] = {
     CASE1(run_frost_enrollment_vectors_test),
     CASE1(run_frost_enrollment_reconstruction_test),
     CASE1(run_frost_enrollment_signing_test),
+    CASE1(run_frost_enrollment_reduced_roundtrip_test),
     CASE1(run_frost_enrollment_repair_test),
     CASE1(run_frost_enrollment_oversized_set_test),
     CASE1(run_frost_enrollment_fault_injection_test),

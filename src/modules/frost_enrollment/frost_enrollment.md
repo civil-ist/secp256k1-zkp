@@ -104,8 +104,9 @@ parameters hash binds the reduced-protocol domain, threshold public key, n, t,
 new_id, sorted helper identifiers and session identifier. The share-splitting
 hash has a separate reduced-protocol domain and binds the same parameters hash
 as well as the sender and recipient identifiers. These version 2 tags and
-encodings deliberately replace the frozen version 1 encodings; there is no
-implicit wire compatibility between the full and reduced protocols.
+encodings are exposed through explicit `reduced_` entry points alongside the
+frozen version 1 API; there is no implicit wire compatibility between the full
+and reduced protocols.
 
 Every transmitted delta or sigma is accompanied by its parameters hash and
 sender identifier; a delta also names its recipient. A recipient accepts only

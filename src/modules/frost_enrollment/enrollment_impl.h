@@ -35,7 +35,15 @@ static void secp256k1_frost_enrollment_sha256_tagged_share_split(const secp256k1
     secp256k1_sha256_initialize_tagged(hash_ctx, sha, (const unsigned char *)"FROST enrollment/share_split", sizeof("FROST enrollment/share_split") - 1);
 }
 
-/* Checks the parameter tuple shared by all five entry points. Ids must be
+static void secp256k1_frost_enrollment_sha256_tagged_reduced_params_hash(const secp256k1_hash_ctx *hash_ctx, secp256k1_sha256 *sha) {
+    secp256k1_sha256_initialize_tagged(hash_ctx, sha, (const unsigned char *)"FROST enrollment/reduced/params_hash", sizeof("FROST enrollment/reduced/params_hash") - 1);
+}
+
+static void secp256k1_frost_enrollment_sha256_tagged_reduced_share_split(const secp256k1_hash_ctx *hash_ctx, secp256k1_sha256 *sha) {
+    secp256k1_sha256_initialize_tagged(hash_ctx, sha, (const unsigned char *)"FROST enrollment/reduced/share_split", sizeof("FROST enrollment/reduced/share_split") - 1);
+}
+
+/* Checks the parameter tuple shared by the enrollment entry points. Ids must be
  * unique, in range and distinct from new_id; the helper count must lie between
  * the threshold and the participant count; and new_id must select exactly one
  * of the two modes:
@@ -175,6 +183,49 @@ static int secp256k1_frost_enrollment_params_hash_checked(const secp256k1_contex
     return 1;
 }
 
+static void secp256k1_frost_enrollment_reduced_params_hash_internal(const secp256k1_hash_ctx *hash_ctx, unsigned char *out32, secp256k1_ge *thresh_pk, const uint32_t *ids, size_t n_ids, uint32_t new_id, size_t n_participants, uint32_t threshold, const unsigned char *session_id32) {
+    uint32_t sorted_ids[SECP256K1_FROST_MAX_PARTICIPANTS];
+    unsigned char thresh_pk33[33];
+    unsigned char buf[4];
+    secp256k1_sha256 sha;
+    size_t i;
+
+    VERIFY_CHECK(n_ids <= SECP256K1_FROST_MAX_PARTICIPANTS);
+
+    secp256k1_eckey_pubkey_serialize33(thresh_pk, thresh_pk33);
+    secp256k1_frost_enrollment_sha256_tagged_reduced_params_hash(hash_ctx, &sha);
+    secp256k1_sha256_write(hash_ctx, &sha, thresh_pk33, sizeof(thresh_pk33));
+    secp256k1_write_be32(buf, (uint32_t)n_participants);
+    secp256k1_sha256_write(hash_ctx, &sha, buf, sizeof(buf));
+    secp256k1_write_be32(buf, threshold);
+    secp256k1_sha256_write(hash_ctx, &sha, buf, sizeof(buf));
+    secp256k1_write_be32(buf, new_id);
+    secp256k1_sha256_write(hash_ctx, &sha, buf, sizeof(buf));
+    secp256k1_write_be32(buf, (uint32_t)n_ids);
+    secp256k1_sha256_write(hash_ctx, &sha, buf, sizeof(buf));
+    secp256k1_frost_sort_ids(sorted_ids, ids, n_ids);
+    for (i = 0; i < n_ids; i++) {
+        secp256k1_write_be32(buf, sorted_ids[i]);
+        secp256k1_sha256_write(hash_ctx, &sha, buf, sizeof(buf));
+    }
+    secp256k1_sha256_write(hash_ctx, &sha, session_id32, 32);
+    secp256k1_sha256_finalize(hash_ctx, &sha, out32);
+    secp256k1_sha256_clear(&sha);
+}
+
+static int secp256k1_frost_enrollment_reduced_params_hash_checked(const secp256k1_context *ctx, unsigned char *out32, const secp256k1_pubkey *thresh_pk, const uint32_t *ids, size_t n_ids, uint32_t new_id, size_t n_participants, uint32_t threshold, const unsigned char *session_id32) {
+    secp256k1_ge pk;
+
+    if (!secp256k1_frost_enrollment_params_are_valid(ids, n_ids, new_id, n_participants, threshold)) {
+        return 0;
+    }
+    if (!secp256k1_pubkey_load(ctx, &pk, thresh_pk)) {
+        return 0;
+    }
+    secp256k1_frost_enrollment_reduced_params_hash_internal(secp256k1_get_hash_context(ctx), out32, &pk, ids, n_ids, new_id, n_participants, threshold, session_id32);
+    return 1;
+}
+
 /* Computes the Lagrange basis polynomial of my_id over the helper set,
  * evaluated at the target identifier:
  *
@@ -225,10 +276,12 @@ static void secp256k1_frost_enrollment_lagrange_at(secp256k1_scalar *out, const 
 /* Derives one masking share as
  *
  *   Scalar.from_bytes_wrapping(
- *       TH("FROST enrollment/share_split",
+ *       TH(protocol_share_split_tag,
  *          rand32 || params_hash32 || ser32(my_id) || ser32(recipient_id)))
  *
- * where rand32 is the session randomness masked with the secret share.
+ * where rand32 is the session randomness masked with the secret share. Full
+ * and reduced enrollment use separate tags; the reduced parameters hash also
+ * binds the caller's session identifier.
  *
  * The reduction wraps rather than rejects, following chilldkg's
  * from_bytes_wrapping (src/modules/chilldkg/util_impl.h:394): the statistical
@@ -239,12 +292,16 @@ static void secp256k1_frost_enrollment_lagrange_at(secp256k1_scalar *out, const 
  * caller's ids array, so the split does not depend on the order a caller
  * happens to list the helper set in. Identifiers are unique, so this is
  * injective, which is all a counter had to be. */
-static void secp256k1_frost_enrollment_derive_mask(const secp256k1_hash_ctx *hash_ctx, secp256k1_scalar *out, const unsigned char *rand32, const unsigned char *params_hash32, uint32_t my_id, uint32_t recipient_id) {
+static void secp256k1_frost_enrollment_derive_mask(const secp256k1_hash_ctx *hash_ctx, secp256k1_scalar *out, const unsigned char *rand32, const unsigned char *params_hash32, uint32_t my_id, uint32_t recipient_id, int reduced) {
     unsigned char buf[4];
     unsigned char hash32[32];
     secp256k1_sha256 sha;
 
-    secp256k1_frost_enrollment_sha256_tagged_share_split(hash_ctx, &sha);
+    if (reduced) {
+        secp256k1_frost_enrollment_sha256_tagged_reduced_share_split(hash_ctx, &sha);
+    } else {
+        secp256k1_frost_enrollment_sha256_tagged_share_split(hash_ctx, &sha);
+    }
     secp256k1_sha256_write(hash_ctx, &sha, rand32, 32);
     secp256k1_sha256_write(hash_ctx, &sha, params_hash32, 32);
     secp256k1_write_be32(buf, my_id);
@@ -274,7 +331,17 @@ int secp256k1_frost_enrollment_params_hash(const secp256k1_context *ctx, unsigne
     return secp256k1_frost_enrollment_params_hash_checked(ctx, out32, thresh_pk, ids, n_ids, new_id, n_participants, threshold);
 }
 
-int secp256k1_frost_enrollment_shares_gen(const secp256k1_context *ctx, unsigned char *shares32_out, unsigned char *params_hash32_out, unsigned char *session_secrand32, const unsigned char *secshare32, const secp256k1_pubkey *thresh_pk, const uint32_t *ids, size_t n_ids, uint32_t my_id, uint32_t new_id, size_t n_participants, uint32_t threshold) {
+int secp256k1_frost_enrollment_reduced_params_hash(const secp256k1_context *ctx, unsigned char *out32, const secp256k1_pubkey *thresh_pk, const uint32_t *ids, size_t n_ids, uint32_t new_id, size_t n_participants, uint32_t threshold, const unsigned char *session_id32) {
+    VERIFY_CHECK(ctx != NULL);
+    ARG_CHECK(out32 != NULL);
+    memset(out32, 0, 32);
+    ARG_CHECK(thresh_pk != NULL);
+    ARG_CHECK(ids != NULL);
+    ARG_CHECK(session_id32 != NULL);
+    return secp256k1_frost_enrollment_reduced_params_hash_checked(ctx, out32, thresh_pk, ids, n_ids, new_id, n_participants, threshold, session_id32);
+}
+
+static int secp256k1_frost_enrollment_shares_gen_internal(const secp256k1_context *ctx, unsigned char *shares32_out, unsigned char *params_hash32_out, unsigned char *session_secrand32, const unsigned char *secshare32, const secp256k1_pubkey *thresh_pk, const uint32_t *ids, size_t n_ids, uint32_t my_id, uint32_t new_id, size_t n_participants, uint32_t threshold, int reduced, const unsigned char *session_id32) {
     const secp256k1_hash_ctx *hash_ctx;
     secp256k1_scalar secshare, lambda, v, mask;
     secp256k1_sha256 sha;
@@ -290,6 +357,7 @@ int secp256k1_frost_enrollment_shares_gen(const secp256k1_context *ctx, unsigned
     ARG_CHECK(secshare32 != NULL);
     ARG_CHECK(thresh_pk != NULL);
     ARG_CHECK(ids != NULL);
+    ARG_CHECK(!reduced || session_id32 != NULL);
 
     /* Validate BEFORE touching shares32_out, which is the only output in this
      * module whose size is caller-supplied. A caller that passes a fixed
@@ -312,10 +380,16 @@ int secp256k1_frost_enrollment_shares_gen(const secp256k1_context *ctx, unsigned
     hash_ctx = secp256k1_get_hash_context(ctx);
     memset(rand32, 0, sizeof(rand32));
 
-    /* Re-validates, which is cheap and keeps this the single place the hash
-     * encoding is produced. */
-    if (!secp256k1_frost_enrollment_params_hash_checked(ctx, params_hash32_out, thresh_pk, ids, n_ids, new_id, n_participants, threshold)) {
-        goto cleanup;
+    /* Re-validates, which is cheap and selects the appropriate full or reduced
+     * hash encoding. */
+    if (reduced) {
+        if (!secp256k1_frost_enrollment_reduced_params_hash_checked(ctx, params_hash32_out, thresh_pk, ids, n_ids, new_id, n_participants, threshold, session_id32)) {
+            goto cleanup;
+        }
+    } else {
+        if (!secp256k1_frost_enrollment_params_hash_checked(ctx, params_hash32_out, thresh_pk, ids, n_ids, new_id, n_participants, threshold)) {
+            goto cleanup;
+        }
     }
     my_pos = secp256k1_frost_enrollment_id_pos(ids, n_ids, my_id);
     if (my_pos == n_ids) {
@@ -339,7 +413,11 @@ int secp256k1_frost_enrollment_shares_gen(const secp256k1_context *ctx, unsigned
      * secshare32. Masking the derived randomness with the secret share is the
      * secp256k1_frost_nonce_gen pattern (session_impl.h:340): it means a
      * broken random number generator alone does not reveal the split. */
-    secp256k1_frost_enrollment_sha256_tagged_share_split(hash_ctx, &sha);
+    if (reduced) {
+        secp256k1_frost_enrollment_sha256_tagged_reduced_share_split(hash_ctx, &sha);
+    } else {
+        secp256k1_frost_enrollment_sha256_tagged_share_split(hash_ctx, &sha);
+    }
     secp256k1_sha256_write(hash_ctx, &sha, session_secrand32, 32);
     secp256k1_sha256_finalize(hash_ctx, &sha, rand32);
     secp256k1_sha256_clear(&sha);
@@ -347,14 +425,15 @@ int secp256k1_frost_enrollment_shares_gen(const secp256k1_context *ctx, unsigned
         rand32[i] ^= secshare32[i];
     }
 
-    /* Split v into n_ids additive shares. Every share but the one kept at
-     * my_pos is masking randomness; the kept one absorbs the remainder, so the
-     * whole set sums to v. */
+    /* Split v into additive shares. In the full protocol every non-kept entry
+     * is masking randomness. Reduced enrollment generates randomness only for
+     * larger helper identifiers and leaves smaller-identifier entries zero.
+     * The kept entry absorbs the remainder, so the whole row sums to v. */
     for (i = 0; i < n_ids; i++) {
-        if (i == my_pos) {
+        if (i == my_pos || (reduced && ids[i] < my_id)) {
             continue;
         }
-        secp256k1_frost_enrollment_derive_mask(hash_ctx, &mask, rand32, params_hash32_out, my_id, ids[i]);
+        secp256k1_frost_enrollment_derive_mask(hash_ctx, &mask, rand32, params_hash32_out, my_id, ids[i], reduced);
         secp256k1_scalar_get_b32(&shares32_out[32 * i], &mask);
         secp256k1_scalar_negate(&mask, &mask);
         secp256k1_scalar_add(&v, &v, &mask);
@@ -378,7 +457,15 @@ cleanup:
     return ret;
 }
 
-int secp256k1_frost_enrollment_share_agg(const secp256k1_context *ctx, unsigned char *sigma32_out, uint32_t *mismatch_id, const unsigned char *all_shares32, const unsigned char *received_params_hashes32, const secp256k1_pubkey *thresh_pk, const uint32_t *ids, size_t n_ids, uint32_t my_id, uint32_t new_id, size_t n_participants, uint32_t threshold) {
+int secp256k1_frost_enrollment_shares_gen(const secp256k1_context *ctx, unsigned char *shares32_out, unsigned char *params_hash32_out, unsigned char *session_secrand32, const unsigned char *secshare32, const secp256k1_pubkey *thresh_pk, const uint32_t *ids, size_t n_ids, uint32_t my_id, uint32_t new_id, size_t n_participants, uint32_t threshold) {
+    return secp256k1_frost_enrollment_shares_gen_internal(ctx, shares32_out, params_hash32_out, session_secrand32, secshare32, thresh_pk, ids, n_ids, my_id, new_id, n_participants, threshold, 0, NULL);
+}
+
+int secp256k1_frost_enrollment_reduced_shares_gen(const secp256k1_context *ctx, unsigned char *shares32_out, unsigned char *params_hash32_out, unsigned char *session_secrand32, const unsigned char *secshare32, const secp256k1_pubkey *thresh_pk, const uint32_t *ids, size_t n_ids, uint32_t my_id, uint32_t new_id, size_t n_participants, uint32_t threshold, const unsigned char *session_id32) {
+    return secp256k1_frost_enrollment_shares_gen_internal(ctx, shares32_out, params_hash32_out, session_secrand32, secshare32, thresh_pk, ids, n_ids, my_id, new_id, n_participants, threshold, 1, session_id32);
+}
+
+static int secp256k1_frost_enrollment_share_agg_internal(const secp256k1_context *ctx, unsigned char *sigma32_out, uint32_t *mismatch_id, const unsigned char *all_shares32, const unsigned char *received_params_hashes32, const secp256k1_pubkey *thresh_pk, const uint32_t *ids, size_t n_ids, uint32_t my_id, uint32_t new_id, size_t n_participants, uint32_t threshold, int reduced, const unsigned char *session_id32) {
     secp256k1_scalar sigma, term;
     unsigned char params_hash32[32];
     size_t my_pos, i;
@@ -394,6 +481,7 @@ int secp256k1_frost_enrollment_share_agg(const secp256k1_context *ctx, unsigned 
     ARG_CHECK(received_params_hashes32 != NULL);
     ARG_CHECK(thresh_pk != NULL);
     ARG_CHECK(ids != NULL);
+    ARG_CHECK(!reduced || session_id32 != NULL);
 
     /* set_int, not scalar_clear: this accumulator is READ on the first add,
      * and secp256k1_memclear_explicit marks its target undefined in VERIFY
@@ -405,8 +493,14 @@ int secp256k1_frost_enrollment_share_agg(const secp256k1_context *ctx, unsigned 
 
     /* The full parameter tuple is present here, so the mode and bounds are
      * re-validated rather than trusted from the round 1.1 call site. */
-    if (!secp256k1_frost_enrollment_params_hash_checked(ctx, params_hash32, thresh_pk, ids, n_ids, new_id, n_participants, threshold)) {
-        goto cleanup;
+    if (reduced) {
+        if (!secp256k1_frost_enrollment_reduced_params_hash_checked(ctx, params_hash32, thresh_pk, ids, n_ids, new_id, n_participants, threshold, session_id32)) {
+            goto cleanup;
+        }
+    } else {
+        if (!secp256k1_frost_enrollment_params_hash_checked(ctx, params_hash32, thresh_pk, ids, n_ids, new_id, n_participants, threshold)) {
+            goto cleanup;
+        }
     }
     my_pos = secp256k1_frost_enrollment_id_pos(ids, n_ids, my_id);
     if (my_pos == n_ids) {
@@ -419,7 +513,7 @@ int secp256k1_frost_enrollment_share_agg(const secp256k1_context *ctx, unsigned 
      * slot and launder a mismatch into a pass. Public data, so the
      * variable-time compare and the early exit are fine. */
     for (i = 0; i < n_ids; i++) {
-        if (i == my_pos) {
+        if (i == my_pos || (reduced && ids[i] > my_id)) {
             continue;
         }
         if (secp256k1_memcmp_var(&received_params_hashes32[32 * i], params_hash32, 32) != 0) {
@@ -436,6 +530,15 @@ int secp256k1_frost_enrollment_share_agg(const secp256k1_context *ctx, unsigned 
      * signature. */
     for (i = 0; i < n_ids; i++) {
         int overflow;
+        if (reduced && ids[i] > my_id) {
+            if (!secp256k1_is_zero_array(&all_shares32[32 * i], 32)) {
+                if (mismatch_id != NULL) {
+                    *mismatch_id = ids[i];
+                }
+                goto cleanup;
+            }
+            continue;
+        }
         secp256k1_scalar_set_b32(&term, &all_shares32[32 * i], &overflow);
         secp256k1_declassify(ctx, &overflow, sizeof(overflow));
         if (overflow) {
@@ -457,6 +560,14 @@ cleanup:
     secp256k1_scalar_clear(&sigma);
     secp256k1_scalar_clear(&term);
     return ret;
+}
+
+int secp256k1_frost_enrollment_share_agg(const secp256k1_context *ctx, unsigned char *sigma32_out, uint32_t *mismatch_id, const unsigned char *all_shares32, const unsigned char *received_params_hashes32, const secp256k1_pubkey *thresh_pk, const uint32_t *ids, size_t n_ids, uint32_t my_id, uint32_t new_id, size_t n_participants, uint32_t threshold) {
+    return secp256k1_frost_enrollment_share_agg_internal(ctx, sigma32_out, mismatch_id, all_shares32, received_params_hashes32, thresh_pk, ids, n_ids, my_id, new_id, n_participants, threshold, 0, NULL);
+}
+
+int secp256k1_frost_enrollment_reduced_share_agg(const secp256k1_context *ctx, unsigned char *sigma32_out, uint32_t *mismatch_id, const unsigned char *all_shares32, const unsigned char *received_params_hashes32, const secp256k1_pubkey *thresh_pk, const uint32_t *ids, size_t n_ids, uint32_t my_id, uint32_t new_id, size_t n_participants, uint32_t threshold, const unsigned char *session_id32) {
+    return secp256k1_frost_enrollment_share_agg_internal(ctx, sigma32_out, mismatch_id, all_shares32, received_params_hashes32, thresh_pk, ids, n_ids, my_id, new_id, n_participants, threshold, 1, session_id32);
 }
 
 int secp256k1_frost_enrollment_pubshare_derive(const secp256k1_context *ctx, secp256k1_pubkey *new_pubshare_out, const secp256k1_pubkey *pubshares, const uint32_t *ids, size_t n_ids, uint32_t new_id, size_t n_participants, uint32_t threshold) {
@@ -567,6 +678,85 @@ int secp256k1_frost_enrollment_secshare_gen(const secp256k1_context *ctx, unsign
          * the one the caller is about to publish. Declassifying it before the
          * comparison is exactly what secp256k1_frost_sign does with the same
          * quantity (src/modules/frost/session_impl.h:770, :789). */
+        VERIFY_CHECK(!secp256k1_ge_is_infinity(&derived));
+        secp256k1_declassify(ctx, &derived, sizeof(derived));
+        eq = secp256k1_ge_eq_var(&derived, &expected);
+        secp256k1_ge_clear(&derived);
+        secp256k1_gej_clear(&derivedj);
+        if (!eq) {
+            goto cleanup;
+        }
+    }
+
+    secp256k1_scalar_get_b32(secshare32_out, &secshare);
+    ret = 1;
+
+cleanup:
+    if (!ret) {
+        secp256k1_memzero_explicit(secshare32_out, 32);
+    }
+    secp256k1_memclear_explicit(params_hash32, sizeof(params_hash32));
+    secp256k1_scalar_clear(&secshare);
+    secp256k1_scalar_clear(&term);
+    return ret;
+}
+
+int secp256k1_frost_enrollment_reduced_secshare_gen(const secp256k1_context *ctx, unsigned char *secshare32_out, const unsigned char *sigmas32, const unsigned char *received_params_hashes32, const secp256k1_pubkey *thresh_pk, const uint32_t *ids, size_t n_ids, uint32_t new_id, size_t n_participants, uint32_t threshold, const unsigned char *session_id32, const secp256k1_pubkey *expected_pubshare) {
+    secp256k1_scalar secshare, term;
+    unsigned char params_hash32[32];
+    size_t i;
+    int ret = 0;
+
+    VERIFY_CHECK(ctx != NULL);
+    ARG_CHECK(secshare32_out != NULL);
+    memset(secshare32_out, 0, 32);
+    ARG_CHECK(sigmas32 != NULL);
+    ARG_CHECK(received_params_hashes32 != NULL);
+    ARG_CHECK(thresh_pk != NULL);
+    ARG_CHECK(ids != NULL);
+    ARG_CHECK(session_id32 != NULL);
+    ARG_CHECK(expected_pubshare != NULL);
+    ARG_CHECK(secp256k1_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx));
+
+    secp256k1_scalar_set_int(&secshare, 0);
+    memset(params_hash32, 0, sizeof(params_hash32));
+
+    if (!secp256k1_frost_enrollment_reduced_params_hash_checked(ctx, params_hash32, thresh_pk, ids, n_ids, new_id, n_participants, threshold, session_id32)) {
+        goto cleanup;
+    }
+    for (i = 0; i < n_ids; i++) {
+        if (secp256k1_memcmp_var(&received_params_hashes32[32 * i], params_hash32, 32) != 0) {
+            goto cleanup;
+        }
+    }
+
+    for (i = 0; i < n_ids; i++) {
+        int overflow;
+        secp256k1_scalar_set_b32(&term, &sigmas32[32 * i], &overflow);
+        secp256k1_declassify(ctx, &overflow, sizeof(overflow));
+        if (overflow) {
+            goto cleanup;
+        }
+        secp256k1_scalar_add(&secshare, &secshare, &term);
+    }
+    {
+        int is_zero = secp256k1_scalar_is_zero(&secshare);
+        secp256k1_declassify(ctx, &is_zero, sizeof(is_zero));
+        if (is_zero) {
+            goto cleanup;
+        }
+    }
+
+    {
+        secp256k1_ge expected, derived;
+        secp256k1_gej derivedj;
+        int eq;
+
+        if (!secp256k1_pubkey_load(ctx, &expected, expected_pubshare)) {
+            goto cleanup;
+        }
+        secp256k1_ecmult_gen_gej(&ctx->ecmult_gen_ctx, &derivedj, &secshare);
+        secp256k1_ge_set_gej(&derived, &derivedj);
         VERIFY_CHECK(!secp256k1_ge_is_infinity(&derived));
         secp256k1_declassify(ctx, &derived, sizeof(derived));
         eq = secp256k1_ge_eq_var(&derived, &expected);

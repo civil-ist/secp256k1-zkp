@@ -6,10 +6,11 @@
  * EXAMPLES_COPYING or https://creativecommons.org/publicdomain/zero/1.0 *
  *************************************************************************/
 
-/** This file demonstrates how to use the FROST enrollment module: first to
- *  grow a 2-of-3 group into a 2-of-4 one without re-running key generation,
- *  then to repair a participant's lost share. Additionally, see the
- *  documentation in include/secp256k1_frost_enrollment.h and
+/** This file demonstrates reduced FROST enrollment from Section 4.1.3 of
+ *  "A Survey and Refinement of Repairable Threshold Schemes": first growing a
+ *  2-of-3 group into a 2-of-4 one without re-running key generation, then
+ *  repairing a participant's lost share. Additionally, see the documentation
+ *  in include/secp256k1_frost_enrollment.h and
  *  src/modules/frost_enrollment/frost_enrollment.md.
  *
  *  The example runs all roles (trusted dealer, helpers, the party receiving
@@ -47,10 +48,10 @@
 #define N_PARTICIPANTS_AFTER (N_PARTICIPANTS + 1)
 /* Threshold t */
 #define THRESHOLD 2
-/* Number of helpers u taking part in the enrollment run. Any u with
- * THRESHOLD <= u <= N_PARTICIPANTS works; the result does not depend on the
- * choice. */
-#define N_HELPERS 2
+/* Number of helpers u taking part in each run. Three helpers demonstrate the
+ * triangular exchange with u > THRESHOLD; any u with THRESHOLD <= u <= the
+ * current participant count (excluding a repair target) gives the same share. */
+#define N_HELPERS 3
 /* The identifier the new participant will hold. In enrollment mode this must
  * be exactly the current participant count. */
 #define NEW_ID N_PARTICIPANTS
@@ -64,9 +65,9 @@ struct helper {
     /* The helper's own secret share of the group key. Never leaves the
      * helper. */
     unsigned char secshare[32];
-    /* Round 1.1 output, aligned with the helper id array: entry j goes to the
-     * helper at position j. The entry at this helper's own position is kept
-     * locally. These are secret. */
+    /* Round 1.1 triangular row, aligned with the helper id array. Entry j has
+     * a message only when helper j's identifier is larger than this helper's;
+     * smaller-identifier entries are zero and the own entry is kept. Secret. */
     unsigned char shares[N_HELPERS * 32];
     /* The parameters hash this helper computed, sent alongside every share it
      * distributes and to the enrollee. Public. */
@@ -114,60 +115,70 @@ static int trusted_dealer_keygen(const secp256k1_context* ctx, unsigned char *th
 static int enroll(const secp256k1_context* ctx, unsigned char *new_secshare, secp256k1_pubkey *new_pubshare, struct helper *helpers, const uint32_t *ids, const secp256k1_pubkey *helper_pubshares, const secp256k1_pubkey *thresh_pk, uint32_t new_id, size_t n_participants) {
     unsigned char sigmas[N_HELPERS * 32];
     unsigned char all_shares[N_HELPERS * 32];
-    unsigned char enrollee_params_hash[32];
+    unsigned char enrollee_params_hashes[N_HELPERS * 32];
+    unsigned char session_id[32];
     int i, j;
     int ret = 0;
 
     memset(sigmas, 0, sizeof(sigmas));
     memset(all_shares, 0, sizeof(all_shares));
 
+    /* The target creates a fresh session request. In a real deployment it
+     * sends session_id and the complete parameter tuple to every helper. Each
+     * helper must independently authorize that exact request before running
+     * round 1.1; this example's single-process flow stands in for approval. */
+    if (!fill_random(session_id, sizeof(session_id))) {
+        printf("Failed to generate an enrollment session identifier\n");
+        goto cleanup;
+    }
+
     /* --- Round 1.1 ------------------------------------------------------
-     * Every helper splits its Lagrange-weighted share into one additive share
-     * per helper, keeps its own and sends the rest out. */
+     * Each helper splits its Lagrange-weighted share into the reduced
+     * protocol's triangular row: masking shares go only to larger helper
+     * identifiers, smaller-identifier cells stay zero, and the diagonal
+     * remainder is kept locally. */
     for (i = 0; i < N_HELPERS; i++) {
         unsigned char session_secrand[32];
 
         /* Fresh randomness for every run: reusing it across runs leaks share
-         * information. No secure_erase is needed here -- shares_gen wipes the
-         * seed itself, on success and on failure alike, so that a failed call
-         * cannot be retried on the same randomness. */
+         * information. No secure_erase is needed here -- reduced_shares_gen
+         * wipes the seed itself, on success and on failure alike, so that a
+         * failed call cannot be retried on the same randomness. */
         if (!fill_random(session_secrand, sizeof(session_secrand))) {
             printf("Failed to generate randomness\n");
             secure_erase(session_secrand, sizeof(session_secrand));
             goto cleanup;
         }
-        if (!secp256k1_frost_enrollment_shares_gen(ctx, helpers[i].shares, helpers[i].params_hash, session_secrand, helpers[i].secshare, thresh_pk, ids, N_HELPERS, helpers[i].id, new_id, n_participants, THRESHOLD)) {
-            /* shares_gen wipes the seed on every path, including this one. */
+        if (!secp256k1_frost_enrollment_reduced_shares_gen(ctx, helpers[i].shares, helpers[i].params_hash, session_secrand, helpers[i].secshare, thresh_pk, ids, N_HELPERS, helpers[i].id, new_id, n_participants, THRESHOLD, session_id)) {
+            /* reduced_shares_gen wipes the seed on every path, including here. */
             goto cleanup;
         }
     }
 
     /* --- Round 1.2 ------------------------------------------------------
-     * Helper j receives entry j of every other helper's buffer, over a
-     * confidential and authenticated channel, together with that helper's
-     * parameters hash. It recomputes the hash itself and compares. */
+     * Helper j receives entry j only from helpers with smaller identifiers,
+     * over confidential and authenticated channels, together with their
+     * parameters hashes. Its own diagonal entry is local. Entries from larger
+     * identifiers have no message and must remain zero. */
     for (j = 0; j < N_HELPERS; j++) {
         unsigned char received_hashes[N_HELPERS * 32];
         uint32_t mismatch_id;
 
-        /* The two buffers take deliberately opposite conventions at this
-         * helper's own position: the share kept locally IS read, while the
-         * hash slot is never read and stays zero. The own hash is
-         * recomputed, never taken from a buffer -- which is what makes this
-         * a recomputation check rather than a comparison between two strings
-         * the caller supplied. */
+        /* Only lower-ranked hash slots are read. The helper recomputes its own
+         * hash rather than reading its own slot, and larger-ranked slots are
+         * ignored along with their nonexistent messages. */
         memset(received_hashes, 0, sizeof(received_hashes));
         for (i = 0; i < N_HELPERS; i++) {
             memcpy(&all_shares[32 * i], &helpers[i].shares[32 * j], 32);
-            if (i != j) {
+            if (helpers[i].id < helpers[j].id) {
                 memcpy(&received_hashes[32 * i], helpers[i].params_hash, 32);
             }
         }
-        if (!secp256k1_frost_enrollment_share_agg(ctx, helpers[j].sigma, &mismatch_id, all_shares, received_hashes, thresh_pk, ids, N_HELPERS, helpers[j].id, new_id, n_participants, THRESHOLD)) {
+        if (!secp256k1_frost_enrollment_reduced_share_agg(ctx, helpers[j].sigma, &mismatch_id, all_shares, received_hashes, thresh_pk, ids, N_HELPERS, helpers[j].id, new_id, n_participants, THRESHOLD, session_id)) {
             if (mismatch_id != UINT32_MAX) {
-                /* Either that helper ran round 1.1 on different parameters,
-                 * or its share did not survive transit. share_agg does not
-                 * distinguish the two, so neither can this message. */
+                /* The helper disagreed on parameters, supplied an invalid
+                 * scalar, or filled a structurally omitted cell.
+                 * reduced_share_agg does not distinguish those cases. */
                 printf("\nHelper %u contributed a share this helper cannot use\n", mismatch_id);
             }
             goto cleanup;
@@ -175,24 +186,25 @@ static int enroll(const secp256k1_context* ctx, unsigned char *new_secshare, sec
     }
 
     /* --- Round 2 --------------------------------------------------------
-     * The enrollee receives one value from each helper, again confidentially
-     * and authenticated, plus the parameters hash.
+     * The enrollee receives one value and parameters hash from every helper,
+     * again confidentially and authenticated. It checks every hash against
+     * its own recomputation, not merely a representative helper's hash.
      *
      * The expected public share is derived from the helpers' public shares --
      * which the caller has already validated against an independently
-     * authenticated threshold public key (see main). Without that step both
+     * authenticated threshold public key (see main). Without that step the
      * checks below would be circular: t colluding helpers could present a
      * consistent but fabricated polynomial and every check would pass on a
      * worthless share. */
     for (i = 0; i < N_HELPERS; i++) {
         memcpy(&sigmas[32 * i], helpers[i].sigma, 32);
+        memcpy(&enrollee_params_hashes[32 * i], helpers[i].params_hash, 32);
     }
-    memcpy(enrollee_params_hash, helpers[0].params_hash, 32);
 
     if (!secp256k1_frost_enrollment_pubshare_derive(ctx, new_pubshare, helper_pubshares, ids, N_HELPERS, new_id, n_participants, THRESHOLD)) {
         goto cleanup;
     }
-    if (!secp256k1_frost_enrollment_secshare_gen(ctx, new_secshare, sigmas, thresh_pk, ids, N_HELPERS, new_id, n_participants, THRESHOLD, enrollee_params_hash, new_pubshare)) {
+    if (!secp256k1_frost_enrollment_reduced_secshare_gen(ctx, new_secshare, sigmas, enrollee_params_hashes, thresh_pk, ids, N_HELPERS, new_id, n_participants, THRESHOLD, session_id, new_pubshare)) {
         goto cleanup;
     }
     ret = 1;
@@ -296,14 +308,14 @@ int main(void) {
 
     /* The enrollment run for the new participant 3. */
     struct helper helpers[N_HELPERS];
-    uint32_t helper_ids[N_HELPERS] = { 0, 1 };
+    uint32_t helper_ids[N_HELPERS] = { 0, 1, 2 };
     secp256k1_pubkey helper_pubshares[N_HELPERS];
     unsigned char new_secshare[32];
     secp256k1_pubkey new_pubshare;
 
     /* The repair run for participant 1. */
     struct helper repair_helpers[N_HELPERS];
-    uint32_t repair_ids[N_HELPERS] = { 0, 2 };
+    uint32_t repair_ids[N_HELPERS] = { 0, 2, 3 };
     secp256k1_pubkey repair_pubshares[N_HELPERS];
     unsigned char repaired_secshare[32];
     secp256k1_pubkey repaired_pubshare;
@@ -355,7 +367,7 @@ int main(void) {
     }
     printf("ok\n");
 
-    /* Enrollment: helpers 0 and 1 give participant 3 a share. */
+    /* Enrollment: helpers 0, 1 and 2 give participant 3 a share. */
     for (i = 0; i < N_HELPERS; i++) {
         helpers[i].id = helper_ids[i];
         memcpy(helpers[i].secshare, &secshares[32 * helper_ids[i]], 32);
@@ -418,7 +430,11 @@ int main(void) {
      * 1's actual share. */
     for (i = 0; i < N_HELPERS; i++) {
         repair_helpers[i].id = repair_ids[i];
-        memcpy(repair_helpers[i].secshare, &secshares[32 * repair_ids[i]], 32);
+        if (repair_ids[i] == NEW_ID) {
+            memcpy(repair_helpers[i].secshare, new_secshare, 32);
+        } else {
+            memcpy(repair_helpers[i].secshare, &secshares[32 * repair_ids[i]], 32);
+        }
         repair_pubshares[i] = pubshares[repair_ids[i]];
     }
     printf("Repairing participant 1's lost share...");
@@ -443,7 +459,7 @@ int main(void) {
      * swapping them to disk. Hence, we overwrite secret key material with
      * zeros.
      *
-     * The session randomness was already wiped by shares_gen, and the
+     * The session randomness was already wiped by reduced_shares_gen, and the
      * secnonces by frost_sign. */
     secure_erase(threshold_seckey, sizeof(threshold_seckey));
     secure_erase(secshares, sizeof(secshares));

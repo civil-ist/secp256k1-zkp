@@ -11,9 +11,10 @@ extern "C" {
 #include <stddef.h>
 #include <stdint.h>
 
-/** This module implements FROST enrollment, the protocol of Section 4.1.1 of
- *  the FROST paper (https://eprint.iacr.org/2017/1155.pdf). It converts a
- *  (t, n) FROST group into a (t, n+1) group without re-running key generation
+/** This module implements FROST enrollment, the full enrollment RTS of
+ *  Section 4.1.1 of "A Survey and Refinement of Repairable Threshold Schemes"
+ *  (https://eprint.iacr.org/2017/1155.pdf). It converts a (t, n) FROST group
+ *  into a (t, n+1) group without re-running key generation
  *  and without any participant revealing its secret share. The same mechanism
  *  repairs a lost share: running it with the target identifier of an existing
  *  participant reproduces exactly that participant's share.

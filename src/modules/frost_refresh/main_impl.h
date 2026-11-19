@@ -662,41 +662,66 @@ secp256k1_chilldkg_fault secp256k1_frost_refresh_participant_finalize(const secp
 
 /* Parses and certifies recovery data. On success p holds the parameters and
  * *cmsg1 points into recovery. */
-static int secp256k1_frost_refresh_recovery_load(const secp256k1_context *ctx, secp256k1_frost_refresh_params_internal *p, const unsigned char **cmsg1, const unsigned char *recovery, size_t recovery_len) {
+/* Parses serialized parameters from the front of in, validating them as
+ * params_init does. On success *ser_len is how many bytes they took. */
+static int secp256k1_frost_refresh_params_parse_prefix(const secp256k1_context *ctx, secp256k1_frost_refresh_params_internal *p, size_t *ser_len, const unsigned char *in, size_t in_len) {
     uint32_t ids[SECP256K1_FROST_REFRESH_N_MAX];
-    const unsigned char *r = recovery;
-    uint32_t n, t, generation, nr, i, fault_index;
-    size_t ser_len, cmsg1_len;
+    uint32_t n, t, generation, nr, i;
 
-    if (recovery_len < 12) {
+    if (in_len < 12) {
         return 0;
     }
-    n = secp256k1_read_be32(r);
-    t = secp256k1_read_be32(r + 4);
-    generation = secp256k1_read_be32(r + 8);
+    n = secp256k1_read_be32(in);
+    t = secp256k1_read_be32(in + 4);
+    generation = secp256k1_read_be32(in + 8);
     if (n < 2 || n > SECP256K1_FROST_REFRESH_N_MAX || t < 2 || t > n) {
         return 0;
     }
-    if (recovery_len < 12 + 33 + 66 * (size_t)n + 4) {
+    if (in_len < 12 + 33 + 66 * (size_t)n + 4) {
         return 0;
     }
-    nr = secp256k1_read_be32(r + 12 + 33 + 66 * (size_t)n);
+    nr = secp256k1_read_be32(in + 12 + 33 + 66 * (size_t)n);
     if (nr < t || nr > n) {
         return 0;
     }
-    ser_len = secp256k1_frost_refresh_params_ser_len(n, nr);
-    cmsg1_len = secp256k1_frost_refresh_coordinator_msg1_len(nr, t);
-    if (recovery_len != ser_len + cmsg1_len + 64 * (size_t)nr) {
+    *ser_len = secp256k1_frost_refresh_params_ser_len(n, nr);
+    if (in_len < *ser_len) {
         return 0;
     }
     for (i = 0; i < nr; i++) {
-        ids[i] = secp256k1_read_be32(r + 12 + 33 + 66 * (size_t)n + 4 + 4 * (size_t)i);
+        ids[i] = secp256k1_read_be32(in + 12 + 33 + 66 * (size_t)n + 4 + 4 * (size_t)i);
     }
-    if (!secp256k1_frost_refresh_params_build(ctx, p, r + 12, r + 12 + 33, r + 12 + 33 + 33 * (size_t)n, n, t, generation, ids, nr, r + ser_len - 32)) {
+    return secp256k1_frost_refresh_params_build(ctx, p, in + 12, in + 12 + 33, in + 12 + 33 + 33 * (size_t)n, n, t, generation, ids, nr, in + *ser_len - 32);
+}
+
+static int secp256k1_frost_refresh_recovery_load(const secp256k1_context *ctx, secp256k1_frost_refresh_params_internal *p, const unsigned char **cmsg1, const unsigned char *recovery, size_t recovery_len) {
+    size_t ser_len, cmsg1_len;
+    uint32_t fault_index;
+
+    if (!secp256k1_frost_refresh_params_parse_prefix(ctx, p, &ser_len, recovery, recovery_len)) {
+        return 0;
+    }
+    cmsg1_len = secp256k1_frost_refresh_coordinator_msg1_len(p->r, p->t);
+    if (recovery_len != ser_len + cmsg1_len + 64 * (size_t)p->r) {
         return 0;
     }
     *cmsg1 = recovery + ser_len;
     return secp256k1_frost_refresh_verify_cert(ctx, p, *cmsg1, recovery + ser_len + cmsg1_len, &fault_index);
+}
+
+int secp256k1_frost_refresh_params_parse(const secp256k1_context *ctx, secp256k1_frost_refresh_params *params, const unsigned char *in, size_t in_len) {
+    secp256k1_frost_refresh_params_internal p;
+    size_t ser_len;
+
+    VERIFY_CHECK(ctx != NULL);
+    ARG_CHECK(params != NULL);
+    memset(params, 0, sizeof(*params));
+    ARG_CHECK(in != NULL);
+    if (!secp256k1_frost_refresh_params_parse_prefix(ctx, &p, &ser_len, in, in_len) || ser_len != in_len) {
+        return 0;
+    }
+    memcpy(params->data, &p, sizeof(p));
+    return 1;
 }
 
 secp256k1_chilldkg_fault secp256k1_frost_refresh_participant_recover(const secp256k1_context *ctx, unsigned char *new_secshare32, unsigned char *new_pubshares33, uint32_t *participant_id, const unsigned char *hostseckey32, const unsigned char *secshare32, const unsigned char *recovery, size_t recovery_len) {

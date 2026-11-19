@@ -553,6 +553,22 @@ static void run_frost_refresh_lengths_test(void) {
     CHECK(r->recovery_len == secp256k1_frost_refresh_params_serialized_len(5, 4) + secp256k1_frost_refresh_coordinator_msg1_len(4, 3) + 256);
     CHECK(secp256k1_frost_refresh_params_serialize(CTX, ser, &r->params) == 1);
     CHECK(secp256k1_memcmp_var(ser, r->recovery, secp256k1_frost_refresh_params_serialized_len(5, 4)) == 0);
+
+    /* Serialization round-trips, and parsing refuses anything but exactly one
+     * valid serialization. */
+    {
+        secp256k1_frost_refresh_params parsed;
+        unsigned char hash_a[32], hash_b[32];
+        size_t len = secp256k1_frost_refresh_params_serialized_len(5, 4);
+        CHECK(secp256k1_frost_refresh_params_parse(CTX, &parsed, ser, len) == 1);
+        CHECK(secp256k1_frost_refresh_params_hash(CTX, hash_a, &parsed) == 1);
+        CHECK(secp256k1_frost_refresh_params_hash(CTX, hash_b, &r->params) == 1);
+        CHECK(secp256k1_memcmp_var(hash_a, hash_b, 32) == 0);
+        CHECK(secp256k1_frost_refresh_params_parse(CTX, &parsed, ser, len - 1) == 0);
+        CHECK(secp256k1_frost_refresh_params_parse(CTX, &parsed, r->recovery, r->recovery_len) == 0);
+        ser[12 + 33 + 330 + 4 + 3] = 9;
+        CHECK(secp256k1_frost_refresh_params_parse(CTX, &parsed, ser, len) == 0);
+    }
 }
 
 /* The frozen vectors from tools/test_vectors_frost_refresh_generate.py: every

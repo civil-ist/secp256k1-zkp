@@ -306,6 +306,21 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_refresh_params_se
     const secp256k1_frost_refresh_params *params
 ) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3);
 
+/** Parse parameters serialized by secp256k1_frost_refresh_params_serialize,
+ *  validating them exactly as secp256k1_frost_refresh_params_init does.
+ *
+ *  Returns: 1 if in is exactly one valid serialization, 0 otherwise
+ *  Out: params: the parsed parameters
+ *  In:      in: the serialization
+ *       in_len: its length
+ */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_refresh_params_parse(
+    const secp256k1_context *ctx,
+    secp256k1_frost_refresh_params *params,
+    const unsigned char *in,
+    size_t in_len
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3);
+
 #ifdef __cplusplus
 }
 #endif

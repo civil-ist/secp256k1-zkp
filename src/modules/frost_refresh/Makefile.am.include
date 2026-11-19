@@ -1,0 +1,4 @@
+include_HEADERS += include/secp256k1_frost_refresh.h
+noinst_HEADERS += src/modules/frost_refresh/main_impl.h
+noinst_HEADERS += src/modules/frost_refresh/tests_impl.h
+noinst_HEADERS += src/modules/frost_refresh/vectors.h

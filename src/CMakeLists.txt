@@ -76,6 +76,20 @@ endif()
 # Like the prefractal block below, this must precede the FROST block: the
 # set() call here is what forces frost on, and it is only observed by blocks
 # that run after it.
+# Like the frost-enrollment block below, this must precede the frost and
+# chilldkg blocks: the set() calls here are what force those modules on, and
+# they are only observed by blocks that run after. The refresh reuses
+# chilldkg's internals in place; frost is for its tests, which sign with the
+# refreshed shares.
+if(SECP256K1_ENABLE_MODULE_FROST_REFRESH)
+  set(SECP256K1_ENABLE_MODULE_CHILLDKG ON)
+  set(SECP256K1_ENABLE_MODULE_CHILLDKG ON PARENT_SCOPE)
+  set(SECP256K1_ENABLE_MODULE_FROST ON)
+  set(SECP256K1_ENABLE_MODULE_FROST ON PARENT_SCOPE)
+  add_compile_definitions(ENABLE_MODULE_FROST_REFRESH=1)
+  set_property(TARGET secp256k1 APPEND PROPERTY PUBLIC_HEADER ${PROJECT_SOURCE_DIR}/include/secp256k1_frost_refresh.h)
+endif()
+
 if(SECP256K1_ENABLE_MODULE_FROST_ENROLLMENT)
   # frost defaults to OFF, so the "DEFINED AND NOT" guard the other blocks use
   # would reject every frost-enrollment build; enabling frost-enrollment

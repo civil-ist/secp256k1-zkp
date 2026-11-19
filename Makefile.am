@@ -333,6 +333,7 @@ EXTRA_DIST += doc/ellswift.md doc/musig.md doc/iceberg.md doc/prefractal.md
 EXTRA_DIST += src/modules/frost/frost.md src/modules/chilldkg/chilldkg.md
 EXTRA_DIST += src/modules/frost_enrollment/frost_enrollment.md
 EXTRA_DIST += src/modules/frost_enrollment/kyber-future.md
+EXTRA_DIST += src/modules/frost_refresh/frost_refresh.md
 EXTRA_DIST += examples/EXAMPLES_COPYING
 EXTRA_DIST += sage/gen_exhaustive_groups.sage
 EXTRA_DIST += sage/gen_split_lambda_constants.sage
@@ -416,6 +417,10 @@ endif
 
 if ENABLE_MODULE_FROST_ENROLLMENT
 include src/modules/frost_enrollment/Makefile.am.include
+endif
+
+if ENABLE_MODULE_FROST_REFRESH
+include src/modules/frost_refresh/Makefile.am.include
 endif
 
 if ENABLE_MODULE_ICEBERG

@@ -971,6 +971,13 @@ static int secp256k1_ge_parse_ext(secp256k1_ge* ge, const unsigned char *in33) {
 # include "modules/frost_enrollment/main_impl.h"
 #endif
 
+/* Must follow the chilldkg include above: the refresh is ChillDKG's EncPedPop
+ * and CertEq with the constant term removed, and calls their static internals
+ * in place. */
+#ifdef ENABLE_MODULE_FROST_REFRESH
+# include "modules/frost_refresh/main_impl.h"
+#endif
+
 #ifdef ENABLE_MODULE_ICEBERG
 # include "modules/iceberg/main_impl.h"
 #endif

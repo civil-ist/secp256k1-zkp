@@ -39,7 +39,9 @@ static int secp256k1_frost_derive_coefficient(const secp256k1_hash_ctx *hash_ctx
     secp256k1_memclear_explicit(buf, sizeof(buf));
     secp256k1_scalar_set_b32(out, hash32, &overflow);
     secp256k1_memclear_explicit(hash32, sizeof(hash32));
-    return !overflow && !secp256k1_scalar_is_zero(out);
+    /* Bitwise (not short-circuiting) so that this does not branch on the
+     * secret-derived overflow; the caller declassifies the return value. */
+    return (!overflow) & (!secp256k1_scalar_is_zero(out));
 }
 
 static const unsigned char secp256k1_frost_tweak_cache_magic[4] = { 0x8d, 0x86, 0xb5, 0x01 };
@@ -84,15 +86,11 @@ static int secp256k1_frost_tweak_cache_load(const secp256k1_context* ctx, secp25
     return 1;
 }
 
-/* Returns 1 if the ids array contains no duplicates and no id equals
- * UINT32_MAX (whose x-coordinate id + 1 would overflow), 0 otherwise. */
+/* Returns 1 if the ids array contains no duplicates, 0 otherwise. */
 static int secp256k1_frost_ids_are_valid(const uint32_t *ids, size_t n_ids) {
     size_t i, j;
 
     for (i = 0; i < n_ids; i++) {
-        if (ids[i] == UINT32_MAX) {
-            return 0;
-        }
         for (j = i + 1; j < n_ids; j++) {
             if (ids[i] == ids[j]) {
                 return 0;
@@ -103,7 +101,7 @@ static int secp256k1_frost_ids_are_valid(const uint32_t *ids, size_t n_ids) {
 }
 
 static int secp256k1_frost_derive_interpolating_value(secp256k1_scalar *out, const uint32_t *ids, size_t n_ids, uint32_t my_id) {
-    secp256k1_scalar num, deno;
+    secp256k1_scalar num, deno, one;
     size_t i;
     int found = 0;
 
@@ -121,20 +119,25 @@ static int secp256k1_frost_derive_interpolating_value(secp256k1_scalar *out, con
     }
 
     /* lambda = product_{j != i} x_j / (x_j - x_i), where the x-coordinate of
-     * an identifier id is id + 1. */
+     * an identifier id is id + 1. The +1 is added in scalar arithmetic because
+     * it would overflow for id == UINT32_MAX, which the BIP 445
+     * derive_interpolating_value algorithm permits (0 <= id < 2^32). */
     secp256k1_scalar_set_int(&num, 1);
     secp256k1_scalar_set_int(&deno, 1);
+    secp256k1_scalar_set_int(&one, 1);
     for (i = 0; i < n_ids; i++) {
-        secp256k1_scalar x_j, term;
+        secp256k1_scalar id_j, x_j, term;
         if (ids[i] == my_id) {
             continue;
         }
-        secp256k1_scalar_set_int(&x_j, ids[i] + 1);
+        secp256k1_scalar_set_int(&id_j, ids[i]);
+        /* x_j = id_j + 1 */
+        secp256k1_scalar_add(&x_j, &id_j, &one);
         secp256k1_scalar_mul(&num, &num, &x_j);
         /* x_j - x_i = (id_j + 1) - (my_id + 1) = id_j - my_id */
-        secp256k1_scalar_set_int(&term, my_id + 1);
+        secp256k1_scalar_set_int(&term, my_id);
         secp256k1_scalar_negate(&term, &term);
-        secp256k1_scalar_add(&term, &term, &x_j);
+        secp256k1_scalar_add(&term, &term, &id_j);
         secp256k1_scalar_mul(&deno, &deno, &term);
     }
     /* deno != 0 because the ids are distinct */
@@ -290,6 +293,14 @@ int secp256k1_frost_trusted_dealer_keygen(const secp256k1_context *ctx, unsigned
     ret = 1;
 
 cleanup:
+    if (!ret) {
+        /* The loop above may have written real secret shares for the first
+         * few participants before failing. Zero the outputs again so that a
+         * failed call leaves nothing usable behind, as promised above. */
+        secp256k1_memzero_explicit(secshares32, n_participants * 32);
+        memset(thresh_pk, 0, sizeof(*thresh_pk));
+        memset(pubshares, 0, n_participants * sizeof(*pubshares));
+    }
     secp256k1_scalar_clear(&secret);
     secp256k1_scalar_clear(&share);
     secp256k1_scalar_clear(&x);

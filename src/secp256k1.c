@@ -956,3 +956,21 @@ static int secp256k1_ge_parse_ext(secp256k1_ge* ge, const unsigned char *in33) {
 #ifdef ENABLE_MODULE_FROST
 # include "modules/frost/main_impl.h"
 #endif
+
+#ifdef ENABLE_MODULE_CHILLDKG
+# include "modules/chilldkg/main_impl.h"
+#endif
+
+#ifdef ENABLE_MODULE_PREFRACTAL
+# include "modules/prefractal/main_impl.h"
+#endif
+
+/* Must follow the frost include above: this module calls frost's static
+ * internals in place rather than duplicating them. */
+#ifdef ENABLE_MODULE_FROST_ENROLLMENT
+# include "modules/frost_enrollment/main_impl.h"
+#endif
+
+#ifdef ENABLE_MODULE_ICEBERG
+# include "modules/iceberg/main_impl.h"
+#endif

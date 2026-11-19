@@ -19,7 +19,10 @@ skipped_cases = []
 
 
 def hexstr_to_intarray(str):
-    return ", ".join([f"0x{b:02X}" for b in bytes.fromhex(str)])
+    # Always emitted inside brace initializers. C90 forbids empty initializer
+    # braces, so an empty byte string becomes "{ 0 }". The associated length
+    # field is 0, so the padding byte is never read.
+    return ", ".join([f"0x{b:02X}" for b in bytes.fromhex(str)]) or "0"
 
 
 def indent(s, level=1):
@@ -173,7 +176,7 @@ enum frost_vec_error {
     FROST_VEC_ERR_DET_SIGN,
     /* The aggothernonce is rejected: frost_aggnonce_parse or
      * frost_deterministic_sign returns 0. */
-    FROST_VEC_ERR_AGGOTHERNONCE,
+    FROST_VEC_ERR_AGGOTHERNONCE
 };
 """
 
@@ -313,7 +316,9 @@ struct frost_vec_group {
 def init_group(group):
     def counted(key):
         values = group.get(key, [])
-        inner = ""
+        # C90 forbids empty initializer braces; an empty group emits "{ { 0 } }"
+        # and its count field is 0, so the padding entry is never read.
+        inner = " { 0 } "
         if values:
             inner = "\n" + indent(",\n".join(byte_array(x) for x in values), 1) + "\n"
         return "%d, {%s}" % (len(values), inner)

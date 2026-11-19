@@ -118,6 +118,12 @@ bench_internal_CPPFLAGS = $(SECP_CONFIG_DEFINES)
 bench_ecmult_SOURCES = src/bench_ecmult.c
 bench_ecmult_LDADD = $(COMMON_LIB) $(PRECOMPUTED_LIB)
 bench_ecmult_CPPFLAGS = $(SECP_CONFIG_DEFINES)
+if ENABLE_MODULE_ICEBERG
+noinst_PROGRAMS += bench_iceberg
+bench_iceberg_SOURCES = src/bench_iceberg.c
+bench_iceberg_LDADD = $(COMMON_LIB) $(PRECOMPUTED_LIB)
+bench_iceberg_CPPFLAGS = $(SECP_CONFIG_DEFINES)
+endif
 endif
 
 TESTS =
@@ -223,6 +229,39 @@ frost_example_LDFLAGS += -lbcrypt
 endif
 TESTS += frost_example
 endif
+if ENABLE_MODULE_FROST_ENROLLMENT
+noinst_PROGRAMS += frost_enrollment_example
+frost_enrollment_example_SOURCES = examples/frost_enrollment.c
+frost_enrollment_example_CPPFLAGS = -I$(top_srcdir)/include -DSECP256K1_STATIC
+frost_enrollment_example_LDADD = libsecp256k1.la
+frost_enrollment_example_LDFLAGS = -static
+if BUILD_WINDOWS
+frost_enrollment_example_LDFLAGS += -lbcrypt
+endif
+TESTS += frost_enrollment_example
+endif
+if ENABLE_MODULE_CHILLDKG
+noinst_PROGRAMS += chilldkg_example
+chilldkg_example_SOURCES = examples/chilldkg.c
+chilldkg_example_CPPFLAGS = -I$(top_srcdir)/include -DSECP256K1_STATIC
+chilldkg_example_LDADD = libsecp256k1.la
+chilldkg_example_LDFLAGS = -static
+if BUILD_WINDOWS
+chilldkg_example_LDFLAGS += -lbcrypt
+endif
+TESTS += chilldkg_example
+endif
+if ENABLE_MODULE_ICEBERG
+noinst_PROGRAMS += iceberg_example
+iceberg_example_SOURCES = examples/iceberg.c
+iceberg_example_CPPFLAGS = -I$(top_srcdir)/include -DSECP256K1_STATIC
+iceberg_example_LDADD = libsecp256k1.la
+iceberg_example_LDFLAGS = -static
+if BUILD_WINDOWS
+iceberg_example_LDFLAGS += -lbcrypt
+endif
+TESTS += iceberg_example
+endif
 endif
 
 ### Precomputed tables
@@ -290,7 +329,10 @@ maintainer-clean-local: clean-testvectors
 ### Additional files to distribute
 EXTRA_DIST = autogen.sh CHANGELOG.md SECURITY.md
 EXTRA_DIST += doc/release-process.md doc/safegcd_implementation.md
-EXTRA_DIST += doc/ellswift.md doc/musig.md
+EXTRA_DIST += doc/ellswift.md doc/musig.md doc/iceberg.md doc/prefractal.md
+EXTRA_DIST += src/modules/frost/frost.md src/modules/chilldkg/chilldkg.md
+EXTRA_DIST += src/modules/frost_enrollment/frost_enrollment.md
+EXTRA_DIST += src/modules/frost_enrollment/kyber-future.md
 EXTRA_DIST += examples/EXAMPLES_COPYING
 EXTRA_DIST += sage/gen_exhaustive_groups.sage
 EXTRA_DIST += sage/gen_split_lambda_constants.sage
@@ -362,4 +404,20 @@ endif
 
 if ENABLE_MODULE_FROST
 include src/modules/frost/Makefile.am.include
+endif
+
+if ENABLE_MODULE_CHILLDKG
+include src/modules/chilldkg/Makefile.am.include
+endif
+
+if ENABLE_MODULE_PREFRACTAL
+include src/modules/prefractal/Makefile.am.include
+endif
+
+if ENABLE_MODULE_FROST_ENROLLMENT
+include src/modules/frost_enrollment/Makefile.am.include
+endif
+
+if ENABLE_MODULE_ICEBERG
+include src/modules/iceberg/Makefile.am.include
 endif

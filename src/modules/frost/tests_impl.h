@@ -467,7 +467,11 @@ static void frost_nonce_vector_test(void) {
 
     /* Aggregating the two pubnonces. */
     {
-        const secp256k1_frost_pubnonce *pubnonce_ptrs[2] = { &pubnonce, &pubnonce2 };
+        const secp256k1_frost_pubnonce *pubnonce_ptrs[2];
+
+        pubnonce_ptrs[0] = &pubnonce;
+        pubnonce_ptrs[1] = &pubnonce2;
+
         CHECK(secp256k1_frost_nonce_agg(CTX, &aggnonce, NULL, pubnonce_ptrs, 2) == 1);
         CHECK(secp256k1_frost_aggnonce_serialize(CTX, buf, &aggnonce) == 1);
         CHECK(secp256k1_memcmp_var(buf, expected_aggnonce, 66) == 0);
@@ -477,7 +481,10 @@ static void frost_nonce_vector_test(void) {
      * and serializes as 33 zero bytes. */
     {
         secp256k1_frost_pubnonce pubnonce_neg;
-        const secp256k1_frost_pubnonce *pubnonce_ptrs[2] = { &pubnonce, &pubnonce_neg };
+        const secp256k1_frost_pubnonce *pubnonce_ptrs[2];
+
+        pubnonce_ptrs[0] = &pubnonce;
+        pubnonce_ptrs[1] = &pubnonce_neg;
 
         CHECK(secp256k1_frost_pubnonce_load(CTX, ges, &pubnonce) == 1);
         secp256k1_ge_neg(&ges[0], &ges[0]);
@@ -523,7 +530,7 @@ static void frost_nonce_test_internal(void) {
         msglen = testrand_int(sizeof(msg) + 1);
         testrand256(msg);
         extra_in_len = testrand_int(sizeof(extra_in) + 1);
-        testrand256(extra_in);
+        testrand_bytes_test(extra_in, sizeof(extra_in));
         if (testrand_bits(1)) {
             secp256k1_pubkey pubshare_tmp;
             CHECK(secp256k1_ec_pubkey_create(CTX, &pubshare_tmp, secshare) == 1);
@@ -564,8 +571,10 @@ static void frost_nonce_test_internal(void) {
 
     /* Aggregating a single pubnonce (u = 1) yields the same points. */
     {
-        const secp256k1_frost_pubnonce *pubnonce_ptrs[1] = { &pubnonce[0] };
+        const secp256k1_frost_pubnonce *pubnonce_ptrs[1];
         secp256k1_ge ges[2], ges_agg[2];
+
+        pubnonce_ptrs[0] = &pubnonce[0];
 
         CHECK(secp256k1_frost_nonce_agg(CTX, &aggnonce, NULL, pubnonce_ptrs, 1) == 1);
         CHECK(secp256k1_frost_pubnonce_load(CTX, ges, &pubnonce[0]) == 1);
@@ -577,9 +586,13 @@ static void frost_nonce_test_internal(void) {
 
     /* Aggregating u nonces matches the manual column sums. */
     {
-        const secp256k1_frost_pubnonce *pubnonce_ptrs[3] = { &pubnonce[0], &pubnonce[1], &pubnonce[2] };
+        const secp256k1_frost_pubnonce *pubnonce_ptrs[3];
         secp256k1_gej sumj[2];
         secp256k1_ge sums[2], ges_agg[2];
+
+        pubnonce_ptrs[0] = &pubnonce[0];
+        pubnonce_ptrs[1] = &pubnonce[1];
+        pubnonce_ptrs[2] = &pubnonce[2];
 
         CHECK(secp256k1_frost_nonce_agg(CTX, &aggnonce, NULL, pubnonce_ptrs, 3) == 1);
         secp256k1_gej_set_infinity(&sumj[0]);
@@ -601,10 +614,13 @@ static void frost_nonce_test_internal(void) {
     /* A NULL array element is a missing contribution: nonce_agg fails and
      * reports its index. */
     {
-        const secp256k1_frost_pubnonce *pubnonce_ptrs[3] = { &pubnonce[0], &pubnonce[1], &pubnonce[2] };
+        const secp256k1_frost_pubnonce *pubnonce_ptrs[3];
         size_t null_index = testrand_int(3);
         size_t error_index = 0xFF;
 
+        pubnonce_ptrs[0] = &pubnonce[0];
+        pubnonce_ptrs[1] = &pubnonce[1];
+        pubnonce_ptrs[2] = &pubnonce[2];
         pubnonce_ptrs[null_index] = NULL;
         CHECK(secp256k1_frost_nonce_agg(CTX, &aggnonce, &error_index, pubnonce_ptrs, 3) == 0);
         CHECK(error_index == null_index);
@@ -675,7 +691,12 @@ static void frost_nonce_test_internal(void) {
 
     /* nonce_agg argument validation. */
     {
-        const secp256k1_frost_pubnonce *pubnonce_ptrs[3] = { &pubnonce[0], &pubnonce[1], &pubnonce[2] };
+        const secp256k1_frost_pubnonce *pubnonce_ptrs[3];
+
+        pubnonce_ptrs[0] = &pubnonce[0];
+        pubnonce_ptrs[1] = &pubnonce[1];
+        pubnonce_ptrs[2] = &pubnonce[2];
+
         CHECK_ILLEGAL(CTX, secp256k1_frost_nonce_agg(CTX, NULL, NULL, pubnonce_ptrs, 3));
         CHECK_ILLEGAL(CTX, secp256k1_frost_nonce_agg(CTX, &aggnonce, NULL, NULL, 3));
         CHECK_ILLEGAL(CTX, secp256k1_frost_nonce_agg(CTX, &aggnonce, NULL, pubnonce_ptrs, 0));
@@ -918,10 +939,14 @@ static void frost_det_sign_vector_test(void) {
     {
         static const uint32_t ids[1] = { 2 };
         secp256k1_frost_partial_sig psig;
-        const secp256k1_frost_partial_sig *psig_ptrs[1] = { &psig };
+        const secp256k1_frost_partial_sig *psig_ptrs[1];
         secp256k1_frost_pubnonce pubnonce;
-        const secp256k1_frost_pubnonce *pubnonce_ptrs[1] = { &pubnonce };
+        const secp256k1_frost_pubnonce *pubnonce_ptrs[1];
         unsigned char aux_rand[32];
+
+        pubnonce_ptrs[0] = &pubnonce;
+
+        psig_ptrs[0] = &psig;
 
         memset(aux_rand, 0x77, 32);
         CHECK(secp256k1_frost_deterministic_sign(CTX, &psig, &pubnonce, &secshares[2 * 32], 2, NULL, ids, &pubshares[2], 1, 3, 1, &cache, msg, sizeof(msg) - 1, aux_rand) == 1);
@@ -947,11 +972,17 @@ static void frost_det_sign_vector_test(void) {
         secp256k1_pubkey signer_pubshares[2];
         secp256k1_frost_secnonce secnonce;
         secp256k1_frost_pubnonce pubnonce[2];
-        const secp256k1_frost_pubnonce *pubnonce_ptrs[2] = { &pubnonce[0], &pubnonce[1] };
+        const secp256k1_frost_pubnonce *pubnonce_ptrs[2];
         secp256k1_frost_partial_sig psig[2];
-        const secp256k1_frost_partial_sig *psig_ptrs[2] = { &psig[0], &psig[1] };
+        const secp256k1_frost_partial_sig *psig_ptrs[2];
         secp256k1_frost_aggnonce aggothernonce;
         unsigned char rand[32];
+
+        psig_ptrs[0] = &psig[0];
+        psig_ptrs[1] = &psig[1];
+
+        pubnonce_ptrs[0] = &pubnonce[0];
+        pubnonce_ptrs[1] = &pubnonce[1];
 
         signer_pubshares[0] = pubshares[0];
         signer_pubshares[1] = pubshares[1];
@@ -1177,12 +1208,14 @@ static void frost_sign_test_internal(void) {
      * are consistent with a session built from them. */
     {
         secp256k1_frost_partial_sig det_psig;
-        const secp256k1_frost_partial_sig *det_psig_ptrs[1] = { &det_psig };
+        const secp256k1_frost_partial_sig *det_psig_ptrs[1];
         secp256k1_frost_pubnonce det_pubnonce;
         const secp256k1_frost_pubnonce *det_pubnonce_ptrs[FROST_SIGN_TEST_MAX_N];
         secp256k1_frost_aggnonce det_aggnonce;
         secp256k1_frost_session det_session;
         unsigned char aux_rand[32];
+
+        det_psig_ptrs[0] = &det_psig;
 
         det_pubnonce_ptrs[0] = &det_pubnonce;
         for (i = 1; i < u; i++) {
@@ -1248,7 +1281,9 @@ static void frost_sign_test_internal(void) {
         CHECK_ILLEGAL(CTX, secp256k1_frost_session_init(CTX, &session_tmp, &aggnonce, NULL, NULL, u, n, t, &cache, msg, msglen));
         CHECK_ILLEGAL(CTX, secp256k1_frost_session_init(CTX, &session_tmp, &aggnonce, ids, NULL, u, n, t, NULL, msg, msglen));
         CHECK_ILLEGAL(CTX, secp256k1_frost_session_init(CTX, &session_tmp, &aggnonce, ids, NULL, u, n, t, &invalid_cache, msg, msglen));
-        CHECK_ILLEGAL(CTX, secp256k1_frost_session_init(CTX, &session_tmp, &aggnonce, ids, NULL, u, n, t, &cache, NULL, msglen));
+        /* A NULL message is only legal with msglen == 0. */
+        CHECK_ILLEGAL(CTX, secp256k1_frost_session_init(CTX, &session_tmp, &aggnonce, ids, NULL, u, n, t, &cache, NULL, 1));
+        CHECK(secp256k1_frost_session_init(CTX, &session_tmp, &aggnonce, ids, NULL, u, n, t, &cache, NULL, 0) == 1);
 
         /* sign: every call that reaches the secnonce load wipes the secnonce,
          * so a fresh one is generated before each call. */
@@ -1293,7 +1328,7 @@ static void frost_sign_test_internal(void) {
         CHECK_ILLEGAL(CTX, secp256k1_frost_deterministic_sign(CTX, &psig_tmp, &pubnonce_tmp, &secshares[32 * ids[0]], ids[0], NULL, NULL, NULL, u, n, t, &cache, msg, msglen, NULL));
         CHECK_ILLEGAL(CTX, secp256k1_frost_deterministic_sign(CTX, &psig_tmp, &pubnonce_tmp, &secshares[32 * ids[0]], ids[0], NULL, ids, NULL, u, n, t, NULL, msg, msglen, NULL));
         CHECK_ILLEGAL(CTX, secp256k1_frost_deterministic_sign(CTX, &psig_tmp, &pubnonce_tmp, &secshares[32 * ids[0]], ids[0], NULL, ids, NULL, u, n, t, &invalid_cache, msg, msglen, NULL));
-        CHECK_ILLEGAL(CTX, secp256k1_frost_deterministic_sign(CTX, &psig_tmp, &pubnonce_tmp, &secshares[32 * ids[0]], ids[0], NULL, ids, NULL, u, n, t, &cache, NULL, msglen, NULL));
+        CHECK_ILLEGAL(CTX, secp256k1_frost_deterministic_sign(CTX, &psig_tmp, &pubnonce_tmp, &secshares[32 * ids[0]], ids[0], NULL, ids, NULL, u, n, t, &cache, NULL, 1, NULL));
     }
 }
 REPEAT_TEST(frost_sign_test)
@@ -1465,6 +1500,94 @@ static void frost_api_test(void) {
         secp256k1_scalar_clear(&s);
         secp256k1_scalar_clear(&s_parsed);
     }
+}
+
+/* The BIP 445 derive_interpolating_value algorithm accepts every identifier in
+ * 0 <= id < 2^32, so the +1 that maps an identifier to its polynomial
+ * x-coordinate must not be computed in uint32_t arithmetic. Reconstructs the
+ * constant term of a random degree-(t-1) polynomial from t shares whose
+ * identifiers include UINT32_MAX. */
+static void frost_large_id_test(void) {
+    static const uint32_t ids[3] = { 0, UINT32_MAX - 1, UINT32_MAX };
+    secp256k1_scalar coeffs[3];
+    secp256k1_scalar acc, one;
+    size_t i, j;
+
+    for (i = 0; i < 3; i++) {
+        testutil_random_scalar_order(&coeffs[i]);
+    }
+    secp256k1_scalar_set_int(&one, 1);
+    secp256k1_scalar_set_int(&acc, 0);
+    for (i = 0; i < 3; i++) {
+        secp256k1_scalar x, share, lambda;
+
+        /* x = id + 1, computed in scalar arithmetic so that it does not
+         * overflow for id == UINT32_MAX. */
+        secp256k1_scalar_set_int(&x, ids[i]);
+        secp256k1_scalar_add(&x, &x, &one);
+        /* share = p(x) with p(0) = coeffs[2], evaluated with Horner's method. */
+        secp256k1_scalar_set_int(&share, 0);
+        for (j = 0; j < 3; j++) {
+            secp256k1_scalar_mul(&share, &share, &x);
+            secp256k1_scalar_add(&share, &share, &coeffs[j]);
+        }
+        CHECK(secp256k1_frost_derive_interpolating_value(&lambda, ids, 3, ids[i]) == 1);
+        secp256k1_scalar_mul(&share, &share, &lambda);
+        secp256k1_scalar_add(&acc, &acc, &share);
+    }
+    /* sum_i lambda_i * p(x_i) == p(0) == coeffs[2] */
+    CHECK(secp256k1_scalar_eq(&acc, &coeffs[2]));
+
+    /* Duplicate identifiers are still rejected, and an identifier that is not
+     * in the set has no interpolating value. */
+    {
+        static const uint32_t dup[2] = { UINT32_MAX, UINT32_MAX };
+        secp256k1_scalar lambda;
+        CHECK(secp256k1_frost_derive_interpolating_value(&lambda, dup, 2, UINT32_MAX) == 0);
+        CHECK(secp256k1_frost_derive_interpolating_value(&lambda, ids, 3, 7) == 0);
+    }
+}
+
+/* A zero-length message is signed like any other message, and may be passed as
+ * a NULL pointer: the reference's msg is a byte string, so an empty message is
+ * not distinguishable from a NULL pointer of length 0. (NonceGen is the sole
+ * exception: there the BIP distinguishes msg = None from msg = b"", which the
+ * API expresses as a NULL versus a non-NULL msg.) */
+static void frost_empty_msg_test(void) {
+    static const uint32_t ids[2] = { 0, 1 };
+    unsigned char thresh_sk[32];
+    unsigned char secshares[3 * 32];
+    secp256k1_pubkey thresh_pk;
+    secp256k1_pubkey pubshares[3];
+    secp256k1_frost_tweak_cache cache;
+    secp256k1_frost_secnonce secnonce[2];
+    secp256k1_frost_pubnonce pubnonce[2];
+    const secp256k1_frost_pubnonce *pubnonce_ptrs[2];
+    secp256k1_frost_aggnonce aggnonce;
+    secp256k1_frost_session session_null, session_ptr;
+    unsigned char msg[1];
+    unsigned char rand[32];
+    size_t i;
+
+    testutil_random_scalar_order_b32(thresh_sk);
+    CHECK(secp256k1_frost_trusted_dealer_keygen(CTX, secshares, &thresh_pk, pubshares, 3, 2, thresh_sk) == 1);
+    CHECK(secp256k1_frost_tweak_cache_init(CTX, &cache, &thresh_pk) == 1);
+
+    /* A full signing round over a zero-length message, passed both ways. */
+    frost_run_signing_round(secshares, pubshares, &cache, 3, 2, 2, NULL, 0);
+    frost_run_signing_round(secshares, pubshares, &cache, 3, 2, 2, msg, 0);
+
+    /* A NULL message of length 0 and a non-NULL pointer of length 0 yield the
+     * same session. */
+    for (i = 0; i < 2; i++) {
+        testrand256(rand);
+        CHECK(secp256k1_frost_nonce_gen(CTX, &secnonce[i], &pubnonce[i], rand, &secshares[32 * ids[i]], &pubshares[ids[i]], NULL, NULL, 0, NULL, 0) == 1);
+        pubnonce_ptrs[i] = &pubnonce[i];
+    }
+    CHECK(secp256k1_frost_nonce_agg(CTX, &aggnonce, NULL, pubnonce_ptrs, 2) == 1);
+    CHECK(secp256k1_frost_session_init(CTX, &session_null, &aggnonce, ids, pubshares, 2, 3, 2, &cache, NULL, 0) == 1);
+    CHECK(secp256k1_frost_session_init(CTX, &session_ptr, &aggnonce, ids, pubshares, 2, 3, 2, &cache, msg, 0) == 1);
+    CHECK(secp256k1_memcmp_var(&session_null, &session_ptr, sizeof(session_null)) == 0);
 }
 
 /* Boundary test: keygen and a full signing round with n =
@@ -2138,6 +2261,8 @@ static const struct tf_test_entry tests_frost[] = {
     CASE1(frost_sign_test),
     CASE1(frost_api_test),
     CASE1(frost_boundary_test),
+    CASE1(frost_large_id_test),
+    CASE1(frost_empty_msg_test),
     CASE1(frost_tweak_edge_test),
     CASE1(frost_infinity_test),
     CASE1(frost_mismatch_test),

@@ -15,7 +15,7 @@ print_environment() {
             ECMULTWINDOW ECMULTGENKB ASM WIDEMUL WITH_VALGRIND EXTRAFLAGS \
             EXPERIMENTAL ECDH RECOVERY EXTRAKEYS SCHNORRSIG MUSIG SCHNORRSIG_HALFAGG ELLSWIFT \
             ECDSA_S2C GENERATOR RANGEPROOF SURJECTIONPROOF WHITELIST ECDSAADAPTOR BPPP \
-            FROST SECP256K1_TEST_ITERS BENCH SECP256K1_BENCH_ITERS CTIMETESTS SYMBOL_CHECK \
+            FROST CHILLDKG ICEBERG PREFRACTAL FROST_ENROLLMENT SECP256K1_TEST_ITERS BENCH SECP256K1_BENCH_ITERS CTIMETESTS SYMBOL_CHECK \
             EXAMPLES \
             HOST WRAPPER_CMD \
             CC CFLAGS CPPFLAGS AR NM \
@@ -70,6 +70,10 @@ fi
     --enable-module-musig="$MUSIG" \
     --enable-module-schnorrsig-halfagg="$SCHNORRSIG_HALFAGG" \
     --enable-module-frost="$FROST" \
+    --enable-module-chilldkg="$CHILLDKG" \
+    --enable-module-iceberg="$ICEBERG" \
+    --enable-module-prefractal="$PREFRACTAL" \
+    --enable-module-frost-enrollment="$FROST_ENROLLMENT" \
     --enable-examples="$EXAMPLES" \
     --enable-ctime-tests="$CTIMETESTS" \
     --with-valgrind="$WITH_VALGRIND" \
@@ -132,6 +136,10 @@ then
         if [ "$BPPP" = "yes" ]
         then
             $EXEC ./bench_bppp
+        fi
+        if [ "$ICEBERG" = "yes" ]
+        then
+            $EXEC ./bench_iceberg
         fi
     } >> bench.log 2>&1
 fi

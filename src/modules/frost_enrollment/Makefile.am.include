@@ -1,0 +1,5 @@
+include_HEADERS += include/secp256k1_frost_enrollment.h
+noinst_HEADERS += src/modules/frost_enrollment/main_impl.h
+noinst_HEADERS += src/modules/frost_enrollment/enrollment_impl.h
+noinst_HEADERS += src/modules/frost_enrollment/tests_impl.h
+noinst_HEADERS += src/modules/frost_enrollment/vectors.h

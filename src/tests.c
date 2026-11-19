@@ -7924,6 +7924,22 @@ static void run_ecdsa_wycheproof(void) {
 # include "modules/frost/tests_impl.h"
 #endif
 
+#ifdef ENABLE_MODULE_CHILLDKG
+# include "modules/chilldkg/tests_impl.h"
+#endif
+
+#ifdef ENABLE_MODULE_PREFRACTAL
+# include "modules/prefractal/tests_impl.h"
+#endif
+
+#ifdef ENABLE_MODULE_FROST_ENROLLMENT
+# include "modules/frost_enrollment/tests_impl.h"
+#endif
+
+#ifdef ENABLE_MODULE_ICEBERG
+# include "modules/iceberg/tests_impl.h"
+#endif
+
 static void run_secp256k1_memczero_test(void) {
     unsigned char buf1[6] = {1, 2, 3, 4, 5, 6};
     unsigned char buf2[sizeof(buf1)];
@@ -8294,6 +8310,18 @@ static const struct tf_test_module registry_modules[] = {
 #endif
 #ifdef ENABLE_MODULE_FROST
     MAKE_TEST_MODULE(frost),
+#endif
+#ifdef ENABLE_MODULE_CHILLDKG
+    MAKE_TEST_MODULE(chilldkg),
+#endif
+#ifdef ENABLE_MODULE_PREFRACTAL
+    MAKE_TEST_MODULE(prefractal),
+#endif
+#ifdef ENABLE_MODULE_FROST_ENROLLMENT
+    MAKE_TEST_MODULE(frost_enrollment),
+#endif
+#ifdef ENABLE_MODULE_ICEBERG
+    MAKE_TEST_MODULE(iceberg),
 #endif
     MAKE_TEST_MODULE(utils),
 };

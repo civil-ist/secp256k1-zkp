@@ -73,6 +73,55 @@ if(SECP256K1_ENABLE_MODULE_ELLSWIFT)
   set_property(TARGET secp256k1 APPEND PROPERTY PUBLIC_HEADER ${PROJECT_SOURCE_DIR}/include/secp256k1_ellswift.h)
 endif()
 
+# Like the prefractal block below, this must precede the FROST block: the
+# set() call here is what forces frost on, and it is only observed by blocks
+# that run after it.
+if(SECP256K1_ENABLE_MODULE_FROST_ENROLLMENT)
+  # frost defaults to OFF, so the "DEFINED AND NOT" guard the other blocks use
+  # would reject every frost-enrollment build; enabling frost-enrollment
+  # simply implies frost. See the prefractal block below for the full
+  # reasoning, including why the flag is also lifted into the parent scope.
+  set(SECP256K1_ENABLE_MODULE_FROST ON)
+  set(SECP256K1_ENABLE_MODULE_FROST ON PARENT_SCOPE)
+  add_compile_definitions(ENABLE_MODULE_FROST_ENROLLMENT=1)
+  set_property(TARGET secp256k1 APPEND PROPERTY PUBLIC_HEADER ${PROJECT_SOURCE_DIR}/include/secp256k1_frost_enrollment.h)
+endif()
+
+# Must precede the musig and frost blocks below: the set() calls here are what
+# force those modules on, and they are only observed by blocks that run after.
+if(SECP256K1_ENABLE_MODULE_PREFRACTAL)
+  # musig defaults to ON, so the guard every other block in this file uses
+  # reads as "the user turned it off explicitly" and is meaningful here.
+  if(DEFINED SECP256K1_ENABLE_MODULE_MUSIG AND NOT SECP256K1_ENABLE_MODULE_MUSIG)
+    message(FATAL_ERROR "Module dependency error: You have disabled the musig module explicitly, but it is required by the prefractal module.")
+  endif()
+  # frost is the first default-OFF module anything depends on. The same guard
+  # cannot be used: option() always leaves the variable DEFINED, so for a
+  # default-OFF module "DEFINED AND NOT" is true by default and would reject
+  # every prefractal build. There is no way to tell an explicit -D...=OFF from
+  # the default once both are in the cache, so enabling prefractal simply
+  # implies frost.
+  set(SECP256K1_ENABLE_MODULE_FROST ON)
+  set(SECP256K1_ENABLE_MODULE_MUSIG ON)
+  # Also lift them into the parent scope so the top-level configuration
+  # summary, which runs after add_subdirectory(src), reports what was actually
+  # built. Without this a prefractal-only configure prints "frost OFF" while
+  # compiling frost in.
+  set(SECP256K1_ENABLE_MODULE_FROST ON PARENT_SCOPE)
+  set(SECP256K1_ENABLE_MODULE_MUSIG ON PARENT_SCOPE)
+  add_compile_definitions(ENABLE_MODULE_PREFRACTAL=1)
+  set_property(TARGET secp256k1 APPEND PROPERTY PUBLIC_HEADER ${PROJECT_SOURCE_DIR}/include/secp256k1_prefractal.h)
+endif()
+
+if(SECP256K1_ENABLE_MODULE_ICEBERG)
+  if(DEFINED SECP256K1_ENABLE_MODULE_MUSIG AND NOT SECP256K1_ENABLE_MODULE_MUSIG)
+    message(FATAL_ERROR "Module dependency error: You have disabled the musig module explicitly, but it is required by the iceberg module.")
+  endif()
+  set(SECP256K1_ENABLE_MODULE_MUSIG ON)
+  add_compile_definitions(ENABLE_MODULE_ICEBERG=1)
+  set_property(TARGET secp256k1 APPEND PROPERTY PUBLIC_HEADER ${PROJECT_SOURCE_DIR}/include/secp256k1_iceberg.h)
+endif()
+
 if(SECP256K1_ENABLE_MODULE_MUSIG)
   if(DEFINED SECP256K1_ENABLE_MODULE_SCHNORRSIG AND NOT SECP256K1_ENABLE_MODULE_SCHNORRSIG)
     message(FATAL_ERROR "Module dependency error: You have disabled the schnorrsig module explicitly, but it is required by the musig module.")
@@ -89,6 +138,19 @@ if(SECP256K1_ENABLE_MODULE_FROST)
   set(SECP256K1_ENABLE_MODULE_SCHNORRSIG ON)
   add_compile_definitions(ENABLE_MODULE_FROST=1)
   set_property(TARGET secp256k1 APPEND PROPERTY PUBLIC_HEADER ${PROJECT_SOURCE_DIR}/include/secp256k1_frost.h)
+endif()
+
+if(SECP256K1_ENABLE_MODULE_CHILLDKG)
+  if(DEFINED SECP256K1_ENABLE_MODULE_SCHNORRSIG AND NOT SECP256K1_ENABLE_MODULE_SCHNORRSIG)
+    message(FATAL_ERROR "Module dependency error: You have disabled the schnorrsig module explicitly, but it is required by the chilldkg module.")
+  endif()
+  if(DEFINED SECP256K1_ENABLE_MODULE_ECDH AND NOT SECP256K1_ENABLE_MODULE_ECDH)
+    message(FATAL_ERROR "Module dependency error: You have disabled the ecdh module explicitly, but it is required by the chilldkg module.")
+  endif()
+  set(SECP256K1_ENABLE_MODULE_SCHNORRSIG ON)
+  set(SECP256K1_ENABLE_MODULE_ECDH ON)
+  add_compile_definitions(ENABLE_MODULE_CHILLDKG=1)
+  set_property(TARGET secp256k1 APPEND PROPERTY PUBLIC_HEADER ${PROJECT_SOURCE_DIR}/include/secp256k1_chilldkg.h)
 endif()
 
 if(SECP256K1_ENABLE_MODULE_SCHNORRSIG)
@@ -178,6 +240,10 @@ if(SECP256K1_BUILD_BENCHMARK)
   target_link_libraries(bench_internal secp256k1_precomputed secp256k1_asm)
   add_executable(bench_ecmult bench_ecmult.c)
   target_link_libraries(bench_ecmult secp256k1_precomputed secp256k1_asm)
+  if(SECP256K1_ENABLE_MODULE_ICEBERG)
+    add_executable(bench_iceberg bench_iceberg.c)
+    target_link_libraries(bench_iceberg secp256k1_precomputed secp256k1_asm)
+  endif()
 endif()
 
 if(SECP256K1_BUILD_TESTS)

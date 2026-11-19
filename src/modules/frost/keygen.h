@@ -36,8 +36,8 @@ static int secp256k1_frost_tweak_cache_load(const secp256k1_context* ctx, secp25
  * BIP 445 derive_interpolating_value algorithm: with x-coordinate of an
  * identifier id being id + 1, the value is
  *   lambda = product_{j != i} x_j / (x_j - x_i)  (mod n).
- * Returns 1 on success and 0 if my_id is not in ids, if ids contains
- * duplicates, or if an id equals UINT32_MAX (for which id + 1 overflows). */
+ * Returns 1 on success and 0 if my_id is not in ids or if ids contains
+ * duplicates. Every uint32_t value is a valid identifier. */
 static int secp256k1_frost_derive_interpolating_value(secp256k1_scalar *out, const uint32_t *ids, size_t n_ids, uint32_t my_id);
 
 /* Evaluates the polynomial given by the pubshares at the identifier-space

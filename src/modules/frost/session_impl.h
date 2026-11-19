@@ -41,8 +41,10 @@ static void secp256k1_frost_sha256_tagged_deterministic_nonce(const secp256k1_ha
 /* Writes data into the hash, framed with a big-endian length prefix of
  * prefix_size bytes, matching the framing of optional and variable-length
  * inputs in the BIP 445 nonce_hash and det_nonce_hash algorithms. If data is
- * NULL, only the (zero) length prefix is written. */
-static void secp256k1_frost_sha256_write_prefixed(const secp256k1_hash_ctx *hash_ctx, secp256k1_sha256 *sha, unsigned int prefix_size, const unsigned char *data, size_t data_len) {
+ * NULL, only the (zero) length prefix is written. Returns 0 without writing
+ * anything if data_len does not fit into prefix_size bytes, which corresponds
+ * to the OverflowError raised by the reference implementation. */
+static int secp256k1_frost_sha256_write_prefixed(const secp256k1_hash_ctx *hash_ctx, secp256k1_sha256 *sha, unsigned int prefix_size, const unsigned char *data, size_t data_len) {
     unsigned char prefix[8];
     size_t len = data_len;
     unsigned int i;
@@ -55,12 +57,17 @@ static void secp256k1_frost_sha256_write_prefixed(const secp256k1_hash_ctx *hash
         prefix[i] = len & 0xFF;
         len >>= 8;
     }
-    /* The length must fit into the prefix */
-    VERIFY_CHECK(len == 0);
+    if (len != 0) {
+        /* The length does not fit into the prefix. Only reachable for the
+         * 4-byte extra_in prefix, and only on platforms whose size_t is wider
+         * than 32 bits. */
+        return 0;
+    }
     secp256k1_sha256_write(hash_ctx, sha, prefix, prefix_size);
     if (data != NULL) {
         secp256k1_sha256_write(hash_ctx, sha, data, data_len);
     }
+    return 1;
 }
 
 static const unsigned char secp256k1_frost_secnonce_magic[4] = { 0x5c, 0xcf, 0xb9, 0x99 };
@@ -325,14 +332,16 @@ int secp256k1_frost_partial_sig_serialize(const secp256k1_context* ctx, unsigned
 }
 
 /* Nonce derivation function of NonceGen (BIP 445). Computes the secret nonces
- * k[0], k[1] from the session randomness and the optional inputs. All secret
- * intermediates (the masked randomness, the hash states, the hash output) are
- * cleansed before this function returns. */
-static void secp256k1_frost_nonce_function(const secp256k1_hash_ctx *hash_ctx, secp256k1_scalar *k, const unsigned char *session_secrand, const unsigned char *secshare32, const unsigned char *pubshare33, const unsigned char *thresh_pk32, const unsigned char *msg, size_t msglen, const unsigned char *extra_in, size_t extra_in_len) {
+ * k[0], k[1] from the session randomness and the optional inputs. Returns 0 if
+ * one of the variable-length inputs is too long for its length prefix, 1
+ * otherwise. All secret intermediates (the masked randomness, the hash states,
+ * the hash output) are cleansed before this function returns. */
+static int secp256k1_frost_nonce_function(const secp256k1_hash_ctx *hash_ctx, secp256k1_scalar *k, const unsigned char *session_secrand, const unsigned char *secshare32, const unsigned char *pubshare33, const unsigned char *thresh_pk32, const unsigned char *msg, size_t msglen, const unsigned char *extra_in, size_t extra_in_len) {
     secp256k1_sha256 sha;
     unsigned char rand[32];
     unsigned char i;
     unsigned char msg_present;
+    int ret = 1;
 
     if (secshare32 != NULL) {
         secp256k1_frost_sha256_tagged_aux(hash_ctx, &sha);
@@ -347,14 +356,14 @@ static void secp256k1_frost_nonce_function(const secp256k1_hash_ctx *hash_ctx, s
 
     secp256k1_frost_sha256_tagged_nonce(hash_ctx, &sha);
     secp256k1_sha256_write(hash_ctx, &sha, rand, sizeof(rand));
-    secp256k1_frost_sha256_write_prefixed(hash_ctx, &sha, 1, pubshare33, pubshare33 != NULL ? 33 : 0);
-    secp256k1_frost_sha256_write_prefixed(hash_ctx, &sha, 1, thresh_pk32, thresh_pk32 != NULL ? 32 : 0);
+    ret &= secp256k1_frost_sha256_write_prefixed(hash_ctx, &sha, 1, pubshare33, pubshare33 != NULL ? 33 : 0);
+    ret &= secp256k1_frost_sha256_write_prefixed(hash_ctx, &sha, 1, thresh_pk32, thresh_pk32 != NULL ? 32 : 0);
     msg_present = msg != NULL;
     secp256k1_sha256_write(hash_ctx, &sha, &msg_present, 1);
     if (msg_present) {
-        secp256k1_frost_sha256_write_prefixed(hash_ctx, &sha, 8, msg, msglen);
+        ret &= secp256k1_frost_sha256_write_prefixed(hash_ctx, &sha, 8, msg, msglen);
     }
-    secp256k1_frost_sha256_write_prefixed(hash_ctx, &sha, 4, extra_in, extra_in_len);
+    ret &= secp256k1_frost_sha256_write_prefixed(hash_ctx, &sha, 4, extra_in, extra_in_len);
 
     for (i = 0; i < 2; i++) {
         unsigned char buf[32];
@@ -369,6 +378,7 @@ static void secp256k1_frost_nonce_function(const secp256k1_hash_ctx *hash_ctx, s
     }
     secp256k1_memclear_explicit(rand, sizeof(rand));
     secp256k1_sha256_clear(&sha);
+    return ret;
 }
 
 int secp256k1_frost_nonce_gen(const secp256k1_context* ctx, secp256k1_frost_secnonce *secnonce, secp256k1_frost_pubnonce *pubnonce, unsigned char *session_secrand32, const unsigned char *secshare32, const secp256k1_pubkey *pubshare, const unsigned char *thresh_pk32, const unsigned char *msg, size_t msglen, const unsigned char *extra_in, size_t extra_in_len) {
@@ -413,7 +423,13 @@ int secp256k1_frost_nonce_gen(const secp256k1_context* ctx, secp256k1_frost_secn
         pubshare33_ptr = pubshare33;
     }
 
-    secp256k1_frost_nonce_function(secp256k1_get_hash_context(ctx), k, session_secrand32, secshare32, pubshare33_ptr, thresh_pk32, msg, msglen, extra_in, extra_in_len);
+    if (!secp256k1_frost_nonce_function(secp256k1_get_hash_context(ctx), k, session_secrand32, secshare32, pubshare33_ptr, thresh_pk32, msg, msglen, extra_in, extra_in_len)) {
+        /* extra_in is too long to be committed to in a 4-byte length prefix. */
+        secp256k1_scalar_clear(&k[0]);
+        secp256k1_scalar_clear(&k[1]);
+        secp256k1_memzero_explicit(session_secrand32, 32);
+        return 0;
+    }
     {
         /* k_i == 0 has negligible probability, so its occurrence is not
          * secret. Fail cleanly instead of asserting like the reference
@@ -536,7 +552,7 @@ static int secp256k1_frost_validate_session_params(const secp256k1_context *ctx,
             return 0;
         }
     }
-    /* Rejects duplicate ids (and UINT32_MAX, already covered above). */
+    /* Rejects duplicate ids; the range check above covers the rest. */
     if (!secp256k1_frost_ids_are_valid(ids, n_signers)) {
         return 0;
     }
@@ -661,7 +677,7 @@ int secp256k1_frost_session_init(const secp256k1_context *ctx, secp256k1_frost_s
     ARG_CHECK(aggnonce != NULL);
     ARG_CHECK(ids != NULL);
     ARG_CHECK(tweak_cache != NULL);
-    ARG_CHECK(msg != NULL);
+    ARG_CHECK(msg != NULL || msglen == 0);
 
     if (!secp256k1_frost_tweak_cache_load(ctx, &cache_i, tweak_cache)) {
         return 0;
@@ -797,9 +813,14 @@ static int secp256k1_frost_sign_internal(const secp256k1_context *ctx, secp256k1
 
     /* Self-verify the partial signature, as recommended by BIP 445. This can
      * only fail in case of an implementation bug or catastrophic hardware
-     * failure, so the result of the verification is not secret. */
+     * failure, so the result of the verification is not secret. The partial
+     * signature itself is declassified first: it is the public output of this
+     * function, and the verification below multiplies with it in variable
+     * time. */
     {
-        int verified = secp256k1_frost_verify_partial_sig(&s, nonce_pts, &pk, &lambda, session_i);
+        int verified;
+        secp256k1_declassify(ctx, &s, sizeof(s));
+        verified = secp256k1_frost_verify_partial_sig(&s, nonce_pts, &pk, &lambda, session_i);
         secp256k1_declassify(ctx, &verified, sizeof(verified));
         if (!verified) {
             goto cleanup;
@@ -944,13 +965,15 @@ int secp256k1_frost_partial_sig_agg(const secp256k1_context *ctx, unsigned char 
  *         || ser32(u) || sorted ser32 ids || aggothernonce ||
  *         tweaked_thresh_pk_xonly || len8(msg) || msg || byte(i))
  * where aggothernonce is its 66-byte serialization or the empty string for a
- * sole signer. Returns 0 if one of the nonces is zero (which can only happen
- * with negligible probability), 1 otherwise. All secret intermediates are
- * cleansed before this function returns. */
+ * sole signer. Returns 0 if the message is too long for its length prefix, or
+ * if one of the nonces is zero (which can only happen with negligible
+ * probability), 1 otherwise. All secret intermediates are cleansed before this
+ * function returns. */
 static int secp256k1_frost_det_nonce_function(const secp256k1_hash_ctx *hash_ctx, secp256k1_scalar *k, const unsigned char *secshare32, uint32_t my_id, const uint32_t *sorted_ids, size_t n_signers, const unsigned char *aggothernonce66, const unsigned char *tweaked_pk32, const unsigned char *msg, size_t msglen) {
     secp256k1_sha256 sha;
     unsigned char buf[4];
     size_t i;
+    int k0_nonzero, k1_nonzero;
 
     secp256k1_frost_sha256_tagged_deterministic_nonce(hash_ctx, &sha);
     secp256k1_sha256_write(hash_ctx, &sha, secshare32, 32);
@@ -966,7 +989,10 @@ static int secp256k1_frost_det_nonce_function(const secp256k1_hash_ctx *hash_ctx
         secp256k1_sha256_write(hash_ctx, &sha, aggothernonce66, 66);
     }
     secp256k1_sha256_write(hash_ctx, &sha, tweaked_pk32, 32);
-    secp256k1_frost_sha256_write_prefixed(hash_ctx, &sha, 8, msg, msglen);
+    if (!secp256k1_frost_sha256_write_prefixed(hash_ctx, &sha, 8, msg, msglen)) {
+        secp256k1_sha256_clear(&sha);
+        return 0;
+    }
 
     for (i = 0; i < 2; i++) {
         unsigned char hash32[32];
@@ -981,7 +1007,11 @@ static int secp256k1_frost_det_nonce_function(const secp256k1_hash_ctx *hash_ctx
         secp256k1_sha256_clear(&sha_tmp);
     }
     secp256k1_sha256_clear(&sha);
-    return !secp256k1_scalar_is_zero(&k[0]) && !secp256k1_scalar_is_zero(&k[1]);
+    /* Bitwise (not short-circuiting) so that this does not branch on the
+     * secret nonces; the caller declassifies the return value. */
+    k0_nonzero = !secp256k1_scalar_is_zero(&k[0]);
+    k1_nonzero = !secp256k1_scalar_is_zero(&k[1]);
+    return k0_nonzero & k1_nonzero;
 }
 
 int secp256k1_frost_deterministic_sign(const secp256k1_context *ctx, secp256k1_frost_partial_sig *partial_sig, secp256k1_frost_pubnonce *pubnonce, const unsigned char *secshare32, uint32_t my_id, const secp256k1_frost_aggnonce *aggothernonce, const uint32_t *ids, const secp256k1_pubkey *pubshares, size_t n_signers, size_t n_participants, uint32_t threshold, const secp256k1_frost_tweak_cache *tweak_cache, const unsigned char *msg, size_t msglen, const unsigned char *aux_rand32) {
@@ -1009,7 +1039,7 @@ int secp256k1_frost_deterministic_sign(const secp256k1_context *ctx, secp256k1_f
     ARG_CHECK(secshare32 != NULL);
     ARG_CHECK(ids != NULL);
     ARG_CHECK(tweak_cache != NULL);
-    ARG_CHECK(msg != NULL);
+    ARG_CHECK(msg != NULL || msglen == 0);
     ARG_CHECK(secp256k1_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx));
     hash_ctx = secp256k1_get_hash_context(ctx);
 
@@ -1024,6 +1054,9 @@ int secp256k1_frost_deterministic_sign(const secp256k1_context *ctx, secp256k1_f
         secp256k1_scalar secshare;
         int valid = secp256k1_scalar_set_b32_seckey(&secshare, secshare32);
         secp256k1_scalar_clear(&secshare);
+        /* We can declassify because branching on valid only leaks whether the
+         * provided secret share is a valid secret key, which is not secret. */
+        secp256k1_declassify(ctx, &valid, sizeof(valid));
         if (!valid) {
             return 0;
         }
@@ -1063,9 +1096,14 @@ int secp256k1_frost_deterministic_sign(const secp256k1_context *ctx, secp256k1_f
     secp256k1_fe_get_b32(pk32, &cache_i.pk.x);
     secp256k1_frost_sort_ids(sorted_ids, ids, n_signers);
 
-    if (!secp256k1_frost_det_nonce_function(hash_ctx, k, secshare_, my_id, sorted_ids, n_signers, aggother66_ptr, pk32, msg, msglen)) {
-        /* k_i == 0 can only occur with negligible probability */
-        goto cleanup;
+    {
+        int k_ok = secp256k1_frost_det_nonce_function(hash_ctx, k, secshare_, my_id, sorted_ids, n_signers, aggother66_ptr, pk32, msg, msglen);
+        /* k_i == 0 can only occur with negligible probability, so its
+         * occurrence is not secret. */
+        secp256k1_declassify(ctx, &k_ok, sizeof(k_ok));
+        if (!k_ok) {
+            goto cleanup;
+        }
     }
 
     /* The signer's pubnonce. k != 0, so the points are not infinity. */

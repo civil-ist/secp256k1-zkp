@@ -31,6 +31,12 @@ typedef struct {
     int g_times_gacc_parity;
 } secp256k1_frost_session_internal;
 
+/* Canonicalizes a signer set by sorting it, so that parties holding the same
+ * set in different orders agree on any digest taken over it. Declared here so
+ * that other modules can reach it through an interface rather than through
+ * translation-unit ordering; see session_impl.h for the contract. */
+static void secp256k1_frost_sort_ids(uint32_t *out, const uint32_t *ids, size_t n_ids);
+
 /* Saves the two secret scalars k[0], k[1] into a secnonce. */
 static void secp256k1_frost_secnonce_save(secp256k1_frost_secnonce *secnonce, const secp256k1_scalar *k);
 

@@ -5,6 +5,7 @@ bench_generator
 bench_rangeproof
 bench_internal
 bench_whitelist
+bench_iceberg
 noverify_tests
 tests
 exhaustive_tests
@@ -56,6 +57,9 @@ libsecp256k1.pc
 contrib/gh-pr-create.sh
 
 frost_example
+chilldkg_example
+iceberg_example
+frost_enrollment_example
 
 ### CMake
 /CMakeUserPresets.json

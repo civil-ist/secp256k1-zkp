@@ -225,15 +225,15 @@ SECP256K1_API int secp256k1_frost_partial_sig_serialize(
  *  Out:     secshares32: pointer to an n_participants*32-byte array to store
  *                        the secret shares; participant with id i receives
  *                        secshares32[i*32..(i+1)*32]
- *              thresh_pk: pointer to a pubkey object to store the threshold
+ *             thresh_pk: pointer to a pubkey object to store the threshold
  *                        public key (full point, parity is meaningful)
- *              pubshares: pointer to an array of n_participants pubkey
+ *             pubshares: pointer to an array of n_participants pubkey
  *                        objects to store the public shares; entry i belongs
  *                        to the participant with id i
- *  In:    n_participants: total number of participants n. Must be between 1
- *                         and SECP256K1_FROST_MAX_PARTICIPANTS.
- *               threshold: threshold t. Must be between 1 and n_participants.
- *     threshold_seckey32: pointer to the 32-byte threshold secret key
+ *  In:   n_participants: total number of participants n. Must be between 1
+ *                        and SECP256K1_FROST_MAX_PARTICIPANTS.
+ *             threshold: threshold t. Must be between 1 and n_participants.
+ *    threshold_seckey32: pointer to the 32-byte threshold secret key
  */
 SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_trusted_dealer_keygen(
     const secp256k1_context *ctx,
@@ -254,12 +254,12 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_trusted_dealer_ke
  *  produced it.
  *
  *  Returns: 1 if the key material is valid and consistent, 0 otherwise
- *  Args:            ctx: pointer to a context object
+ *  Args:             ctx: pointer to a context object
  *  In:         thresh_pk: pointer to the threshold public key
  *              pubshares: array of n_participants pubkeys; entry i is the
  *                         public share of the participant with id i
  *         n_participants: total number of participants n
- *               threshold: threshold t
+ *              threshold: threshold t
  */
 SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_threshold_info_validate(
     const secp256k1_context *ctx,
@@ -275,8 +275,8 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_threshold_info_va
  *  `frost_session_init`, even if no tweaks are applied.
  *
  *  Returns: 0 if the arguments are invalid, 1 otherwise
- *  Args:    ctx: pointer to a context object
- *  Out:   cache: pointer to the tweak cache to initialize
+ *  Args:     ctx: pointer to a context object
+ *  Out:    cache: pointer to the tweak cache to initialize
  *  In: thresh_pk: pointer to the (untweaked) threshold public key
  */
 SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_tweak_cache_init(
@@ -294,7 +294,7 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_tweak_cache_init(
  *  Args:       ctx: pointer to a context object
  *  Out: tweaked_pk: pointer to an xonly_pubkey object to store the tweaked
  *                   threshold public key
- *  In:      cache: pointer to the tweak cache
+ *  In:       cache: pointer to the tweak cache
  */
 SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_tweaked_pubkey_get(
     const secp256k1_context *ctx,
@@ -314,7 +314,7 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_tweaked_pubkey_ge
  *  Out: tweaked_pk: pointer to an xonly_pubkey object to store the tweaked
  *                   threshold public key. If you do not need it, this arg can
  *                   be NULL.
- *  In:      cache: pointer to the tweak cache
+ *  In:       cache: pointer to the tweak cache
  *          tweak32: pointer to the 32-byte tweak
  */
 SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_pubkey_xonly_tweak_add(
@@ -336,7 +336,7 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_pubkey_xonly_twea
  *  Out: tweaked_pk: pointer to an xonly_pubkey object to store the tweaked
  *                   threshold public key. If you do not need it, this arg can
  *                   be NULL.
- *  In:      cache: pointer to the tweak cache
+ *  In:       cache: pointer to the tweak cache
  *          tweak32: pointer to the 32-byte tweak
  */
 SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_pubkey_ec_tweak_add(
@@ -368,17 +368,18 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_pubkey_ec_tweak_a
  *                             randomness is masked with the share, see
  *                             BIP 445 "Modifications to Nonce Generation").
  *                   pubshare: pointer to the signer's public share, or NULL
- *             thresh_pk32: pointer to the 32-byte x-only encoding of the
+ *                thresh_pk32: pointer to the 32-byte x-only encoding of the
  *                             threshold public key the signature will verify
  *                             against (i.e. after applying tweaks, if any),
  *                             or NULL
  *                        msg: pointer to the message to be signed, or NULL if
  *                             the message is not known yet
  *                     msglen: length of msg. Must be 0 if msg is NULL.
- *                  extra_in: pointer to additional data to bind into the
+ *                   extra_in: pointer to additional data to bind into the
  *                             nonce derivation, or NULL
- *              extra_in_len: length of extra_in. Must be 0 if extra_in is
- *                             NULL.
+ *               extra_in_len: length of extra_in. Must be 0 if extra_in is
+ *                             NULL and at most 2^32 - 1 (the nonce hash
+ *                             commits to it in a 4-byte length prefix).
  */
 SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_nonce_gen(
     const secp256k1_context *ctx,
@@ -404,12 +405,12 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_nonce_gen(
  *           malformed, 1 otherwise
  *  Args:           ctx: pointer to a context object
  *  Out:       aggnonce: pointer to an aggnonce object
- *         error_index: if non-NULL, set to the index of the offending
- *                      pubnonce on failure
+ *          error_index: if non-NULL, set to the index of the offending
+ *                       pubnonce on failure
  *  In:       pubnonces: input array of pointers to pubnonces. The pubnonce at
  *                       index i must belong to the signer with ids[i] passed
  *                       to `frost_session_init`.
- *           n_pubnonces: length of the pubnonces array. Must be greater than
+ *          n_pubnonces: length of the pubnonces array. Must be greater than
  *                       0.
  */
 SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_nonce_agg(
@@ -430,24 +431,25 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_nonce_agg(
  *
  *  Returns: 0 if the arguments are invalid (including inconsistent key
  *           material or duplicate signer ids), 1 otherwise
- *  Args:            ctx: pointer to a context object
- *  Out:        session: pointer to a session object
- *  In:        aggnonce: pointer to the aggregate nonce from
- *                       `frost_nonce_agg`
+ *  Args:             ctx: pointer to a context object
+ *  Out:          session: pointer to a session object
+ *  In:          aggnonce: pointer to the aggregate nonce from
+ *                         `frost_nonce_agg`
  *                    ids: array of the u signer identifiers. Every id must
  *                         be unique and smaller than n_participants.
  *              pubshares: array of u pubkeys with the public shares of the
  *                         signers (entry i belongs to ids[i]), or NULL if the
  *                         pubshares are unknown. If provided, they are
  *                         validated against the threshold public key.
- *             n_signers: number of signers u. Must be between threshold and
+ *              n_signers: number of signers u. Must be between threshold and
  *                         n_participants.
  *         n_participants: total number of participants n. Must be at most
  *                         SECP256K1_FROST_MAX_PARTICIPANTS.
  *              threshold: threshold t. Must be between 1 and n_participants.
- *             tweak_cache: pointer to the tweak cache holding the threshold
+ *            tweak_cache: pointer to the tweak cache holding the threshold
  *                         public key and all tweaks applied to it
- *                    msg: pointer to the message to sign
+ *                    msg: pointer to the message to sign, or NULL if
+ *                         msglen is 0
  *                 msglen: length of msg
  */
 SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_session_init(
@@ -477,18 +479,18 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_session_init(
  *  here.
  *
  *  Returns: 0 if the arguments are invalid or signing fails, 1 otherwise
- *  Args:          ctx: pointer to a context object
- *  Out:   partial_sig: pointer to a partial_sig object
- *  In:       secnonce: pointer to the signer's secnonce from
- *                      `frost_nonce_gen`
+ *  Args:             ctx: pointer to a context object
+ *  Out:      partial_sig: pointer to a partial_sig object
+ *  In:          secnonce: pointer to the signer's secnonce from
+ *                         `frost_nonce_gen`
  *             secshare32: pointer to the signer's 32-byte secret share
- *               session: pointer to the session
+ *                session: pointer to the session
  *                    ids: array of the u signer identifiers (identical to
  *                         session_init)
  *              pubshares: array of u pubkeys with the signers' public shares
  *                         (identical to session_init), or NULL
- *             n_signers: number of signers u
- *                 my_id: this signer's identifier
+ *              n_signers: number of signers u
+ *                  my_id: this signer's identifier
  */
 SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_sign(
     const secp256k1_context *ctx,
@@ -518,25 +520,45 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_sign(
  *  through NonceAgg as a pubnonce contribution, and a pubnonce's components
  *  are never the point at infinity); if it does, this function fails.
  *
+ *  WARNING: the derivation above is the whole of what the nonce depends on. It
+ *  does NOT commit to the pubshares, to the untweaked threshold public key, or
+ *  to which tweaks the cache accumulated -- only to the x-only encoding of the
+ *  _tweaked_ threshold public key (this is BIP 445's det_nonce_hash, not a
+ *  deviation). Two tweak caches can therefore agree on that x-only key and
+ *  still disagree on the sign g*gacc that multiplies the secret share, because
+ *  Q and -Q have the same x-coordinate: a cache initialized from the threshold
+ *  public key and one initialized from its negation are the simplest example.
+ *  Two calls that differ only in that way emit the SAME pubnonce and two
+ *  partial signatures that differ only in the sign of the secret-share term,
+ *  which is two equations in the nonce and the secret share -- the secret
+ *  share falls out of the pair.
+ *
+ *  The caller must therefore treat the tweak cache and the pubshares as fixed
+ *  key material belonging to the group, established once at key generation,
+ *  and never as per-session parameters accepted from a coordinator or any
+ *  other peer. Given that, repeating a call reproduces a byte-identical result
+ *  and is harmless, which is the point of a deterministic nonce.
+ *
  *  Returns: 0 if the arguments are invalid or signing fails, 1 otherwise
  *  Args:             ctx: pointer to a context object
  *  Out:      partial_sig: pointer to a partial_sig object
- *                pubnonce: pointer to a pubnonce object holding this signer's
+ *               pubnonce: pointer to a pubnonce object holding this signer's
  *                         public nonce, to be sent to the coordinator
  *  In:        secshare32: pointer to the signer's 32-byte secret share
- *                   my_id: this signer's identifier
- *           aggothernonce: pointer to the aggregate of the other signers'
+ *                  my_id: this signer's identifier
+ *          aggothernonce: pointer to the aggregate of the other signers'
  *                         public nonces, or NULL for a sole signer
- *                     ids: array of the u signer identifiers
- *               pubshares: array of u pubkeys with the signers' public
+ *                    ids: array of the u signer identifiers
+ *              pubshares: array of u pubkeys with the signers' public
  *                         shares, or NULL
- *               n_signers: number of signers u
- *           n_participants: total number of participants n
- *                threshold: threshold t
- *             tweak_cache: pointer to the tweak cache
- *                     msg: pointer to the message to sign
- *                  msglen: length of msg
- *              aux_rand32: pointer to 32 bytes of auxiliary randomness mixed
+ *              n_signers: number of signers u
+ *         n_participants: total number of participants n
+ *              threshold: threshold t
+ *            tweak_cache: pointer to the tweak cache
+ *                    msg: pointer to the message to sign, or NULL if
+ *                         msglen is 0
+ *                 msglen: length of msg
+ *             aux_rand32: pointer to 32 bytes of auxiliary randomness mixed
  *                         into the nonce derivation, or NULL
  */
 SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_deterministic_sign(
@@ -565,15 +587,15 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_deterministic_sig
  *  verified.
  *
  *  Returns: 1 if the partial signature is valid, 0 otherwise
- *  Args:          ctx: pointer to a context object
- *  In:    partial_sig: pointer to the partial signature
+ *  Args:             ctx: pointer to a context object
+ *  In:       partial_sig: pointer to the partial signature
  *               pubnonce: pointer to the signer's public nonce
  *               pubshare: pointer to the signer's public share
- *               session: pointer to the session
+ *                session: pointer to the session
  *                    ids: array of the u signer identifiers (identical to
  *                         session_init)
- *             n_signers: number of signers u
- *          signer_index: index of the signer in the ids array
+ *              n_signers: number of signers u
+ *           signer_index: index of the signer in the ids array
  */
 SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_partial_sig_verify(
     const secp256k1_context *ctx,
@@ -599,11 +621,11 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_partial_sig_verif
  *  Args:           ctx: pointer to a context object
  *  Out:          sig64: pointer to a 64-byte array to store the final
  *                       BIP340 signature
- *         error_index: if non-NULL, set to the index of the offending
- *                      partial signature on failure
+ *          error_index: if non-NULL, set to the index of the offending
+ *                       partial signature on failure
  *  In:         session: pointer to the session
  *         partial_sigs: input array of pointers to partial signatures
- *             n_sigs: length of the partial_sigs array. Must equal
+ *               n_sigs: length of the partial_sigs array. Must equal
  *                       n_signers from `frost_session_init`.
  */
 SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_frost_partial_sig_agg(

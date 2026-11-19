@@ -20,8 +20,9 @@ Key generation
 --------------
 
 Distributed key generation (DKG) is out of scope for BIP 445; the intended DKG
-is ChillDKG (https://github.com/BlockstreamResearch/bip-frost-dkg). This module
-therefore only provides key generation with a trusted dealer:
+is ChillDKG (https://github.com/BlockstreamResearch/bip-frost-dkg), implemented
+by the chilldkg module (`include/secp256k1_chilldkg.h`). This module therefore
+only provides key generation with a trusted dealer:
 `secp256k1_frost_trusted_dealer_keygen` derives, from a threshold secret key,
 one secret share and one public share per participant.
 
@@ -95,6 +96,29 @@ Security notes
   unique for every call to `secp256k1_frost_nonce_gen`. Passing the secret
   share to `nonce_gen` is recommended as defense-in-depth against bad
   randomness.
+- `secp256k1_frost_deterministic_sign` has no `session_secrand32` to keep
+  fresh; its safety rests instead on what the nonce derivation commits to. Per
+  BIP 445's `det_nonce_hash` that is the secret share, `my_id`, `u`, the sorted
+  ids, the aggothernonce, the **x-only** tweaked threshold public key, and the
+  message — and nothing else. In particular it does not commit to the
+  pubshares, to the untweaked threshold public key, or to the accumulated
+  tweaks. Since `Q` and `-Q` share an x-coordinate, a tweak cache initialized
+  from the threshold public key and one initialized from its negation present
+  the same x-only key to the derivation while disagreeing on the sign `g*gacc`
+  that multiplies the secret share. Two calls differing only in that produce
+  the same pubnonce and partial signatures `s = k + e*lambda*d` and
+  `s' = k - e*lambda*d`, where `k` is the identical `k1 + b*k2`; subtracting
+  them yields `d` directly. The same holds for any two caches that agree on
+  the tweaked x-only key but not on `g*gacc`.
+
+  This is a property of the specified derivation, not of this implementation,
+  and it is not detectable from inside a single call: the self-verification in
+  `Sign` passes in both cases, because each signature is individually valid
+  under its own cache. The caller carries the obligation. Treat the tweak
+  cache and the pubshares as fixed key material established once at key
+  generation, and never accept either as a per-session parameter from the
+  coordinator or another peer. Under that discipline a repeated call is
+  byte-identical and harmless, which is what the deterministic nonce is for.
 - Final signatures produced by `secp256k1_frost_partial_sig_agg` are ordinary
   BIP340 signatures; they are verified with `secp256k1_schnorrsig_verify`
   against the (tweaked) x-only threshold public key.

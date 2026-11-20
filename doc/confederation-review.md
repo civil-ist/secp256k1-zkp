@@ -1,16 +1,23 @@
 # Confederation independent review package
 
-**Status: a reviewer is assigned. The section 8 implementation review requires
-changes; remediation is recorded in section 9 but has not been re-reviewed. No
-M0 scope has been accepted and no sign-off has been recorded.** This document is an intake and acceptance record
+**Status: a reviewer is assigned. The section 10 re-review (2026-11-21) closes
+14 of the 16 section 8 findings and accepts the remediated M1 implementation
+with limitations. F-06 is still open, F-14 is closed in part, and five new
+Low findings (F-17 to F-21) are recorded. One M0 scope, transitions and
+recovery, is accepted with limitations, subject to the release owner's ruling
+on reviewer independence. The other four M0 scopes are unreviewed, M0 cannot
+exit, and no signed sign-off has been recorded.** This document is an intake
+and acceptance record
 for the gates in `src/modules/confederation/security.md`. Blank, unchecked, or
 "unreviewed" records must not be interpreted as approval.
 
 ## 1. Review baseline and decision rule
 
-The reviewed baseline is commit `c0a54e3b`. It differs from the earlier
+The reviewed baseline is commit `1bc51f05` for the section 10 re-review. The
+section 8 review used `c0a54e3b`, which differs from the earlier
 candidate baseline `74ab3ad3` only in documentation; the C module is unchanged
-since `33972444`. Reviewers must replace this with the exact commit they inspect
+between `33972444` and `c0a54e3b`. Reviewers must replace this with the exact
+commit they inspect
 if it changes. Generated artifacts must be regenerated from that checkout rather
 than treated as independent evidence.
 
@@ -34,11 +41,11 @@ list enforceable limitations in the referenced report and in `security.md`.
 
 | Scope | Normative material | Required decision focus | Decision |
 | --- | --- | --- | --- |
-| Initial DKG | `confederation-protocol.md` section 7 | Malicious dealers, rogue keys, Feldman relations, transcript agreement, abort and blame | Unreviewed (outside the section 8 review) |
-| Confidential channel | Protocol section 6 | ECDH context binding, self-pads, domain separation, aggregation and investigation | Unreviewed (outside the section 8 review) |
-| Option A signing | Protocol section 8 | Global binding transcript, confirmation, nonces, concurrency, parity, Lagrange products and verification | Unreviewed (outside the section 8 review) |
-| Full masking | Protocol sections 11 and 12 | Delta privacy, overlap, commitments, malicious helpers and transition composition | Unreviewed (outside the section 8 review) |
-| Transitions and recovery | Protocol sections 3, 4 and 13 | Authorization, epochs, conflicting certificates, rebind, rollback and RecoveryPackage cryptography | **Changes required** (section 8, 2026-11-20) |
+| Initial DKG | `confederation-protocol.md` section 7 | Malicious dealers, rogue keys, Feldman relations, transcript agreement, abort and blame | Unreviewed (outside the section 8 and 10 reviews) |
+| Confidential channel | Protocol section 6 | ECDH context binding, self-pads, domain separation, aggregation and investigation | Unreviewed (outside the section 8 and 10 reviews) |
+| Option A signing | Protocol section 8 | Global binding transcript, confirmation, nonces, concurrency, parity, Lagrange products and verification | Unreviewed (outside the section 8 and 10 reviews) |
+| Full masking | Protocol sections 11 and 12 | Delta privacy, overlap, commitments, malicious helpers and transition composition | Unreviewed (outside the section 8 and 10 reviews) |
+| Transitions and recovery | Protocol sections 3, 4 and 13 | Authorization, epochs, conflicting certificates, rebind, rollback and RecoveryPackage cryptography | **Accepted with limitations** (section 10, 2026-11-21), subject to the release owner's ruling on reviewer independence. Was "changes required" in section 8 |
 
 The original unmasked enrollment construction is insecure test-only control
 material. Acceptance must explicitly confirm that it is excluded from every
@@ -137,7 +144,9 @@ At the M1 baseline, the expected results are 458 passing CMake tests, 10
 passing Autotools test groups, successful BIP340 verification, no full-masking
 violations in 4,096 coalitions, and exactly 256 `learns_x` violations in the
 insecure unmasked control. Later commits may change these counts only with an
-explained test or protocol change.
+explained test or protocol change. At the remediated baseline `1bc51f05` the
+CMake count is 466: the remediation added four confederation tests, and each
+runs in both test binaries.
 
 ## 6. Finding and sign-off records
 
@@ -166,9 +175,15 @@ marking M0 complete. Completed records:
 
 - [Section 8](#8-implementation-review-of-the-m1-module-2026-11-20):
   implementation review of the M1 module, 2026-11-20. Decision: changes
-  required. It accepts no M0 scope.
-- [Section 9](#9-remediation-record-reviewer-closure-pending): per-finding
-  remediation and verification evidence. This is not a revised review decision.
+  required. It accepts no M0 scope. Superseded by section 10.
+- [Section 9](#9-remediation-record): per-finding remediation and verification
+  evidence from the protocol owner, with the reviewer's closure column filled
+  in on 2026-11-21. This is not a review decision.
+- [Section 10](#10-re-review-of-the-m1-remediation-2026-11-21): re-review of
+  the remediated M1 module, 2026-11-21. Decision: accepted with limitations,
+  with one open correction (F-06). It accepts the transitions and recovery
+  scope with limitations, subject to the release owner's ruling on reviewer
+  independence, and no other M0 scope.
 
 ## 7. Later implementation reviews
 
@@ -183,6 +198,10 @@ Until those records exist, the module remains experimental, unreviewed, and
 unsuitable for protecting value.
 
 ## 8. Implementation review of the M1 module, 2026-11-20
+
+The decisions, answers, and sign-off records in this section are superseded by
+section 10. The finding descriptions in 8.4 remain the reference for F-01 to
+F-16.
 
 ### 8.1 Reviewer, scope, and independence
 
@@ -540,30 +559,32 @@ finding, and the reviewer must confirm closure, before any decision above is
 revised.
 
 
-## 9. Remediation record (reviewer closure pending)
+## 9. Remediation record
 
 The protocol owner records the following resolutions. These entries do not
 revise any decision in section 8 and do not mark any finding closed. The
 reviewer must inspect the cited commits and confirm closure individually.
+The reviewer filled in the last column on 2026-11-21; the reasons are in
+section 10.3.
 
 | Finding | Resolving commit or commits | Remediation and regression evidence | Reviewer closure |
 | --- | --- | --- | --- |
-| F-01 | `b4879343` | Old-roster group bounds precede helper thresholds; a validly signed rebuild targeting an absent old group is rejected. | Pending |
-| F-02 | `b4879343` | Per-operation successor continuity covers RPD links, X, rosters, epochs, commitments, and existing public shares. Validly signed unauthorized role, epoch, predecessor, and X changes are rejected; every operation also has a positive test. | Pending |
-| F-03 | `b4879343` | Genesis checks old zero counters and empty epochs, new descriptor counters, absent predecessor, and unit share epochs. A non-genesis old counter is rejected. | Pending |
-| F-04 | `b4879343` | Authorization and acknowledgment use distinct purpose- and role-bound BIP340 messages. Reusing a same-role authorization as an acknowledgment fails. | Pending |
-| F-05 | `b4879343` | RPD validation enforces x-only host-key uniqueness. Same-x opposite-parity and cross-group duplicates are rejected. | Pending |
-| F-06 | `89ec7476` | Access analysis compares only slots populated in the current coalition. Valgrind memcheck passes the confederation target. | Pending |
-| F-07 | `89ec7476` | Point serialization uses local copies in descriptors and recovery. A byte-for-byte test proves KSD hashing/serialization does not modify its input. | Pending |
-| F-08 | `89ec7476` | Share wrap/validate/rebind and recovery issue/open require generator-capable contexts; five illegal-context tests pass. | Pending |
-| F-09 | `b4879343`, `a67f7d32` | The exact 3,872-byte unsigned maximum is defined and statically checked; maximum-count hashing and a 64-group/128-role configuration pass. | Pending |
-| F-10 | `b4879343`, `a67f7d32` | Outer enrollment checks the new group bound before epoch indexing; a 64-group boundary regression passes. | Pending |
-| F-11 | `89ec7476`, `a67f7d32` | Recovery tags use constant-time comparison and computed tags are cleansed. The share/recovery constant-time harness passes under Valgrind. | Pending |
-| F-12 | `89ec7476` | All four parsers return zeroed invalid objects on failure; share/recovery outputs are cleared, and successor checks reject failed parses. | Pending |
-| F-13 | `89ec7476` | Descriptor validation precedes role/public-share access, and role counts are bounded before summation. Oversized counts fail safely. | Pending |
-| F-14 | `89ec7476` | Compile-time size assertions cover every opaque internal type. The aligned-union/internal-struct representation assumption and lack of ABI stability are explicitly documented; this remains a limitation rather than a strict-aliasing proof. | Pending |
-| F-15 | `9007e4d9`, `a67f7d32` | Epoch vectors match the specification; recovery parsing needs no unused descriptors; operation/hash contexts are checked; size helpers and fault codes exist; example commands are phase-gated; public non-null annotations compile without these warnings. | Pending |
-| F-16 | `a67f7d32` | Tests cover operations 0 to 7, removed roles, duplicate hosts, maximum descriptors, valid disjoint-coalition conflicts, failure outputs, and share/recovery constant-time behavior. | Pending |
+| F-01 | `b4879343` | Old-roster group bounds precede helper thresholds; a validly signed rebuild targeting an absent old group is rejected. | Closed (10.3) |
+| F-02 | `b4879343` | Per-operation successor continuity covers RPD links, X, rosters, epochs, commitments, and existing public shares. Validly signed unauthorized role, epoch, predecessor, and X changes are rejected; every operation also has a positive test. | Closed (10.3) |
+| F-03 | `b4879343` | Genesis checks old zero counters and empty epochs, new descriptor counters, absent predecessor, and unit share epochs. A non-genesis old counter is rejected. | Closed (10.3) |
+| F-04 | `b4879343` | Authorization and acknowledgment use distinct purpose- and role-bound BIP340 messages. Reusing a same-role authorization as an acknowledgment fails. | Closed (10.3) |
+| F-05 | `b4879343` | RPD validation enforces x-only host-key uniqueness. Same-x opposite-parity and cross-group duplicates are rejected. | Closed (10.3) |
+| F-06 | `89ec7476` | Access analysis compares only slots populated in the current coalition. Valgrind memcheck passes the confederation target. | **Open**, reduced to Low (10.4) |
+| F-07 | `89ec7476` | Point serialization uses local copies in descriptors and recovery. A byte-for-byte test proves KSD hashing/serialization does not modify its input. | Closed (10.3) |
+| F-08 | `89ec7476` | Share wrap/validate/rebind and recovery issue/open require generator-capable contexts; five illegal-context tests pass. | Closed (10.3) |
+| F-09 | `b4879343`, `a67f7d32` | The exact 3,872-byte unsigned maximum is defined and statically checked; maximum-count hashing and a 64-group/128-role configuration pass. | Closed (10.3) |
+| F-10 | `b4879343`, `a67f7d32` | Outer enrollment checks the new group bound before epoch indexing; a 64-group boundary regression passes. | Closed (10.3) |
+| F-11 | `89ec7476`, `a67f7d32` | Recovery tags use constant-time comparison and computed tags are cleansed. The share/recovery constant-time harness passes under Valgrind. | Closed (10.3); see F-19 |
+| F-12 | `89ec7476` | All four parsers return zeroed invalid objects on failure; share/recovery outputs are cleared, and successor checks reject failed parses. | Closed (10.3) |
+| F-13 | `89ec7476` | Descriptor validation precedes role/public-share access, and role counts are bounded before summation. Oversized counts fail safely. | Closed (10.3) |
+| F-14 | `89ec7476` | Compile-time size assertions cover every opaque internal type. The aligned-union/internal-struct representation assumption and lack of ABI stability are explicitly documented; this remains a limitation rather than a strict-aliasing proof. | Closed in part; the rest is an accepted, documented limitation (10.3) |
+| F-15 | `9007e4d9`, `a67f7d32` | Epoch vectors match the specification; recovery parsing needs no unused descriptors; operation/hash contexts are checked; size helpers and fault codes exist; example commands are phase-gated; public non-null annotations compile without these warnings. | Closed (10.3); see F-20 |
+| F-16 | `a67f7d32` | Tests cover operations 0 to 7, removed roles, duplicate hosts, maximum descriptors, valid disjoint-coalition conflicts, failure outputs, and share/recovery constant-time behavior. | Closed as written (10.3); see F-21 |
 
 Verification on the remediation code at `a67f7d32`:
 
@@ -578,5 +599,330 @@ Verification on the remediation code at `a67f7d32`:
 - The default build exported zero confederation symbols. The experimental build
   exported the 26 declared API functions.
 
-The reviewer's confirmation is pending for every row. Passing these checks is
-not independent approval and does not unblock any unreviewed M0 scope.
+The reviewer reproduced these checks at `1bc51f05` and recorded the outcome in
+section 10.2. Passing these checks is not independent approval and does not
+unblock any unreviewed M0 scope.
+
+## 10. Re-review of the M1 remediation, 2026-11-21
+
+### 10.1 Reviewer, scope, and method
+
+- **Reviewer:** Claude (Claude Fable 5.2, an AI model made by Anthropic), the
+  same reviewer as section 8, assigned by the release owner, Kgothatso Ngako.
+- **Reviewed commit:** `1bc51f05`, protocol version 1. The code changes are in
+  `b4879343`, `89ec7476`, `9007e4d9`, and `a67f7d32`. Commit `1bc51f05` changes
+  documentation and header comments only.
+- **Scope:** every change since `e926c752` to
+  `include/secp256k1_confederation.h`, `src/modules/confederation/`,
+  `src/ctime_tests.c`, and protocol sections 2, 4, 6.1, 13, and 14. The
+  transition validator was re-read in full, not only as a diff.
+- **Out of scope:** unchanged from section 8.1.
+
+**Independence relationship.** Unchanged from section 8.1. In addition, this is
+the same reviewer checking fixes to its own findings. It is a closure check,
+not a second opinion, and no other reviewer has read the code.
+
+**Method.** Each finding was re-checked against the code at the lines cited
+below, and the changed protocol text was compared with the validator rule by
+rule. The section 5 commands were rerun, and a MemorySanitizer build of the
+module tests was added. The reviewer wrote no test programs and changed no file
+under review. Closure of F-01 to F-05 therefore rests on reading the validator
+and on the project's own regression tests, which have negative cases for one
+operation only (F-21). No fuzzing was performed.
+
+### 10.2 Evidence reproduced
+
+| Check | Result |
+| --- | --- |
+| Regenerate vectors and coalition report, then `git diff --exit-code` | Pass, no drift; 4,096 coalitions with no full-masking violation; 256 `learns_x` violations in the unmasked control |
+| CMake experimental build | Builds with no compiler warnings |
+| `ctest` | 466 of 466 pass |
+| `tests --target=confederation`, `noverify_tests --target=confederation` | Pass |
+| Autotools `make check` with the implementation-plan flags | 10 of 10 test groups pass, no compiler warnings |
+| Default build | Exports 0 confederation symbols; the experimental build exports the 26 declared functions |
+| Module enabled without experimental mode | Configuration is rejected, as intended |
+| AddressSanitizer and UBSan, confederation target | Pass, no reports |
+| Valgrind memcheck, `noverify_tests --target=confederation` | Pass, 0 errors. F-19 limits what this shows for shares and recovery |
+| Valgrind, `ctime_tests` | Pass, 0 errors. The binary contains the new share and recovery block |
+| Public header compiled as an API user (`gcc -std=c89 -pedantic -Wall -Wextra`, `g++ -std=c++11`, `clang`) | No diagnostics |
+| MemorySanitizer (clang 18, `-O1`, assembly off), each confederation test run on its own | 9 of 10 pass. **`run_confederation_access_test` fails**: use of an uninitialised value at `access_impl.h:80` (F-06) |
+
+The MemorySanitizer run is not part of section 5. It is the only check that
+shows the remaining part of F-06.
+
+### 10.3 Closure of the section 8 findings
+
+| ID | Status | Basis |
+| --- | --- | --- |
+| F-01 | Closed | The old-roster bound is checked before every read of `old_rpd->groups[target]`: `transition_impl.h:300`, `:369`, `:405`, `:506`, `:548`, `:563`, `:578`. Outer enrollment requires the target to be exactly the next group ID (`:337`, `:513`) |
+| F-02 | Closed | `transition_continuity_valid` (`:410-451`) and its helpers (`:247-408`) implement each rule of protocol 4.3. See the table below |
+| F-03 | Closed | Genesis values are fixed at `:457-471` and `:622-627` |
+| F-04 | Closed | Authorization and acknowledgment are separate tagged messages bound to the role (`:214-232`, `:530`, `:538`), as protocol 4.2 now specifies. A role in both lists must sign twice |
+| F-05 | Closed | Host keys are unique by x-coordinate (`config_impl.h:185`), which is the key the signature check uses. Protocol 6.1 says so |
+| F-06 | **Open**, now Low | The fix covers roles outside the coalition only. See 10.4 |
+| F-07 | Closed | Points are copied before serialization (`config_impl.h:86-91`, `recovery_impl.h:140-143`, `:191-194`). No cast that discards `const` on a point remains |
+| F-08 | Closed | `share_impl.h:88`, `:118`, `:156`; `recovery_impl.h:121`, `:172` |
+| F-09 | Closed | `transition.h:16-17`, `transition_impl.h:131`, `:144`. 288 + 24 x 64 + 16 x 128 = 3,872 |
+| F-10 | Closed | The new-roster bound precedes the epoch read (`transition_impl.h:512-516`) |
+| F-11 | Closed | Constant-time comparison and tag clearing at `recovery_impl.h:57-67`, `:183-184`, `:291-292`. F-19 explains why the harness does not exercise the comparison |
+| F-12 | Closed | Parsers zero their output on every failure path (`config_impl.h:287-289`, `:517-519`; `transition_impl.h:707-709`; `recovery_impl.h:299-301`). Share and recovery outputs are zeroed first (`share_impl.h:119`, `:132`, `:141`; `recovery_impl.h:122`, `:173`). `transition_hash` and `transition_check_successor` reject malformed objects (`transition_impl.h:136-143`, `:802-810`) |
+| F-13 | Closed | Validation precedes every descriptor read (`share_impl.h:122`, `recovery_impl.h:175`), and the role count is summed with a bound (`config_impl.h:158-164`) |
+| F-14 | Closed in part | The size checks are now compile-time (`config_impl.h:124-139`, `transition.h:72-87`, `recovery.h:30`, `:35`). Objects are still read through a cast struct pointer, not copied in and out as the sibling modules do. The public header documents this (`secp256k1_confederation.h:44-52`). Accepted as a documented limitation of an experimental module. It must be resolved before any non-experimental release |
+| F-15 | Closed | Protocol 4.2 now requires full epoch vectors; `recovery_parse` no longer takes descriptors; `recovery_issue` rejects undefined operation codes and a zero hash (`recovery_impl.h:123`); the size helpers and fault codes exist; the example command is deferred to Phase 7. One formatting defect is recorded in F-20 |
+| F-16 | Closed as written | Every item listed in F-16 now has a test. Narrower gaps remain and are recorded as F-21 |
+
+**F-01 and F-02 in detail.** For every non-genesis certificate the validator
+checks both descriptor pairs, their hashes, counters, and epoch vectors against
+the certificate (`transition_impl.h:611-636`, `:472-475`), the base key X, and,
+except for repair, the predecessor link (`:416-419`). Helper signatures are
+verified under the old roster and recipient signatures under the new roster
+(`:526-541`). The rules for each operation are:
+
+| Operation | Sequence and epochs | State continuity | Evidence |
+| --- | --- | --- | --- |
+| 0 genesis | Old counters 0, new counters 1, empty old epoch vector, every share epoch 1, no predecessor hash (`:457-471`, `:622-627`) | None; there is no predecessor | Every role authorizes and every role acknowledges, under the new roster (`:542-545`) |
+| 1 admin enrollment | `config_seq` + 1, `outer_epoch` unchanged (`:482-484`, `:501-503`) | One role appended to the target group; everything else equal, including every share epoch (`:295-331`) | At least `t_g` helpers from the target group in the old roster; the appended role acknowledges (`:546-560`) |
+| 2 admin repair | No counter changes (`:479-481`) | Old and new hashes identical (`:637-641`) | As enrollment, for an existing role (`:546-560`). See F-17 |
+| 3 group refresh | `config_seq` + 1; target share epoch + 1 (`:505-511`); other share epochs unchanged (`:430-434`) | Roster and policy equal; outer commitments, the target's constant, and every other group's commitments and public shares equal (`:426-435`, `:363-402`) | At least `t_g` helpers from the target group; the whole group acknowledges (`:561-575`) |
+| 4 outer enrollment | `config_seq` + 1; new group at share epoch 1 (`:512-517`) | One group appended; everything existing equal (`:333-361`) | An authorized old coalition (`:196-212`); the whole new group acknowledges (`:576-583`) |
+| 5 outer rebuild | `config_seq` + 1; target share epoch + 1 (`:505-511`) | Group count and outer policy equal (`:404-408`); only the target group may change; its constant and all outer commitments equal (`:363-402`) | An authorized old coalition; the whole rebuilt group acknowledges (`:576-583`) |
+| 6 reshare | `config_seq` + 1, `outer_epoch` + 1, every surviving group's share epoch + 1, new groups at 1 (`:485-500`) | Predecessor link and X only | An authorized old coalition; every role in the new roster acknowledges (`:584-587`) |
+| 7 full refresh | As reshare | Roster and policy equal (`:447-449`) | As reshare |
+
+These match protocol 4.2 and 4.3 as written at this commit. No path was found
+that reads a group, role, or epoch record before its bound is checked.
+
+### 10.4 Open and new findings
+
+| ID | Severity | Summary |
+| --- | --- | --- |
+| F-06 | Low (was Medium) | Access analysis still reads an array slot that was not written in the current iteration |
+| F-17 | Low | Admin repair accepts the target as one of its own helpers |
+| F-18 | Low | The conflict check reports certificates that do not conflict |
+| F-19 | Low | Library code marks values public with the raw memory-check macro |
+| F-20 | Low | Specification and documentation gaps left by the remediation |
+| F-21 | Low | Remaining test gaps |
+
+**F-06, remaining part.** `access_impl.h:66`, `:78-89`. The fix skips slots of
+roles outside the coalition. A role inside the coalition whose entity matches
+an earlier slot does not write its own slot (`:84-85`), and a later role still
+compares against that slot (`:79-80`). Valgrind is silent because the array
+keeps its stack position and an earlier loop iteration wrote the slot. In C the
+array is a new object on every iteration, so the value is indeterminate.
+MemorySanitizer reports the read at `access_impl.h:80`, reached from the
+overlapping-entity case at `tests_impl.h:847`. The results are still correct
+for any slot content that reads the same way twice, so the severity drops to
+Low. *Fix:* compare only against slots written in this iteration, by testing
+`entity_mask` in place of `mask` at `:79`, or zero the array at the top of the
+loop. Add a MemorySanitizer run to section 5.
+
+**F-17. Admin repair accepts the target as one of its own helpers.**
+`transition_impl.h:546-559`. For operation 2 the validator requires one
+recipient and at least `t_g` helpers from the recipient's group. It does not
+require the helpers to exclude the recipient. The project's positive test for
+repair has this shape: helpers (0,0) and (0,1), recipient (0,0)
+(`tests_impl.h:539-546`). Protocol 4.2 asks for "at least `t_g` old helpers" and
+the target. A role under repair has no share to help with, so such a
+certificate shows that only `t_g` - 1 share holders took part. Repair installs
+nothing, so the effect is limited to what the certificate proves. *Fix:* reject
+a repair whose helper list contains the recipient, say so in protocol 4.2, and
+change the test. This is a protocol-owner decision.
+
+**F-18. The conflict check reports certificates that do not conflict.**
+Protocol 4.4, `transition_impl.h:749-793`, `secp256k1_confederation.h:201-208`.
+`transition_conflicts` returns 1 for any two different encodings with the same
+predecessor and new sequence number, including two certificates that install
+the same successor. `run_confederation_conflict_test` asserts exactly that
+(`tests_impl.h:746-768`). Three consequences follow.
+
+1. Any role listed in a certificate can sign the same message a second time
+   and obtain a different valid signature. The two certificates differ only in
+   that signature, yet they are reported as a conflict. An application that
+   quarantines on this result, as protocol 4.4 requires, can be stalled by one
+   signer over a transition nobody disputes.
+2. A repair certificate keeps the old `config_seq`. Two repairs for different
+   admins in the same state are reported as a conflict although neither
+   installs anything.
+3. The function serializes both certificates into two 22,304-byte stack
+   buffers, about 44.6 KB of stack, where a field comparison would do.
+
+*Fix:* define a conflict as the same predecessor with a different successor
+pair, which is the check at `:778-781` alone. Treat certificates for the same
+successor as equivalent evidence, exclude repair, and compare without
+serializing. This changes protocol 4.4 and is a protocol-owner decision.
+
+**F-19. Library code marks values public with the raw memory-check macro.**
+`share_impl.h:33`, `:53`, `:55`, `:64`, `:73`; `recovery_impl.h:181`, `:290`.
+Every other module in this repository uses `secp256k1_declassify(ctx, ...)`,
+which acts only on a context created with `SECP256K1_CONTEXT_DECLASSIFY`
+(`src/secp256k1.c:276-278`). This module calls `SECP256K1_CHECKMEM_DEFINE`
+directly, so the marking happens in every build with Valgrind or
+MemorySanitizer support, including the ordinary memcheck run. Two consequences
+follow. Memcheck and MemorySanitizer can no longer see an uninitialised read in
+those values, which weakens the "memcheck passes" evidence for shares and
+recovery. And at `recovery_impl.h:181` and `:290` the whole expected tag is
+marked public before it is compared, so the constant-time harness does not
+exercise the comparison it was added to cover. The comparison is constant-time
+by construction. *Fix:* use `secp256k1_declassify`, and declassify the result
+of the tag comparison, not the tag.
+
+**F-20. Specification and documentation gaps left by the remediation.**
+
+- `attestation_ref` cannot change in operations 1, 3, 4, 5, and 7
+  (`transition_impl.h:257-260`, used at `:265`, `:301`, `:338`, `:407`).
+  Protocol 4.3 does not say so. As implemented, enrolling an admin or a group
+  with a new entity cannot update the attestation bundle; only a reshare can.
+  State the rule in 4.3 or relax it.
+- The certificate's `operation_session_id` is never compared with the new
+  KSD's (protocol 3.2 item 4 and 4.2 item 8). The tests copy one into the other
+  (`tests_impl.h:169`, `:202`), and the enrollment test reuses the genesis
+  identifier although protocol section 1 asks for a fresh one per operation.
+  Both values are covered by the signatures, so this is a specification gap,
+  not an authorization gap. Say whether they must match, and check it.
+- `doc/confederation-implementation-plan.md:949-954`: the code fence opened for
+  the example command is never closed, so the next paragraph and commands
+  render inside it.
+- Two status lines predate this re-review and are the owner's to update:
+  `include/secp256k1_confederation.h:25-26` and the first paragraph of the
+  implementation plan still say the remediation re-review is open.
+
+**F-21. Remaining test gaps.**
+
+- Negative continuity tests exist only for admin enrollment
+  (`tests_impl.h:406-455`) and for a rebuild that targets an absent group
+  (`:456-488`). No test checks that operations 2 to 7 reject a successor that
+  breaks their own rule in protocol 4.3, for example a group refresh that
+  changes another group, an outer enrollment that changes an existing role, a
+  rebuild that changes a non-target group, a full refresh that changes the
+  roster, or a reshare with a wrong epoch. Those rules were confirmed by
+  reading. They are not protected against regression.
+- The reshare test keeps the roster (`tests_impl.h:640-675`), so the one
+  operation allowed to change roster, thresholds, and group count is never
+  tested doing so.
+- The constant-time harness covers success paths only
+  (`src/ctime_tests.c:823-876`).
+- No MemorySanitizer run is part of the evidence. It would have caught F-06.
+
+**Observations that need no change now.** `transition_validate` validates and
+hashes each descriptor several times, which is slow at the maximum size but
+correct. Redundant run-time size checks remain at `config_impl.h:150` and
+`:371`. `secp256k1_confederation_fault_code` is declared, but no function
+returns it yet.
+
+### 10.5 Decisions
+
+| Component | Section 8 | Now |
+| --- | --- | --- |
+| RPD and KSD descriptors | Accepted with limitations | Accepted with limitations (F-14, remaining part) |
+| Access analysis | Changes required | Changes required (F-06, a one-line fix). The computed values are correct |
+| Transition certificates | **Changes required** | **Accepted with limitations** (F-17, F-18, F-20, F-21) |
+| Opaque shares | Accepted with limitations | Accepted with limitations (F-14, F-19) |
+| Recovery envelopes | Accepted with limitations as an experimental candidate | Accepted with limitations as an experimental candidate (F-19) |
+| Tests | Changes required | Accepted with limitations (F-21) |
+
+Overall decision for the M1 implementation: **accepted with limitations**, with
+one open correction in the access analysis (F-06). The restriction in section
+8.3 is lifted. `transition_validate` now enforces the quorum and continuity
+rules of protocol 4.2 and 4.3 and may gate installation of a descriptor in
+experimental use, under the limitations in section 10.6.
+
+M0 row 5, transitions and recovery, changes from "changes required" to
+**accepted with limitations**. Three conditions apply. Section 1 requires an
+independent reviewer, and whether an AI reviewer meets that requirement is the
+release owner's decision (sections 8.1 and 10.1); until the owner rules, this
+record does not count toward M0 exit. The decision covers protocol sections 3,
+4, and 13 and the validator at `1bc51f05` only. It does not cover the
+operations in protocol sections 9 to 12 that will produce certificates, none of
+which is implemented. The other four rows remain unreviewed, so M0 cannot exit.
+
+### 10.6 Revised answers to the section 4 questions in scope
+
+**Question 7, signer and acknowledgment rules, and conflicts.** The signer and
+acknowledgment rules are now sufficient for every operation except the repair
+gap in F-17. An acknowledgment can no longer be confused with an
+authorization, each quorum is taken from the old roster, and each successor is
+limited to the change its operation permits. On conflicts, the library never
+resolves one silently, because it never chooses a successor. It also does not
+detect conflicts on its own. `transition_conflicts` compares two certificates
+that the caller already holds and over-reports (F-18). Detection over time,
+quarantine, and resolution remain the application's job.
+
+**Question 8, recovery.** Unchanged from section 8.5, with three improvements:
+the tag comparison is constant-time, failed calls leave zeroed outputs, and
+`recovery_issue` rejects undefined operation codes and a zero transition hash.
+It still cannot check that the hash belongs to a validated certificate.
+
+**Question 10, limitations for the experimental API documentation.** This list
+replaces the one in section 8.5.
+
+1. `transition_validate` checks who signed and that the successor is a change
+   protocol 4.3 permits for that operation. It does not decide whether a
+   permitted change is wanted, and it cannot choose between two valid
+   successors.
+2. The library is stateless. The application must store the accepted
+   `(config_seq, RPD_hash, KSD_hash)`, check each certificate with
+   `transition_check_successor` and `transition_validate`, and quarantine a
+   second valid certificate that names a different successor of the same state.
+3. Until F-18 is resolved, a result of 1 from `transition_conflicts` does not by
+   itself show a fork. It is also returned for two certificates that install
+   the same successor and for two admin repairs in the same state.
+4. Until F-17 is resolved, an admin-repair certificate does not show that `t_g`
+   share holders other than the target took part.
+5. `access_analyze` returns correct values but has an open defect (F-06).
+6. Opaque objects are specific to one build of the library, must come from the
+   module's parsers, and rely on the struct-access assumption documented in the
+   public header (F-14).
+7. Share and recovery functions need a context that supports secret-key
+   operations. This is enforced.
+8. Host-key uniqueness is by x-coordinate. It says nothing about distinct
+   people, entities, or group independence.
+9. RecoveryPackage encryption is a non-standard construction with no production
+   authenticated-encryption claim. `recovery_issue` cannot check that the
+   transition hash it is given belongs to a validated certificate.
+10. These decisions are a reading of the code and specification by an AI
+    reviewer at one commit. No security proof exists, and no human
+    cryptographer or second reviewer has confirmed them.
+
+Questions 1 to 6 and 9 were not assessed.
+
+### 10.7 Sign-off records
+
+These records replace the two in section 8.6.
+
+```text
+Scope: Transitions and recovery (M0 row 5): protocol sections 3, 4 and 13 and
+  their M1 implementation
+Reviewer name and organization: Claude (Claude Fable 5.2), AI model, Anthropic
+Independence relationship: AI reviewer assigned by the release owner; the same
+  reviewer as section 8; see 8.1 and 10.1
+Reviewed commit and protocol version: 1bc51f05, version 1
+Report or finding-record location: this document, sections 10.2 to 10.6
+Decision: accepted with limitations
+Limitations and required follow-up: the limitations in section 10.6, also
+  recorded in security.md section 6.1; resolve F-17 and F-18; the release
+  owner must rule on reviewer independence before this record counts toward
+  M0 exit
+Reviewer signature or authenticated approval reference: none; unsigned
+Date: 2026-11-21
+```
+
+```text
+Scope: M1 implementation review (descriptors, access analysis, transition
+  certificates, shares, recovery envelopes, tests)
+Reviewer name and organization: Claude (Claude Fable 5.2), AI model, Anthropic
+Independence relationship: AI reviewer assigned by the release owner; the same
+  reviewer as section 8; see 8.1 and 10.1
+Reviewed commit and protocol version: 1bc51f05, version 1
+Report or finding-record location: this document, sections 10.2 to 10.6
+Decision: accepted with limitations; changes required for access analysis
+Limitations and required follow-up: the limitations in section 10.6; fix F-06;
+  resolve F-17 to F-21; resolve the remaining part of F-14 before any
+  non-experimental release
+Reviewer signature or authenticated approval reference: none; unsigned
+Date: 2026-11-21
+```
+
+No record exists for initial DKG, the confidential channel, Option A signing,
+or full masking. The protocol owner must record the resolving commit for each
+open finding, and the reviewer must confirm closure, before any decision above
+is revised.

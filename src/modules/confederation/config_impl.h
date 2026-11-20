@@ -171,7 +171,7 @@ int secp256k1_confederation_rpd_validate(const secp256k1_context *ctx, const sec
                 return 0;
             }
             for (k = 0; k < role_index + j; k++) {
-                if (secp256k1_memcmp_var(role->host_pubkey, rpd->roles[k].host_pubkey, 33) == 0) {
+                if (secp256k1_memcmp_var(role->host_pubkey + 1, rpd->roles[k].host_pubkey + 1, 32) == 0) {
                     return 0;
                 }
             }

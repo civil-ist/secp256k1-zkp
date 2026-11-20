@@ -71,6 +71,8 @@ Version 1 uses these domains:
 Confederation/rpd
 Confederation/ksd
 Confederation/transition
+Confederation/transition/authorize
+Confederation/transition/acknowledge
 Confederation/dkg/pop
 Confederation/dkg/transcript
 Confederation/dkg/investigation
@@ -192,6 +194,10 @@ The values have different meanings:
   or replaced. Adding a group initializes its value to 1 and does not increment
   other groups' values. Rebuilding a group increments its value.
 
+A genesis certificate has zero old counters and old hashes, an empty old epoch
+vector, and new counters equal to 1. Its new RPD has an absent predecessor hash
+and every group share epoch equal to 1.
+
 Admin repair does not install a descriptor and changes no version. A signing
 session tweak changes no version.
 
@@ -205,8 +211,8 @@ A transition certificate contains:
 4. old RPD and KSD hashes, or `absent_hash32` for initial DKG;
 5. new RPD and KSD hashes;
 6. old and new `config_seq` and `outer_epoch`;
-7. old and new per-group epoch vectors, each containing all affected group IDs
-   and their `share_epoch_g` values;
+7. old and new per-group epoch vectors, each containing every group ID in its
+   corresponding RPD in ascending order and its `share_epoch_g` value;
 8. `hash32 operation_session_id`;
 9. `hash32 transcript_hash`;
 10. `hash32 attestation_ref`;
@@ -225,10 +231,22 @@ self-reference when the computed hash is later stored in the certificate:
 transition_hash = TH("Confederation/transition", ser(unsigned_certificate))
 ```
 
-Every host signature signs this `transition_hash`. Signature records and the
-stored transcript hash are verified as part of the outer envelope and are not
-included in their own hash. The hash may be referenced by a RecoveryPackage,
-but never embedded in a KSD.
+Helper and recipient evidence use distinct purpose- and role-bound messages:
+
+```
+authorization_hash = TH("Confederation/transition/authorize",
+                        transition_hash || role_id)
+acknowledgment_hash = TH("Confederation/transition/acknowledge",
+                         transition_hash || role_id)
+```
+
+Helpers sign `authorization_hash`; recipients sign `acknowledgment_hash` with
+BIP340 Schnorr signatures. A role appearing in both arrays must provide both
+signatures, so its authorization cannot double as proof that it verified and
+stored its new share. Signature records and the stored transcript hash are
+verified as part of the outer envelope and are not included in their own hash.
+The transition hash may be referenced by a RecoveryPackage, but never embedded
+in a KSD.
 
 Required evidence is:
 
@@ -248,7 +266,45 @@ A non-helper validates the same certificate and sequence rules before installing
 the new descriptors. Installation is a local transaction: validate, persist new
 metadata and any new share, then mark old state superseded.
 
-### 4.3 Conflicts and stale transitions
+### 4.3 Successor-state continuity
+
+Certificate validation checks both evidence and the exact permitted state
+change. For every non-genesis operation, the new RPD's `previous_rpd_hash` must
+equal the old RPD hash and the new KSD's base supergroup key must equal the old
+KSD's key. The new KSD must also satisfy every outer, inner, and public-share
+commitment invariant.
+
+The operation-specific rules are:
+
+- **Admin enrollment:** exactly one role is appended to the target group. Every
+  existing role, group policy, share epoch, outer and inner commitment, and
+  existing public share is unchanged. The new public share is the existing inner
+  polynomial evaluated at the new role's coordinate.
+- **Admin repair:** the old and new RPD/KSD pairs are identical.
+- **Group-local refresh:** roster and policy are unchanged. Only the target
+  group's share epoch, non-constant inner commitments, and public shares may
+  change. Its constant inner commitment, all other groups' commitments and
+  public shares, and all outer commitments are unchanged.
+- **Outer enrollment:** exactly one group is appended with share epoch 1. Every
+  existing group, role, epoch, outer and inner commitment, and public share is
+  unchanged.
+- **Outer rebuild:** only the target existing group's roster, inner threshold,
+  share epoch, non-constant inner commitments, and public shares may change. Its
+  constant inner commitment and every other group's roster, policy, epoch,
+  commitments, and public shares are unchanged. All outer commitments are
+  unchanged.
+- **General resharing:** roster, thresholds, and non-constant commitments may
+  change, subject to the epoch rules. The base supergroup key is unchanged.
+- **Full refresh:** roster and policy are unchanged; outer and inner
+  non-constant commitments and every public share may change. The base
+  supergroup key is unchanged.
+
+The RPD/KSD operation session identifier and descriptor hashes change as their
+canonical contents require; these are not independent authorization decisions.
+No group-local certificate can modify another group, and no certificate can
+replace the base supergroup key. Replacing X requires a new genesis DKG.
+
+### 4.4 Conflicts and stale transitions
 
 A valid certificate proves authorization, not uniqueness. A participant stores
 its accepted `(config_seq, RPD_hash, KSD_hash)` and accepts only a direct
@@ -288,9 +344,11 @@ world identity from unique host keys.
 
 ### 6.1 Host keys and freshness
 
-Each role has a unique secp256k1 host key pair. A host public key may not repeat
-within an RPD. Host signatures use the role's registered key and the operation's
-specified transcript hash.
+Each role has a unique secp256k1 host key pair. Host signatures are BIP340
+Schnorr signatures under the key's x-only public key. Consequently, no two roles
+in an RPD may have host public keys with the same x-coordinate, even if their
+compressed encodings differ in parity. Host signatures use the role's registered
+key and the operation- and purpose-specific transcript hash.
 
 Every DKG dealer and every signing nonce generator must provide fresh 32-byte
 cryptographically secure randomness. The library cannot detect all historical

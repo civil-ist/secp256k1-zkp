@@ -187,7 +187,8 @@ jobs:
       CHILLDKG: 'yes'
       ICEBERG: 'yes'
       PREFRACTAL: 'yes'
-      FROST_ENROLLMENT: 'yes', CONFEDERATION: 'yes'
+      FROST_ENROLLMENT: 'yes'
+      CONFEDERATION: 'yes'
       CC: ${{ matrix.cc }}
 
     steps:
@@ -229,7 +230,8 @@ jobs:
       CHILLDKG: 'yes'
       ICEBERG: 'yes'
       PREFRACTAL: 'yes'
-      FROST_ENROLLMENT: 'yes', CONFEDERATION: 'yes'
+      FROST_ENROLLMENT: 'yes'
+      CONFEDERATION: 'yes'
       CTIMETESTS: 'no'
 
     steps:
@@ -273,7 +275,8 @@ jobs:
       CHILLDKG: 'yes'
       ICEBERG: 'yes'
       PREFRACTAL: 'yes'
-      FROST_ENROLLMENT: 'yes', CONFEDERATION: 'yes'
+      FROST_ENROLLMENT: 'yes'
+      CONFEDERATION: 'yes'
       CTIMETESTS: 'no'
 
     steps:
@@ -308,7 +311,8 @@ jobs:
       CHILLDKG: 'yes'
       ICEBERG: 'yes'
       PREFRACTAL: 'yes'
-      FROST_ENROLLMENT: 'yes', CONFEDERATION: 'yes'
+      FROST_ENROLLMENT: 'yes'
+      CONFEDERATION: 'yes'
       CTIMETESTS: 'no'
       CC: ${{ matrix.cc }}
 
@@ -362,7 +366,8 @@ jobs:
       CHILLDKG: 'yes'
       ICEBERG: 'yes'
       PREFRACTAL: 'yes'
-      FROST_ENROLLMENT: 'yes', CONFEDERATION: 'yes'
+      FROST_ENROLLMENT: 'yes'
+      CONFEDERATION: 'yes'
       CTIMETESTS: 'no'
 
     steps:
@@ -421,7 +426,8 @@ jobs:
       CHILLDKG: 'yes'
       ICEBERG: 'yes'
       PREFRACTAL: 'yes'
-      FROST_ENROLLMENT: 'yes', CONFEDERATION: 'yes'
+      FROST_ENROLLMENT: 'yes'
+      CONFEDERATION: 'yes'
       CTIMETESTS: 'no'
       SECP256K1_TEST_ITERS: 2
 
@@ -464,7 +470,8 @@ jobs:
       CHILLDKG: 'yes'
       ICEBERG: 'yes'
       PREFRACTAL: 'yes'
-      FROST_ENROLLMENT: 'yes', CONFEDERATION: 'yes'
+      FROST_ENROLLMENT: 'yes'
+      CONFEDERATION: 'yes'
       CTIMETESTS: 'no'
       CFLAGS: '-fsanitize=undefined,address -g'
       UBSAN_OPTIONS: 'print_stacktrace=1:halt_on_error=1'
@@ -524,7 +531,8 @@ jobs:
       CHILLDKG: 'yes'
       ICEBERG: 'yes'
       PREFRACTAL: 'yes'
-      FROST_ENROLLMENT: 'yes', CONFEDERATION: 'yes'
+      FROST_ENROLLMENT: 'yes'
+      CONFEDERATION: 'yes'
       CC: ${{ matrix.cc }}
       SECP256K1_TEST_ITERS: 32
       ASM: 'no'
@@ -563,7 +571,8 @@ jobs:
       CHILLDKG: 'yes'
       ICEBERG: 'yes'
       PREFRACTAL: 'yes'
-      FROST_ENROLLMENT: 'yes', CONFEDERATION: 'yes'
+      FROST_ENROLLMENT: 'yes'
+      CONFEDERATION: 'yes'
       CTIMETESTS: 'no'
 
     strategy:
@@ -784,7 +793,8 @@ jobs:
       CHILLDKG: 'yes'
       ICEBERG: 'yes'
       PREFRACTAL: 'yes'
-      FROST_ENROLLMENT: 'yes', CONFEDERATION: 'yes'
+      FROST_ENROLLMENT: 'yes'
+      CONFEDERATION: 'yes'
 
     steps:
       - *CHECKOUT

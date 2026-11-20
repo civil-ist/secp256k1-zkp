@@ -1,8 +1,8 @@
 # Confederation module implementation plan
 
-**Status: in progress. M0 candidate artifacts and the remediated M1
-implementation are complete; M0's independent-review exit gate and M1
-remediation re-review remain open.** This plan implements
+**Status: in progress. M0 candidate artifacts are complete and M1 is accepted
+with limitations; M0 review remains open for DKG, the channel, Option A, and
+masking.** This plan implements
 the research design in `doc/nested-dkg.md` as a new experimental module. All
 protocol work remains subject to independent cryptographic and implementation
 review, and the resulting module must not be presented as production-ready.
@@ -948,6 +948,7 @@ Starting with the example deliverable in Phase 7, also run:
 
 ```bash
 ./build-confederation/bin/confederation_example
+```
 
 Also run the module's test target directly when supported:
 

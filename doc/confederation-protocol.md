@@ -213,7 +213,10 @@ A transition certificate contains:
 6. old and new `config_seq` and `outer_epoch`;
 7. old and new per-group epoch vectors, each containing every group ID in its
    corresponding RPD in ascending order and its `share_epoch_g` value;
-8. `hash32 operation_session_id`;
+8. `hash32 operation_session_id`, fresh for this operation and, for every
+   operation that installs a successor, equal to the new KSD's operation
+   session identifier. Admin repair installs no KSD, so its independent repair
+   session identifier need not match the unchanged KSD;
 9. `hash32 transcript_hash`;
 10. `hash32 attestation_ref`;
 11. ordered helper and recipient role arrays;
@@ -252,7 +255,8 @@ Required evidence is:
 
 - initial DKG: every role signs and acknowledges recovery;
 - admin enrollment: at least `t_g` old helpers sign and the target acknowledges;
-- admin repair: at least `t_g` old helpers sign and the target acknowledges;
+- admin repair: at least `t_g` old helpers other than the target sign and the
+  target acknowledges;
 - group-local refresh: at least `t_g` dealers sign and every current roster
   admin in that group acknowledges;
 - outer enrollment/rebuild: every old helper admin signs and every new or
@@ -274,6 +278,10 @@ RPD's `previous_rpd_hash` must equal the old RPD hash. Admin repair installs no
 successor and is exempt. For every non-genesis operation, the new KSD's base
 supergroup key must equal the old KSD's key. The new KSD must also satisfy every
 outer, inner, and public-share commitment invariant.
+
+The `attestation_ref` is part of roster/policy continuity: operations 1, 3, 4,
+5, and 7 cannot change it. Admin repair keeps it unchanged, and only general
+resharing may install a new attestation bundle.
 
 The operation-specific rules are:
 
@@ -311,15 +319,17 @@ A valid certificate proves authorization, not uniqueness. A participant stores
 its accepted `(config_seq, RPD_hash, KSD_hash)` and accepts only a direct
 successor of that state.
 
-Any different certificate for the same `config_seq`, or any different new
-RPD/KSD pair from the same predecessor, is a conflict. Conflicts must be
-rejected or quarantined for application consensus. Arrival order, signature
+For a non-repair transition, a conflict is a different new RPD/KSD pair from
+the same predecessor and `config_seq`. Different helper sets, signatures, or
+other evidence for the same successor are equivalent, not conflicts. Admin
+repairs install no successor and never conflict under this rule. Conflicts must
+be rejected or quarantined for application consensus. Arrival order, signature
 count, coordinator choice, and lexical hash order are not resolution rules.
 Two candidates seen before either is installed must both remain uninstalled
-pending resolution. `transition_conflicts` detects different complete
-certificate encodings with the same predecessor hashes and new `config_seq`;
-it does not replace full validation of either certificate. A certificate for a
-superseded predecessor is stale and cannot silently roll back state.
+pending resolution. `transition_conflicts` performs this successor-pair
+comparison without serializing the certificates; it does not replace full
+validation of either certificate. A certificate for a superseded predecessor is
+stale and cannot silently roll back state.
 
 ## 5. Access analysis and entity overlap
 

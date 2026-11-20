@@ -22,8 +22,9 @@ extern "C" {
  *  independence. RecoveryPackage encryption is a non-standard candidate.
  *
  *  The version 1 candidate protocol is specified in
- *  doc/confederation-protocol.md. M0 review and the M1 remediation re-review
- *  are still open; see src/modules/confederation/security.md.
+ *  doc/confederation-protocol.md. M1 is accepted with limitations. M0 review
+ *  remains open for DKG, the channel, Option A, and masking; see
+ *  src/modules/confederation/security.md.
  */
 #define SECP256K1_CONFEDERATION_VERSION 1
 #define SECP256K1_CONFEDERATION_MAX_GROUPS 64
@@ -198,9 +199,10 @@ SECP256K1_API size_t secp256k1_confederation_transition_serialized_size(
     const secp256k1_confederation_ksd *new_ksd
 ) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(5) SECP256K1_ARG_NONNULL(6);
 
-/** Return 1 when two structurally valid certificates have the same predecessor
- *  and new sequence number but different complete encodings. Callers must
- *  separately validate both certificates and quarantine conflicts. */
+/** Return 1 when two non-repair certificates have the same predecessor and new
+ *  sequence number but different successor RPD/KSD hashes. Equivalent evidence
+ *  for one successor is not a conflict. Callers must separately validate both
+ *  certificates and quarantine conflicts. */
 SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_transition_conflicts(
     const secp256k1_context *ctx,
     const secp256k1_confederation_transition *first,

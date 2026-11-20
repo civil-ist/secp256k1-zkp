@@ -552,7 +552,8 @@ static int secp256k1_confederation_transition_evidence_valid(const secp256k1_con
             return 0;
         }
         for (i = 0; i < t->helper_count; i++) {
-            if (t->helpers[i].group_id != target) {
+            if (t->helpers[i].group_id != target
+                    || (t->operation == 2 && t->helpers[i].admin_id == t->recipients[0].admin_id)) {
                 return 0;
             }
         }
@@ -610,7 +611,8 @@ int secp256k1_confederation_transition_validate(const secp256k1_context *ctx, co
     }
     if (!secp256k1_confederation_ksd_validate(ctx, new_ksd_pub, new_rpd_pub)
             || !secp256k1_confederation_epochs_match(new_rpd, t->new_epochs, t->new_epoch_count)
-            || secp256k1_memcmp_var(t->attestation_ref, new_rpd->attestation_ref, 32) != 0) {
+            || secp256k1_memcmp_var(t->attestation_ref, new_rpd->attestation_ref, 32) != 0
+            || (t->operation != 2 && secp256k1_memcmp_var(t->session_id, secp256k1_confederation_ksd_get(new_ksd_pub)->session_id, 32) != 0)) {
         return 0;
     }
     if (!secp256k1_confederation_rpd_hash(ctx, expected_rpd, new_rpd_pub)
@@ -749,17 +751,13 @@ size_t secp256k1_confederation_transition_serialized_size(const secp256k1_contex
 int secp256k1_confederation_transition_conflicts(const secp256k1_context *ctx, const secp256k1_confederation_transition *first, const secp256k1_confederation_transition *second) {
     const secp256k1_confederation_transition_internal *a = secp256k1_confederation_transition_get(first);
     const secp256k1_confederation_transition_internal *b = secp256k1_confederation_transition_get(second);
-    unsigned char a_encoded[SECP256K1_CONFEDERATION_TRANSITION_MAX_SIZE];
-    unsigned char b_encoded[SECP256K1_CONFEDERATION_TRANSITION_MAX_SIZE];
-    secp256k1_confederation_writer a_writer, b_writer;
-    size_t a_len, b_len;
     VERIFY_CHECK(ctx != NULL);
     ARG_CHECK(first != NULL);
     ARG_CHECK(second != NULL);
-    STATIC_ASSERT(SECP256K1_CONFEDERATION_TRANSITION_MAX_SIZE == 22304);
     if (a->magic != SECP256K1_CONFEDERATION_TRANSITION_STRUCT_MAGIC
             || b->magic != SECP256K1_CONFEDERATION_TRANSITION_STRUCT_MAGIC
             || a->operation > 7 || b->operation > 7
+            || a->operation == 2 || b->operation == 2
             || a->old_epoch_count > SECP256K1_CONFEDERATION_MAX_EPOCH_RECORDS
             || b->old_epoch_count > SECP256K1_CONFEDERATION_MAX_EPOCH_RECORDS
             || a->new_epoch_count > SECP256K1_CONFEDERATION_MAX_EPOCH_RECORDS
@@ -775,21 +773,8 @@ int secp256k1_confederation_transition_conflicts(const secp256k1_context *ctx, c
             || secp256k1_memcmp_var(a->old_ksd_hash, b->old_ksd_hash, 32) != 0) {
         return 0;
     }
-    if (secp256k1_memcmp_var(a->new_rpd_hash, b->new_rpd_hash, 32) != 0
-            || secp256k1_memcmp_var(a->new_ksd_hash, b->new_ksd_hash, 32) != 0) {
-        return 1;
-    }
-    a_writer.p = a_encoded;
-    a_writer.end = a_encoded + sizeof(a_encoded);
-    b_writer.p = b_encoded;
-    b_writer.end = b_encoded + sizeof(b_encoded);
-    if (!secp256k1_confederation_transition_write(a, &a_writer, 1)
-            || !secp256k1_confederation_transition_write(b, &b_writer, 1)) {
-        return 0;
-    }
-    a_len = (size_t)(a_writer.p - a_encoded);
-    b_len = (size_t)(b_writer.p - b_encoded);
-    return a_len != b_len || secp256k1_memcmp_var(a_encoded, b_encoded, a_len) != 0;
+    return secp256k1_memcmp_var(a->new_rpd_hash, b->new_rpd_hash, 32) != 0
+        || secp256k1_memcmp_var(a->new_ksd_hash, b->new_ksd_hash, 32) != 0;
 }
 
 int secp256k1_confederation_transition_check_successor(const secp256k1_context *ctx, const secp256k1_confederation_transition *transition, const secp256k1_confederation_rpd *current_rpd, const secp256k1_confederation_ksd *current_ksd) {

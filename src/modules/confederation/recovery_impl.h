@@ -178,9 +178,9 @@ int secp256k1_confederation_recovery_open(const secp256k1_context *ctx, secp256k
     }
     secp256k1_confederation_recovery_keys(ctx, enc_key, mac_key, hostseckey32, &package);
     secp256k1_confederation_recovery_mac(ctx, expected_tag, &package, mac_key);
-    SECP256K1_CHECKMEM_DEFINE(expected_tag, sizeof(expected_tag));
     {
         int tag_valid = secp256k1_confederation_recovery_tag_equal(expected_tag, package.tag);
+        secp256k1_declassify(ctx, &tag_valid, sizeof(tag_valid));
         secp256k1_memclear_explicit(expected_tag, sizeof(expected_tag));
         if (!tag_valid) {
             secp256k1_memclear_explicit(enc_key, sizeof(enc_key));
@@ -287,8 +287,8 @@ int secp256k1_confederation_recovery_parse(const secp256k1_context *ctx, secp256
         unsigned char enc_key[32], mac_key[32], expected_tag[32];
         secp256k1_confederation_recovery_keys(ctx, enc_key, mac_key, hostseckey32, package);
         secp256k1_confederation_recovery_mac(ctx, expected_tag, package, mac_key);
-        SECP256K1_CHECKMEM_DEFINE(expected_tag, sizeof(expected_tag));
         ret = secp256k1_confederation_recovery_tag_equal(expected_tag, package->tag);
+        secp256k1_declassify(ctx, &ret, sizeof(ret));
         secp256k1_memclear_explicit(expected_tag, sizeof(expected_tag));
         secp256k1_memclear_explicit(enc_key, sizeof(enc_key));
         secp256k1_memclear_explicit(mac_key, sizeof(mac_key));

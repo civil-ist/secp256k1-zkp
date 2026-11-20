@@ -30,7 +30,7 @@ static int secp256k1_confederation_hostpubkey_from_secret(const secp256k1_contex
     secp256k1_gej pubj;
     int valid;
     valid = secp256k1_scalar_set_b32_seckey(&secret, hostseckey32);
-    SECP256K1_CHECKMEM_DEFINE(&valid, sizeof(valid));
+    secp256k1_declassify(ctx, &valid, sizeof(valid));
     if (!valid) {
         secp256k1_scalar_clear(&secret);
         return 0;
@@ -50,9 +50,9 @@ static int secp256k1_confederation_host_matches_bytes(const secp256k1_context *c
             || !secp256k1_confederation_hostpubkey_from_secret(ctx, &expected, hostseckey32)) {
         return 0;
     }
-    SECP256K1_CHECKMEM_DEFINE(&expected, sizeof(expected));
+    secp256k1_declassify(ctx, &expected, sizeof(expected));
     secp256k1_eckey_pubkey_serialize33(&expected, encoded);
-    SECP256K1_CHECKMEM_DEFINE(encoded, sizeof(encoded));
+    secp256k1_declassify(ctx, encoded, sizeof(encoded));
     return secp256k1_memcmp_var(encoded, rpd->roles[index].host_pubkey, 33) == 0;
 }
 
@@ -61,7 +61,7 @@ static int secp256k1_confederation_scalar_matches_pubshare(const secp256k1_conte
     secp256k1_ge actual;
     secp256k1_gej actualj;
     int valid = secp256k1_scalar_set_b32_seckey(&scalar, scalar32);
-    SECP256K1_CHECKMEM_DEFINE(&valid, sizeof(valid));
+    secp256k1_declassify(ctx, &valid, sizeof(valid));
     if (!valid) {
         secp256k1_scalar_clear(&scalar);
         return 0;
@@ -70,7 +70,7 @@ static int secp256k1_confederation_scalar_matches_pubshare(const secp256k1_conte
     secp256k1_ge_set_gej(&actual, &actualj);
     secp256k1_scalar_clear(&scalar);
     secp256k1_gej_clear(&actualj);
-    SECP256K1_CHECKMEM_DEFINE(&actual, sizeof(actual));
+    secp256k1_declassify(ctx, &actual, sizeof(actual));
     return secp256k1_ge_eq_var(&actual, &ksd->pubshares[role_index]);
 }
 

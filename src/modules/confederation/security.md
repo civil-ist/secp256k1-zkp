@@ -1,9 +1,9 @@
 # Confederation security claims and review status
 
-**Status: M0 in progress. No independent security review has occurred.** The
-protocol candidate in `doc/confederation-protocol.md` and this claims document
-are research artifacts. There is no confederation C implementation, no audited
-security proof, and no production readiness claim.
+**Status: M0 candidate artifacts complete; independent review remains open.**
+The protocol candidate in `doc/confederation-protocol.md` and this claims
+document are research artifacts. There is no confederation C protocol
+implementation, no audited security proof, and no production readiness claim.
 
 This document separates expected algebraic properties from security claims that
 still require proof and review. Passing tests must not be used to upgrade these
@@ -186,15 +186,22 @@ added, it requires its own certificate rule and review.
 
 ## 5. Test evidence and its limits
 
-The following evidence is planned or under construction:
+The following candidate evidence has been generated:
 
-- independent Python algebraic and group-arithmetic vectors;
-- A/B/C nested DKG and A-and-B signing examples;
-- all `2^12 = 4,096` role coalitions for the masked group-enrollment regression;
-- an insecure unmasked reference demonstrating the original leak;
-- transition-conflict, stale-state, recovery, and rebind cases;
-- malformed message, coordinator fault, and secret-erasure tests;
-- constant-time tests under Valgrind once C protocol code exists.
+- `tools/test_vectors_confederation_generate.py` produces
+  `doc/confederation-vectors.json` and `src/modules/confederation/vectors.h`,
+  covering A/B/C nested DKG, channel investigation, Option A signing, and real
+  BIP340 verification;
+- `tools/confederation_coalition_check.py` produces
+  `doc/confederation-coalition-report.json`, covering all `2^12 = 4,096` role
+  coalitions for full masking, an insecure unmasked control, and overlap
+  availability metrics;
+- the unmasked control reports exactly 256 `learns_x` violations and additional
+  leaf/group-share violations, while full masking reports none;
+- transition-conflict, stale-state, recovery, and rebind cases are specified
+  for the C test suite but not yet implemented;
+- malformed-message, coordinator-fault, secret-erasure, and Valgrind
+  constant-time tests remain pending C protocol code.
 
 These tests can establish implementation correctness and regressions. They do
 not establish unforgeability, general malicious security, canonical consensus,
@@ -207,9 +214,9 @@ before M0 can exit.
 
 | Role | Current assignee | Status |
 | --- | --- | --- |
-| Protocol owner | Unassigned | Specification candidate written; reference model pending |
+| Protocol owner | Unassigned | Specification and independent reference model written |
 | Independent security reviewer | Unassigned | DKG, Option A, masking, channel, transitions, and recovery not reviewed |
-| Test owner | Unassigned | Python and coalition models not independently reviewed |
+| Test owner | Unassigned | Python vectors and coalition model generated; not independently reviewed |
 | Release owner | Unassigned | No merge or release decision |
 
 Work that may proceed at risk of rework while review is pending:

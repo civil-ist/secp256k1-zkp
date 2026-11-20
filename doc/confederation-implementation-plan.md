@@ -508,7 +508,8 @@ Define exactly:
 - old/new transitions, conflicts, and stale-state rejection;
 - abort, blame, and investigation semantics.
 
-Assign ownership explicitly:
+Assign ownership explicitly. Use `doc/confederation-review.md` for review
+intake, scoped decisions, findings, and authenticated sign-off records:
 
 - the **protocol owner** maintains the specification and reference model;
 - an **independent security reviewer** reviews DKG, Option A, masking, the

@@ -221,7 +221,9 @@ or production readiness.
 ## 6. Review roles and current status
 
 The release owner must record named individuals or organizations for every role
-before M0 can exit.
+before M0 can exit. The review intake, required decisions, reproduction steps,
+and sign-off record format are in `../../../doc/confederation-review.md`. That
+package currently contains no approvals.
 
 | Role | Current assignee | Status |
 | --- | --- | --- |

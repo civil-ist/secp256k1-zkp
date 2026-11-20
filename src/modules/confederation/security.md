@@ -8,6 +8,12 @@ access analysis, opaque shares, and recovery envelopes. It contains no DKG,
 signing, enrollment, refresh, or resharing implementation, no audited security
 proof, and no production readiness claim.
 
+An implementation review of the M1 code at commit `c0a54e3b` is recorded in
+`doc/confederation-review.md` section 8. Its decision is **changes required**:
+the transition validator must not gate installation of a new descriptor until
+findings F-01 and F-02 are fixed and re-reviewed. That review accepts no M0
+scope.
+
 This document separates expected algebraic properties from security claims that
 still require proof and review. Passing tests must not be used to upgrade these
 statements.
@@ -208,6 +214,9 @@ The following candidate evidence has been generated:
   `33972444`, including both verified and no-verify confederation runs;
 - the default build still excludes the experimental module and exports no
   confederation symbols;
+- the 2026-11-20 review reproduced the results above on commit `c0a54e3b`, and
+  found that Valgrind memcheck reports an uninitialised read in the access
+  analysis on the confederation test target (finding F-06);
 - malformed-message, coordinator-fault, secret-erasure, and Valgrind
   constant-time tests for the protocol state machines remain pending C protocol
   code.
@@ -223,14 +232,39 @@ or production readiness.
 The release owner must record named individuals or organizations for every role
 before M0 can exit. The review intake, required decisions, reproduction steps,
 and sign-off record format are in `../../../doc/confederation-review.md`. That
-package currently contains no approvals.
+package contains one implementation review, in its section 8, and no M0
+approvals.
 
 | Role | Current assignee | Status |
 | --- | --- | --- |
-| Protocol owner | Unassigned | Specification and independent reference model written |
-| Independent security reviewer | Unassigned | DKG, Option A, masking, channel, transitions, and recovery not reviewed |
-| Test owner | Unassigned | Python models and M1 C tests pass; not independently reviewed |
-| Release owner | Unassigned | No merge or release decision |
+| Protocol owner | Kgothatso Ngako | Specification and independent reference model written; review findings F-01 to F-05 and F-15 open against the transition rules |
+| Independent security reviewer | Claude (Claude Fable 5.2, AI model, Anthropic) | M1 implementation reviewed at `c0a54e3b`: transitions, access analysis, and tests require changes; descriptors, shares, and recovery envelopes accepted with limitations. DKG, Option A, masking, and channel not reviewed |
+| Test owner | Kgothatso Ngako | Python models and M1 C tests pass; Valgrind memcheck fails on the confederation target (F-06); coverage gaps listed in F-16 |
+| Release owner | Kgothatso Ngako | No merge or release decision |
+
+The independent security reviewer is an AI model assigned by the release owner.
+The review record states its independence relationship and leaves the question
+of whether that satisfies the M0 independence requirement to the release owner.
+
+### 6.1 Limitations from the 2026-11-20 implementation review
+
+These limitations apply to the M1 code until the corresponding findings are
+closed. They must be repeated in the experimental API documentation.
+
+1. `secp256k1_confederation_transition_validate` proves that the listed roles
+   signed. It does not prove that the successor state is a permitted change to
+   the predecessor, and for some inputs it does not enforce the helper quorum.
+   Do not install a descriptor on its result alone.
+2. The library is stateless. Rollback and conflict protection depend on the
+   accepted `(config_seq, RPD_hash, KSD_hash)` that the application stores.
+3. A descriptor object must not be shared between threads without external
+   locking, because serializing a KSD modifies it.
+4. Share and recovery functions need a context that supports secret-key
+   operations, and callers must clear output objects themselves on failure.
+5. Host-key uniqueness in an RPD does not imply distinct signing keys.
+6. Descriptor objects must come from the module's parsers.
+7. RecoveryPackage encryption is a non-standard construction and makes no
+   production authenticated-encryption claim.
 
 Work that may proceed at risk of rework while review is pending:
 

@@ -90,6 +90,13 @@ Confederation/recovery/mac
 `<operation>` is one of `dkg`, `outer-enroll-delta`, `outer-enroll-deal`,
 `refresh`, `reshare-delta`, or `reshare-deal`.
 
+Transition operation codes are: `dkg = 0`, `admin-enroll = 1`,
+`admin-repair = 2`, `group-refresh = 3`, `outer-enroll = 4`,
+`outer-rebuild = 5`, `reshare = 6`, and `full-refresh = 7`. Pad operation codes
+are: `dkg = 0`, `outer-enroll-delta = 10`, `outer-enroll-deal = 11`,
+`refresh = 12`, `reshare-delta = 13`, and `reshare-deal = 14`. All are encoded
+with `u32`.
+
 ## 3. Roster and key state
 
 ### 3.1 RosterPolicyDescriptor
@@ -433,6 +440,33 @@ least `t_g` roles. These sets remain fixed for the entire signing attempt.
 - the final session public key `Q`;
 - `S` and every `C_g` in canonical order;
 - the ordered session tweak sequence and its cache hash.
+
+Its exact encoding is:
+
+1. four ASCII bytes `CSGN`;
+2. `u32 protocol_version`;
+3. `hash32 signing_session_id`;
+4. `hash32 rpd_hash` and `hash32 ksd_hash`;
+5. `u64 config_seq` and `u64 outer_epoch`;
+6. a `u32 count` followed by `(u32 group_id, u64 share_epoch_g)` for every RPD
+   group in canonical order;
+7. `hash32 tweak_cache_hash`;
+8. `point33 Q`;
+9. a `u32 outer_count` followed by `outer_count` group IDs;
+10. a `u32 inner_count` followed by `(u32 group_id, u32 role_count, role_count
+    admin IDs)` for every selected group.
+
+A tweak sequence is encoded as `u32 count`, followed by `count` records of
+`scalar32 tweak` and `u8 is_xonly`.
+
+The canonical nonce transcript contains four ASCII bytes `CNON`, `u32
+protocol_version`, `u32 role_count`, and for every selected role in canonical
+order: `u32 group_id`, `u32 admin_id`, `point33 R1`, and `point33 R2`.
+
+The confirmation certificate contains four ASCII bytes `CCFM`, `u32
+protocol_version`, `hash32 confirmation_hash`, `u32 signature_count`, and for
+every selected role in canonical order: `u32 group_id`, `u32 admin_id`, and a
+64-byte BIP340 signature.
 
 The base key is the KSD's untweaked `X`. Start with:
 

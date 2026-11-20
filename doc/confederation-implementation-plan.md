@@ -115,6 +115,7 @@ tools/
 
 doc/
   nested-dkg.md
+  confederation-protocol.md
   confederation-implementation-plan.md
 ```
 
@@ -217,7 +218,7 @@ versioned objects with independent hashes.
 **RosterPolicyDescriptor (RPD)** exists before key generation and commits to:
 
 - protocol and serialization versions;
-- `config_seq` and `share_epoch`;
+- `config_seq`, `outer_epoch`, and every group's `share_epoch_g`;
 - previous RPD hash where applicable;
 - outer `T`, group count, and ordered group records;
 - inner `t_g`, admin counts, and ordered role records;
@@ -231,14 +232,18 @@ to:
 - the exact RPD hash;
 - the base supergroup public key and all outer and inner commitments;
 - public-share tables or a deterministic way to derive them;
-- the DKG or transition session identifier;
-- the transition-certificate hash;
-- current tweak state, while leaf shares remain untweaked.
+- the DKG or transition session identifier.
 
-The RPD hash binds DKG inputs. The KSD hash binds DKG outputs and signing state.
-DKG messages use the RPD hash and a fresh DKG session identifier, never a
+The transition certificate is an outer envelope and is deliberately **not**
+hashed into the KSD. The certificate binds the new RPD/KSD hashes, so including
+its own hash in the KSD would create a circular dependency.
+
+The RPD hash binds DKG inputs. The KSD hash binds DKG outputs and long-lived key
+state. DKG messages use the RPD hash and a fresh DKG session identifier, never a
 not-yet-existing KSD hash. Signing and later lifecycle operations bind both
-hashes, `config_seq`, and `share_epoch`.
+hashes, `config_seq`, `outer_epoch`, and the relevant `share_epoch_g`. Signing
+additionally binds the session's tweak sequence and its cache hash; tweak state
+is not persistent KSD configuration.
 
 Provide separate parse, serialize, validate, and hash helpers for each
 descriptor, plus `confederation_access_analyze` for minimum signing and minimum
@@ -259,26 +264,31 @@ The access-analysis result is only as reliable as the external attestation.
 
 ### 3.2 Sequence numbers and certified transitions
 
-Use two different sequence values, starting with `config_seq = 1` and
-`share_epoch = 1` after the initial DKG:
+Start with `config_seq = 1`, `outer_epoch = 1`, and `share_epoch_g = 1` for every
+group after the initial DKG. Use three different kinds of version:
 
 - `config_seq` increments on **every** accepted roster, policy, public-share,
-  group-membership, or tweak-state transition.
-- `share_epoch` increments exactly when an existing share is rotated or
-  replaced. Admin addition and outer-group addition need not increment it;
-  group-local refresh and general nested resharing do.
+  or group-membership transition. It is an expected sequence number, not proof
+  of a unique history.
+- `outer_epoch` increments when the outer polynomial is replaced, which
+  currently means general nested resharing or full nested zero-secret refresh.
+- `share_epoch_g` increments only when group `g`'s existing inner shares are
+  rotated or replaced. Admin addition and adding a new group do not increment
+  existing groups' values. A new group starts at 1; a whole-group rebuild
+  increments that group's value.
 
-Repair does not change either value. A repair response refers to the current
-`config_seq` and `share_epoch` but does not install a new descriptor. Initial
-DKG has no old descriptors; its transition certificate uses the canonical
-absent-old-state encoding and certifies the new RPD/KSD.
+Repair changes none of these values and does not install a new descriptor. A
+per-address tweak sequence is a signing-session input and changes none of them.
+Initial DKG has no old descriptors; its transition certificate uses the
+canonical absent-old-state encoding and initializes all three version values.
 
 Every descriptor transition requires an operation-specific
 **TransitionCertificate**. Its hash binds at least:
 
 - protocol version and operation;
 - old and new RPD and KSD hashes;
-- old and new `config_seq` and `share_epoch`;
+- old and new `config_seq`, `outer_epoch`, and the complete per-group epoch
+  vectors;
 - the operation session identifier and full transcript hash;
 - ordered helper and recipient role sets;
 - the attestation-reference hash.
@@ -290,15 +300,33 @@ Required signers and acknowledgments are:
 | Initial DKG | Every role in the non-robust initial ceremony signs; every role acknowledges recovery |
 | Inner admin enrollment | At least `t_g` old helpers sign; the new admin acknowledges |
 | Inner admin repair | At least `t_g` old helpers sign; the target acknowledges the operation, without a descriptor transition |
-| Group-local refresh | At least `t_g` dealers sign; every remaining admin in that group acknowledges the new share |
+| Group-local refresh | At least `t_g` dealers sign; every admin in the fixed current roster of that group acknowledges the new share |
 | Outer-group enrollment or rebuild | Every old helper admin signs; every admin in the new or rebuilt group acknowledges |
 | General nested resharing | Every old helper admin signs; every remaining admin in the new configuration acknowledges |
-| Tweak-state transition | Evidence required by the configuration's explicit governance policy |
+| Full nested zero-secret refresh | An authorized old outer/inner dealer coalition signs; every remaining admin acknowledges |
 
 The old helper admins in outer enrollment and general resharing must satisfy the
 old outer and inner thresholds. A non-helper accepts and installs a transition
 only after validating the complete certificate, the required signer sets, both
 descriptor hashes, and the sequence increments.
+
+A valid certificate proves authorization, not uniqueness. Two authorized sets
+can produce different valid certificates from the same old state. Therefore:
+
+- participants store the currently accepted `(config_seq, RPD hash, KSD hash)`;
+- a transition is accepted only as a direct successor of that exact state;
+- any different certificate for the same `config_seq`, or any different new
+  descriptor pair from the same predecessor, is a **conflict**;
+- do not resolve conflicts by arrival order, signature count, coordinator
+  choice, or lexical hash order. Reject or quarantine the conflict and invoke
+  the application's consensus or out-of-band governance mechanism;
+- a certificate for an already superseded predecessor is stale and cannot
+  silently roll back the accepted state.
+
+If one valid successor has already been installed, a conflicting successor is
+rejected and the conflict is surfaced. If two candidates are seen before any is
+installed, neither may be installed until the conflict is resolved. The module
+detects forks; it does not claim to provide canonical consensus.
 
 "Atomic install" means that the participant validates the certificate and then
 persists the new descriptors, share metadata, and any new secret share in one
@@ -306,7 +334,7 @@ transaction before marking old state superseded. It does not claim that the
 network provides atomic installation on every device. Required recipient
 acknowledgments are what prevents premature activation elsewhere.
 
-### 3.3 Opaque, versioned secret shares
+### 3.3 Opaque shares, recovery packages, and rebinding
 
 Do not return a bare 32-byte leaf share as the module's normal output. Define an
 opaque `secp256k1_confederation_share` containing:
@@ -314,7 +342,7 @@ opaque `secp256k1_confederation_share` containing:
 - object magic and version;
 - the owning `role_id`;
 - RPD and KSD hashes;
-- `config_seq` and `share_epoch`;
+- `config_seq`, `outer_epoch`, and the owning group's `share_epoch_g`;
 - the 32-byte secret scalar.
 
 The object must not be copied except through an explicitly documented secure
@@ -322,12 +350,41 @@ backup path, and it must be cleansed on destruction and failed parsing.
 Serialization, if provided, is secret data and needs the same metadata and
 validation.
 
+Provide an explicit `confederation_share_rebind` operation for valid old
+scalars. It authenticates the role's registered host key and checks the scalar
+against the expected public share in the target KSD before updating the RPD/KSD
+hashes and sequence metadata. A restored backup can therefore be rebound after
+an admin addition or another transition that left its polynomial unchanged.
+If the scalar does not match the target public share, or the role is absent,
+rebinding fails and new recovery material is required; old metadata alone can
+never activate a share.
+
+Every operation that creates a new share also returns a versioned
+**RecoveryPackage**, not just the initial DKG. This includes admin enrollment,
+outer-group enrollment, group-local refresh, whole-group rebuild, and general
+resharing. A package binds:
+
+- the role, RPD/KSD hashes, and all three version values;
+- the operation and transition session;
+- the expected public share and transition-certificate hash;
+- a fresh recovery nonce and an authenticated encryption of the opaque share
+  under the role's registered host key.
+
+Phase 0 must specify the recovery encryption and authentication scheme in a
+separate `Confederation/recovery` domain. Recovery does not reuse transport
+pads. On recovery, the package is accepted only if authentication succeeds and
+the recovered scalar matches the expected public share in the current KSD.
+`outer_epoch` identifies full outer replacements, while `share_epoch_g`
+identifies exactly which group's recovery packages have been superseded.
+Unchanged scalars may instead be rebound as above.
+
 Confederation wrappers may load the scalar internally to call
 `secp256k1_frost_nonce_gen` or the flat enrollment API, but must immediately
-re-wrap outputs with the current metadata. Public confederation signing calls
-reject stale, wrong-role, wrong-descriptor, and wrong-epoch shares. This makes
-standalone stock-FROST signing under `Y_g` and old/new share mixing unavailable
-by accident rather than merely forbidden in documentation.
+re-wrap outputs with the current metadata and issue a RecoveryPackage. Public
+confederation signing calls reject stale, wrong-role, wrong-descriptor, and
+wrong-epoch shares until a valid rebind has completed. This makes standalone
+stock-FROST signing under `Y_g` and old/new share mixing unavailable by
+accident rather than merely forbidden in documentation.
 
 ### 3.4 Size and memory policy
 
@@ -380,7 +437,7 @@ Each pad derivation must bind:
   `outer-enroll-delta`, `outer-enroll-deal`, `refresh`, `reshare-delta`, or
   `reshare-deal`;
 - the RPD hash and, once it exists, the KSD hash;
-- `config_seq` and `share_epoch`;
+- `config_seq`, `outer_epoch`, and the relevant `share_epoch_g`;
 - the fresh operation session identifier;
 - sender and recipient role IDs and their host public keys;
 - the dealer's fresh ephemeral public nonce;
@@ -388,10 +445,12 @@ Each pad derivation must bind:
 
 Every dealer supplies fresh 32-byte randomness and a fresh ephemeral nonce for
 each operation. Reusing an additive pad across two plaintexts would reveal their
-difference, so the implementation rejects nonce reuse and never derives two
-pads from the same static ECDH output without fresh nonce and context material.
-Self-recipient pads use the host secret and the same full context rather than a
-special unbound shortcut.
+difference. The full session and message context is what guarantees different
+pads across operations even if randomness is accidentally repeated; the library
+cannot reliably detect nonce reuse across all historical sessions. Fresh
+randomness remains mandatory, and the implementation rejects reuse within the
+state it can actually track. Self-recipient pads use the host secret and the
+same full context rather than a special unbound shortcut.
 
 Authentication is provided by host-key signatures and authenticated transport;
 the encryption layer provides confidentiality and context binding, not
@@ -425,13 +484,15 @@ check.
 
 ### Phase 0: Freeze the implementable protocol profile and security claims
 
-Before writing C protocol code, produce a normative specification from
-`doc/nested-dkg.md` and the separate `security.md` claims document.
+Before writing C protocol code, produce the normative specification
+`doc/confederation-protocol.md` from `doc/nested-dkg.md` and the separate
+`security.md` claims document.
 
 Define exactly:
 
 - RPD/KSD encodings and their independent hashes;
-- `config_seq`, `share_epoch`, and operation-specific transition certificates;
+- `config_seq`, `outer_epoch`, per-group `share_epoch_g`, and
+  operation-specific transition certificates, including conflict handling;
 - canonical integer, point, role, group, and message encodings;
 - all tagged-hash names and preimages;
 - the confidential channel, nonce generation, and every encryption-pad domain;
@@ -441,8 +502,10 @@ Define exactly:
 - summed-ciphertext happy-path verification and per-dealer investigation;
 - Option A confirmation-certificate format;
 - nonce and key parity rules and aggregate-nonce infinity behavior;
-- accumulator-only tweak behavior, with no share-level tweak mechanism;
-- old/new transitions and stale-state rejection;
+- accumulator-only tweak behavior as a signing-session input bound into
+  `D_sign`, with no share-level or persistent-descriptor tweak mechanism;
+- the authenticated recovery-envelope scheme and scalar-validation rebind rules;
+- old/new transitions, conflicts, and stale-state rejection;
 - abort, blame, and investigation semantics.
 
 Assign ownership explicitly:
@@ -453,6 +516,10 @@ Assign ownership explicitly:
 - a **test owner** independently checks the vector and coalition models;
 - the **release owner** decides whether documented limitations are acceptable
   for an experimental merge.
+
+Before M0 can exit, the release owner must record the named individuals or
+organizations filling these roles. Role descriptions without an identified
+independent reviewer do not satisfy the gate.
 
 Phase 0 review includes the initial DKG, not just Option A and masking. Later
 phases receive focused follow-up reviews before activation.
@@ -498,7 +565,12 @@ Add unit tests for:
 - `(4,4)`, `(3,3)`, and `(2,2)` overlap examples;
 - intentionally incorrect entity maps, demonstrating that the library cannot
   attest them;
-- valid and invalid transition signer sets and sequence increments.
+- valid and invalid transition signer sets and sequence increments;
+- two independently valid but conflicting certificates for the same
+  `config_seq`, including disjoint helper sets, proving that conflicts are
+  rejected or quarantined rather than resolved by arrival order;
+- backup recovery and rebind for unchanged scalars, and rejection for rotated
+  or removed roles.
 
 **Exit gate:**
 
@@ -529,8 +601,10 @@ Then implement the DKG flow:
 2. `dkg_coordinator_step1`
    - validate and aggregate messages;
    - sum encrypted evaluations per recipient;
-   - broadcast the aggregate and the full per-dealer ciphertext transcript
-     required for investigation and recovery.
+   - broadcast only the aggregate ciphertexts, public commitments, nonces, and
+     other data needed for happy-path verification and recovery. The full
+     per-dealer ciphertext matrix is retained by the coordinator for optional
+     investigation, not broadcast or included in recovery data.
 3. `dkg_participant_step2`
    - derive inner constant commitments only for the recipient's own group;
    - decrypt the summed ciphertext once using the sum of the dealer pads;
@@ -544,16 +618,20 @@ Then implement the DKG flow:
    - return only the caller's opaque, versioned share and authenticated public
      state.
 
-If aggregate verification fails, investigation decrypts each dealer evaluation
+If aggregate verification fails, the recipient requests an on-demand
+investigation message containing only its own per-dealer encrypted evaluations
+and partial public shares. Investigation decrypts each dealer evaluation
 separately for the recipient's own group and checks it against that dealer's
 partial public share. This attributes a bad dealer where possible and
 distinguishes dealer faults from inconsistent coordinator aggregation. The
 coordinator derives all groups' commitments for public outputs; recipients do
 not compute unrelated groups' per-dealer commitments on the happy path.
 
-Recovery reproduces only the recovering role's share and carries `config_seq`
-and `share_epoch`. Recovery data includes the encrypted per-dealer transcript
-and public nonces needed for this reconstruction.
+Recovery reproduces only the recovering role's share and carries `config_seq`,
+`outer_epoch`, and `share_epoch_g`. DKG recovery data contains aggregate
+commitments, summed ciphertexts, public nonces, and the certificate. It grows
+linearly with the role count, not quadratically. Every newly created share is
+also wrapped in the generic RecoveryPackage format for later lifecycle use.
 
 **Exit gate:**
 
@@ -605,24 +683,29 @@ Add `examples/confederation.c` that runs real DKG and signing calls for:
 
 Implement the tweak decision made in Phase 0:
 
-- retain untweaked leaf shares and base commitments;
-- carry `g`, `gacc`, and `tacc` in the KSD and signing session;
+- retain untweaked leaf shares, base commitments, RPD/KSD hashes, and share
+  metadata;
+- construct a tweak cache independently for each signing session, exactly as
+  address derivation may require a different tweak per address;
+- bind the complete ordered tweak sequence and resulting cache hash into
+  `D_sign` and the confirmation certificate;
 - apply `g*gacc` to the secret-share term and add `e*g*tacc` exactly once during
   outer aggregation;
-- use the same authenticated cache and tweak sequence everywhere;
-- issue and validate the governance-authorized tweak-state transition;
+- require every signer to use the same authenticated session tweak sequence;
 - cover both key parities and repeated tweak sequences.
 
-Do not add a second share-level tweak mechanism. Enrollment, refresh, and
-resharing continue to operate on the untweaked base key and shares.
+Do not add a second share-level tweak mechanism or a persistent tweak-state
+descriptor transition. Enrollment, refresh, and resharing continue to operate on
+the untweaked base key and shares, and no share rebind is needed merely because
+an application derives a new address.
 
 **Exit gate:**
 
 - Tweaked and untweaked signatures verify correctly for both key parities.
+- Two signing sessions can use different tweak sequences with the same opaque
+  long-lived share without changing its metadata.
 - Tweak mismatch and inconsistent tweak-cache attempts fail.
 - No tweak is applied twice at member, group, or outer aggregation.
-- Share metadata changes with the new KSD, while `share_epoch` remains
-  unchanged.
 
 ### Phase 5: Inner-admin enrollment, repair, and group-local refresh
 
@@ -645,10 +728,16 @@ Implement group-local zero-secret refresh in the same lifecycle phase:
 
 - require at least `t_g` old dealers;
 - add fresh zero-constant inner sharings;
-- preserve the outer polynomial, `y_g`, and X;
-- deliver the update to every remaining admin;
-- increment `share_epoch` and `config_seq`;
-- require every remaining admin's acknowledgment before activation.
+- preserve the outer polynomial, `y_g`, X, and the fixed current roster;
+- deliver the update to every admin in that roster;
+- increment only that group's `share_epoch_g` and the global `config_seq`, leaving
+  `outer_epoch` and other groups' share epochs unchanged;
+- require every roster admin's acknowledgment before activation.
+
+Group-local refresh cannot remove an admin: a missing or unacknowledged roster
+member aborts activation rather than creating a hole in the contiguous IDs.
+Removal is supported only through general resharing, which constructs a new
+contiguous roster.
 
 **Exit gate:**
 
@@ -660,8 +749,8 @@ Implement group-local zero-secret refresh in the same lifecycle phase:
   certificate evidence.
 - Group-local refresh needs only the inner `t_g` quorum, not an outer `T`
   coalition.
-- An admin who does not receive the refresh is explicitly excluded from the new
-  epoch.
+- Group-local refresh never creates a vacant ID or implicitly removes an admin;
+  removal uses general resharing with a new contiguous roster.
 
 ### Phase 6: Masked outer-group enrollment and whole-group repair
 
@@ -685,6 +774,12 @@ Then implement outer enrollment:
 7. Certify and atomically install the extended RPD/KSD.
 
 Use the same machinery for whole-group repair and membership replacement.
+Adding a group increments `config_seq`, leaves `outer_epoch` and every existing
+`share_epoch_g` unchanged, and initializes the new group's epoch to 1. A rebuild
+or membership replacement increments `config_seq` and that group's
+`share_epoch_g`, and every new share receives a RecoveryPackage. Unchanged
+scalars in other groups can be rebound to the new descriptors after public-share
+validation.
 
 The Phase 0 deliverable `tools/confederation_coalition_check.py` defines the
 coalition acceptance test explicitly:
@@ -696,9 +791,10 @@ coalition acceptance test explicitly:
 - require `learns_x(M) == authorized(M)` for every coalition;
 - require that no coalition derive an old leaf or group share beyond what its
   own shares already determine, including mixed old-helper/new-recipient roles;
-- run the same model against a test-only unmasked reference and require the
-  historical 256 violating coalitions to demonstrate that the checker has
-  teeth.
+- run the same model against a test-only unmasked reference and require exactly
+  256 `learns_x` violations, plus additional leaf-share violations, to
+  demonstrate that the checker has teeth. The 256 figure applies only to the
+  `learns_x` criterion, not to the broader leaf-share criterion.
 
 This is a regression model, not a general security proof.
 
@@ -712,7 +808,7 @@ This is a regression model, not a general security proof.
 - Incorrect delta commitments, masked sums, dealer evaluations, and final
   descriptors abort.
 
-### Phase 7: General nested resharing and full zero-secret refresh
+### Phase 7: General nested resharing and epoch transitions
 
 Reuse the masking engine for full nested resharing:
 
@@ -721,8 +817,9 @@ Reuse the masking engine for full nested resharing:
 - mask them inside the old helper set;
 - deal fresh outer and inner polynomials with masked column-sum constants;
 - verify X remains unchanged;
-- issue fresh shares to every remaining admin;
-- increment `share_epoch` and `config_seq`;
+- issue fresh shares and RecoveryPackages to every remaining admin;
+- increment `outer_epoch`, every affected group's `share_epoch_g`, and
+  `config_seq`;
 - issue and validate the transition certificate.
 
 Support:
@@ -733,9 +830,13 @@ Support:
 - inner and outer threshold changes;
 - group addition when rotating existing shares is acceptable.
 
-Implement full nested zero-secret refresh as the fixed-configuration
-specialization: outer and inner deltas have zero supergroup constant, and every
-remaining admin receives the update.
+Full nested zero-secret refresh is a separate optional optimization, not a
+specialization of weighted resharing and not required for the core lifecycle. If
+implemented later, its transition certificate uses the full-refresh row in the
+certificate table: an authorized old outer/inner dealer coalition signs and every
+remaining admin acknowledges. It increments `outer_epoch` and every refreshed
+group's `share_epoch_g`. Fixed-configuration rotation remains available through
+general resharing even if this optimization is never implemented.
 
 Add explicit old/new state handling:
 
@@ -814,7 +915,10 @@ The module's tests should cover at least:
 - the original unmasked section 9 attack as a test-only regression;
 - minimum signing and blocking sets under several entity maps;
 - repair attempts aimed at acquiring a second role;
-- valid and invalid operation-specific transition certificates;
+- valid and invalid operation-specific transition certificates, including two
+  conflicting valid certificates for the same `config_seq`;
+- backup recovery and metadata rebinding for unchanged scalars, plus rejection
+  for rotated, replaced, or removed roles;
 - invalid member partials, invalid group partials, and invalid final signatures;
 - maximum supported configuration sizes and arithmetic-overflow boundaries;
 - the separate all-of-three Prefractal multi-group integration.
@@ -881,7 +985,7 @@ To avoid an oversized review, land the work in this order:
 5. **M4:** accumulator-only tweak support.
 6. **M5:** inner enrollment, repair, and group-local refresh.
 7. **M6:** full-masked outer enrollment and coalition regressions.
-8. **M7:** general nested resharing and full zero-secret refresh.
+8. **M7:** general nested resharing and certified epoch transitions.
 9. **M8:** hardening, independent review, and experimental release.
 
 M3 is the first useful end-to-end prototype. M7 is the first functionally

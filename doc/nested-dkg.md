@@ -371,7 +371,8 @@ descriptor** exists before DKG and authenticates:
 - outer and inner thresholds, groups, coordinates, and participant roles;
 - participant `role_id` and externally attested `entity_id` values;
 - long-term host public keys and the attestation-reference hash;
-- `config_seq`, `share_epoch`, and protocol-domain information.
+- `config_seq`, `outer_epoch`, every group's `share_epoch_g`, and
+  protocol-domain information.
 
 A **key-state descriptor** is produced by DKG or a later transition and
 authenticates:
@@ -379,15 +380,22 @@ authenticates:
 - the exact roster/policy descriptor hash;
 - the supergroup public key and outer and inner aggregate commitments;
 - public-share tables or a deterministic way to derive them;
-- the DKG or transition session and certificate hashes;
-- any signing-time tweak accumulator state.
+- the DKG or transition session identifier.
+
+The transition certificate is an outer envelope and is not hashed into the
+key-state descriptor. Tweak state is a per-signing-session input, not persistent
+key-state configuration.
 
 DKG messages bind the roster/policy hash, which exists before any key output.
 Signing and lifecycle operations bind both hashes. `config_seq` increments on
-every accepted descriptor transition, while `share_epoch` increments only when
-an existing share is rotated or replaced. Operation-specific transition
+every accepted descriptor transition, `outer_epoch` increments when the outer
+polynomial is replaced, and `share_epoch_g` increments only when group `g`'s
+existing inner shares are rotated or replaced. Operation-specific transition
 certificates define which old helpers and new recipients must sign and
-acknowledge a transition before a non-helper accepts it. Authentication of
+acknowledge a transition before a non-helper accepts it. A certificate proves
+authorization, not uniqueness: conflicting certificates for the same
+`config_seq` or from the same predecessor must be rejected or quarantined for
+external consensus rather than selected by arrival order. Authentication of
 these descriptors must not depend circularly on the enrollment or resharing
 messages that they are intended to validate.
 
@@ -508,14 +516,15 @@ consistent with ChillDKG's non-robust design. Excluding a dealer after weighted
 contributions have been generated generally requires restarting with a new
 helper set and new weights.
 
-The implementation profile uses **only a signing-time tweak accumulator**.
+The implementation profile uses **only a signing-session tweak accumulator**.
 Leaf shares and the base outer and inner commitments remain untweaked, so DKG,
 enrollment, refresh, and resharing do not need a share-level tweak mechanism.
-The key-state descriptor carries the current tweak state. Signing multiplies the
-secret-share term by `g*gacc` and adds `e*g*tacc` exactly once during outer
-aggregation. Every participant must use the same authenticated tweak cache and
-sequence. The remaining specification work is the exact tweak derivation,
-transition authorization, transcript encoding, and BIP340 parity behavior.
+Each signing session supplies its own tweak cache and binds the ordered tweak
+sequence and cache hash into `D_sign` and the confirmation certificate. Signing
+multiplies the secret-share term by `g*gacc` and adds `e*g*tacc` exactly once
+during outer aggregation. Every participant must use the same authenticated
+session tweak cache and sequence. Different addresses may therefore use
+different tweaks without a descriptor transition or share-metadata rewrite.
 
 ### 5.2 Worked A/B/C nested DKG
 
@@ -549,8 +558,11 @@ configuration and its hash. The DKG then proceeds as follows:
 
 2. **The coordinator aggregates and broadcasts.** It checks message formats,
    collects the dealer commitments and encryption nonces, sums encrypted shares
-   per recipient, and broadcasts the aggregate and the full per-dealer
-   ciphertext transcript. The coordinator derives, for every dealer and group:
+   per recipient, and broadcasts only the aggregate ciphertexts, public
+   commitments, nonces, and recovery data required on the happy path. The
+   coordinator retains the per-dealer ciphertext matrix for optional on-demand
+   investigation; it is not broadcast or included in ordinary recovery data.
+   The coordinator derives, for every dealer and group:
 
    ```
    B_{d,g,0} = A_{d,0} + alpha_g * A_{d,1}
@@ -567,9 +579,9 @@ configuration and its hash. The DKG then proceeds as follows:
    s_{g,i} * G = B_{g,0} + beta_{g,i} * B_{g,1}
    ```
 
-   It keeps the decrypted `s_{g,i}`. If that aggregate check fails, an
-   investigation decrypts each dealer's evaluation separately for the same
-   group and checks:
+   It keeps the decrypted `s_{g,i}`. If that aggregate check fails, the
+   recipient requests an on-demand investigation message containing only its
+   own per-dealer encrypted evaluations and partial public shares, then checks:
 
    ```
    s_{d,g,i} * G
@@ -658,11 +670,12 @@ For either option, select:
 - one authenticated configuration descriptor and epoch.
 
 The canonical signer descriptor `D_sign` commits to the protocol version,
-session identifier, `X`, configuration-descriptor hash, epoch, `S`, every `C_g`,
-and every signer's identifiers and coordinates. The same outer and inner signer
-sets must be used in the nonce round and the signing round. If anyone leaves or
-any parameter changes, abort and restart with fresh nonces; do not sign with a
-proper subset of the nonce set.
+session identifier, `X`, RPD and KSD hashes, `config_seq`, `outer_epoch`, the
+complete per-group `share_epoch_g` vector, `S`, every `C_g`, every signer's
+identifiers and coordinates, and the ordered session tweak sequence and cache
+hash. The same outer and inner signer sets must be used in the nonce round and
+the signing round. If anyone leaves or any parameter changes, abort and restart
+with fresh nonces; do not sign with a proper subset of the nonce set.
 
 The formulas below assume no unapplied public tweak. `X` is the full current
 threshold point and `xonly(X)` is its BIP340 encoding. Define:
@@ -867,9 +880,10 @@ that the final signature is valid.
 
 To avoid revealing each group's inner signer set to the other groups, group `g`
 uses a group-local descriptor containing the protocol version, signing-session
-identifier, configuration-descriptor hash, epoch, outer signer set `S`, its own
-`C_g`, and `Y_g`. Unlike `D_sign`, it does not contain other groups' inner signer
-sets. The group derives:
+identifier, RPD and KSD hashes, `config_seq`, `outer_epoch`, its own
+`share_epoch_g`, the ordered session tweak sequence and cache hash, outer signer
+set `S`, its own `C_g`, and `Y_g`. Unlike `D_sign`, it does not contain other
+groups' inner signer sets. The group derives:
 
 ```
 b_g = H_"NestedFROST/groupcoef"(
@@ -877,8 +891,9 @@ b_g = H_"NestedFROST/groupcoef"(
       )
 ```
 
-The epoch and configuration are therefore bound into `b_g`, not merely the inner
-signer set and nonce. The group exports the ordinary-looking public nonce pair:
+The epochs, descriptors, and session tweak state are therefore bound into `b_g`,
+not merely the inner signer set and nonce. The group exports the
+ordinary-looking public nonce pair:
 
 ```
 (R^1_g, b_g * R^2_g)
@@ -889,7 +904,8 @@ The outer layer computes its coefficient over a similarly bound transcript:
 ```
 b_outer = H_"NestedFROST/outercoef"(
               protocol_version || signing_session_id
-            || configuration_descriptor_hash || epoch
+            || RPD_hash || KSD_hash || config_seq || outer_epoch
+            || per_group_share_epochs || session_tweak_cache_hash
             || ser(S) || ser(exported_aggregate_nonce)
             || xonly(X) || message
           )
@@ -981,10 +997,12 @@ would all change, so a new session is required.
 ### 6.5 Tweaks and why completed inner signatures do not aggregate
 
 For the selected accumulator-only tweak mechanism, replace `gamma` with the
-cache's `g*gacc` and add `e*g*tacc` exactly once during final aggregation. Every
-participant must use the same authenticated cache and tweak sequence. No
-share-level tweak is applied during DKG, enrollment, refresh, or resharing.
-This is a design requirement, not an implemented nested tweak API.
+session cache's `g*gacc` and add `e*g*tacc` exactly once during final
+aggregation. Every participant must use the same authenticated session cache and
+tweak sequence, bound into `D_sign` and the confirmation certificate. No
+share-level tweak or persistent descriptor transition is applied during DKG,
+enrollment, refresh, or resharing. This is a design requirement, not an
+implemented nested tweak API.
 
 A completed inner FROST signature uses `Y_g`, an inner challenge, and no outer
 `Lambda_g`. It cannot be fed into outer aggregation as a group partial. The
@@ -1118,19 +1136,25 @@ Because `Delta_f_g(0) = 0`:
 f'_g(0) = f_g(0) = y_g
 ```
 
-Every remaining admin must receive and apply the update:
+Every admin in the fixed current roster must receive and apply the update:
 
 ```
 s'_{g,i} = s_{g,i} + Delta_f_g(beta_{g,i})
 ```
 
 The `t_g` dealers are the refresh quorum, not the complete set of resulting
-shareholders. An admin who does not receive the update keeps an incompatible
-old share and is effectively cut out of the refreshed configuration. The outer
-polynomial, outer group share, and `X` remain unchanged. Only the inner
-coefficients and admin shares change.
+shareholders. A missing or unacknowledged roster admin aborts activation rather
+than creating a hole in the contiguous IDs. Group-local refresh therefore cannot
+remove an admin; removal requires general resharing with a new contiguous
+roster. The outer polynomial, outer group share, and `X` remain unchanged. Only
+the inner coefficients and admin shares change.
 
 ### 8.2 Full nested zero-secret refresh
+
+Full nested zero-refresh is a separate optional optimization, not a
+specialization of weighted general resharing. Its transition certificate
+requires an authorized old outer/inner dealer coalition and acknowledgment from
+every remaining admin.
 
 To refresh both levels, each dealer generates:
 
@@ -1586,18 +1610,29 @@ see `src/modules/chilldkg/chilldkg.md`. A nested protocol with similar recovery
 must define what happens to old recovery data at rotation. Indefinitely usable
 old recovery paths can undermine the intended proactive-security model.
 
+Opaque shares therefore carry RPD/KSD hashes, `config_seq`, `outer_epoch`, and
+the owning group's `share_epoch_g`. A restored scalar may be rebound to current
+metadata only after authenticating the registered host key and verifying the
+scalar against the expected public share in the current key-state descriptor.
+If it no longer matches, rebinding fails and new recovery material is required.
+Every share-creating operation—not just initial DKG—must issue an authenticated
+RecoveryPackage containing the encrypted opaque share, expected public share,
+role, descriptor hashes, operation, and version metadata. Per-group epochs
+identify which group's packages are stale, while `outer_epoch` identifies full
+outer replacements.
+
 ### 11.3 Configuration changes need atomic epochs
 
 Every participant should move atomically from:
 
 ```
-old descriptor hash + old epoch + old shares
+old RPD/KSD hashes + old version metadata + old shares
 ```
 
 to:
 
 ```
-new descriptor hash + new epoch + new shares
+new RPD/KSD hashes + new version metadata + new or rebound shares
 ```
 
 Only after the new result is certified should old shares be erased. Signing
@@ -1667,9 +1702,11 @@ A practical design can be divided into three lifecycle mechanisms:
    and inner or outer threshold changes. This preserves `X` while making old
    and new epochs cryptographically incompatible.
 
-A zero-secret refresh is an optional optimization for a fixed configuration. A
-new nested DKG is required only when the actual supergroup key must change,
-most importantly if `x` may be compromised.
+Group-local zero-secret refresh is part of the core lifecycle and operates on a
+fixed roster. Full nested zero-secret refresh is a separately certified optional
+optimization; general nested resharing already provides fixed-configuration
+rotation. A new nested DKG is required only when the actual supergroup key must
+change, most importantly if `x` may be compromised.
 
 Before implementation, the following should be specified and reviewed together:
 

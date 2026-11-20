@@ -1,10 +1,10 @@
 # Confederation module implementation plan
 
-**Status: proposed plan. No confederation implementation exists yet.** This plan
-implements the research design in `doc/nested-dkg.md` as a new experimental
-module. All protocol work remains subject to independent cryptographic and
-implementation review, and the resulting module must not be presented as
-production-ready.
+**Status: in progress. M0 candidate artifacts and the M1 implementation are
+complete; M0's independent-review exit gate remains open.** This plan implements
+the research design in `doc/nested-dkg.md` as a new experimental module. All
+protocol work remains subject to independent cryptographic and implementation
+review, and the resulting module must not be presented as production-ready.
 
 ## 1. Objective and implementation profile
 

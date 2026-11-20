@@ -1,9 +1,12 @@
 # Confederation security claims and review status
 
-**Status: M0 candidate artifacts complete; independent review remains open.**
-The protocol candidate in `doc/confederation-protocol.md` and this claims
-document are research artifacts. There is no confederation C protocol
-implementation, no audited security proof, and no production readiness claim.
+**Status: M0 candidate artifacts and the M1 implementation are complete;
+M0's independent-review exit gate remains open.** The protocol candidate in
+`doc/confederation-protocol.md` and this claims document are research artifacts.
+The C implementation is limited to build scaffolding, descriptors, transitions,
+access analysis, opaque shares, and recovery envelopes. It contains no DKG,
+signing, enrollment, refresh, or resharing implementation, no audited security
+proof, and no production readiness claim.
 
 This document separates expected algebraic properties from security claims that
 still require proof and review. Passing tests must not be used to upgrade these
@@ -198,10 +201,18 @@ The following candidate evidence has been generated:
   availability metrics;
 - the unmasked control reports exactly 256 `learns_x` violations and additional
   leaf/group-share violations, while full masking reports none;
-- transition-conflict, stale-state, recovery, and rebind cases are specified
-  for the C test suite but not yet implemented;
+- the C configuration suite covers canonical encodings, invalid transitions,
+  conflicting certificates, overlap access metrics, share rebinding, and
+  RecoveryPackage round trips, tamper rejection, and stale public shares;
+- all 458 CMake tests and all 10 Autotools test groups passed on commit
+  `33972444`, including both verified and no-verify confederation runs;
+- the default build still excludes the experimental module and exports no
+  confederation symbols;
 - malformed-message, coordinator-fault, secret-erasure, and Valgrind
-  constant-time tests remain pending C protocol code.
+  constant-time tests for the protocol state machines remain pending C protocol
+  code.
+
+These results are M1 implementation evidence, not final release-gate evidence.
 
 These tests can establish implementation correctness and regressions. They do
 not establish unforgeability, general malicious security, canonical consensus,
@@ -216,7 +227,7 @@ before M0 can exit.
 | --- | --- | --- |
 | Protocol owner | Unassigned | Specification and independent reference model written |
 | Independent security reviewer | Unassigned | DKG, Option A, masking, channel, transitions, and recovery not reviewed |
-| Test owner | Unassigned | Python vectors and coalition model generated; not independently reviewed |
+| Test owner | Unassigned | Python models and M1 C tests pass; not independently reviewed |
 | Release owner | Unassigned | No merge or release decision |
 
 Work that may proceed at risk of rework while review is pending:

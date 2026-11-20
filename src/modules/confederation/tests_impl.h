@@ -315,6 +315,14 @@ static void run_confederation_recovery_test(void) {
     CHECK(secp256k1_confederation_recovery_parse(CTX, &parsed, encoded, len, hostsec, &ksd, &rpd) == 0);
     encoded[SECP256K1_CONFEDERATION_RECOVERY_SIZE - 1] ^= 1;
     encoded[SECP256K1_CONFEDERATION_RECOVERY_SIZE - 33] ^= 1;
+    {
+        secp256k1_confederation_recovery_internal tampered = *secp256k1_confederation_recovery_get(&recovery);
+        unsigned char enc_key[32], mac_key[32], expected_tag[32];
+        tampered.ciphertext[31] ^= 1;
+        secp256k1_confederation_recovery_keys(CTX, enc_key, mac_key, hostsec, &tampered);
+        secp256k1_confederation_recovery_mac(CTX, expected_tag, &tampered, mac_key);
+        CHECK(secp256k1_memcmp_var(expected_tag, tampered.tag, 32) != 0);
+    }
     CHECK(secp256k1_confederation_recovery_parse(CTX, &parsed, encoded, len, hostsec, &ksd, &rpd) == 0);
 
     confederation_test_make_enrollment(&rpd, &ksd, &new_rpd, &new_ksd, &cert);

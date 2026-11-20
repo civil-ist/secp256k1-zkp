@@ -39,12 +39,15 @@ static void secp256k1_confederation_recovery_mac(const secp256k1_context *ctx, u
     secp256k1_confederation_writer writer;
     unsigned char encoded[SECP256K1_CONFEDERATION_RECOVERY_SIZE];
     secp256k1_hmac_sha256 hmac;
+    int ret;
     memset(copy.tag, 0, 32);
     writer.p = encoded;
     writer.end = encoded + sizeof(encoded);
-    VERIFY_CHECK(secp256k1_confederation_recovery_write(&copy, &writer, 0) == 1);
+    ret = secp256k1_confederation_recovery_write(&copy, &writer, 0);
+    VERIFY_CHECK(ret == 1);
+    (void)ret;
     secp256k1_hmac_sha256_initialize(secp256k1_get_hash_context(ctx), &hmac, mac_key, 32);
-    secp256k1_hmac_sha256_write(secp256k1_get_hash_context(ctx), &hmac, encoded, (size_t)(writer.p - encoded));
+    secp256k1_hmac_sha256_write(secp256k1_get_hash_context(ctx), &hmac, encoded, SECP256K1_CONFEDERATION_RECOVERY_SIZE);
     secp256k1_hmac_sha256_finalize(secp256k1_get_hash_context(ctx), &hmac, out32);
     secp256k1_hmac_sha256_clear(&hmac);
     secp256k1_memclear_explicit(encoded, sizeof(encoded));

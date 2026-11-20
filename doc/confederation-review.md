@@ -1,12 +1,10 @@
 # Confederation independent review package
 
-**Status: a reviewer is assigned. The section 10 re-review (2026-11-21) closes
-14 of the 16 section 8 findings and accepts the remediated M1 implementation
-with limitations. F-06 is still open, F-14 is closed in part, and five new
-Low findings (F-17 to F-21) are recorded. One M0 scope, transitions and
-recovery, is accepted with limitations, and the release owner accepted that
-decision on 2026-11-21 (section 11.1). The other four M0 scopes are
-unreviewed, M0 has not exited, and no signed sign-off has been recorded.**
+**Status: a reviewer is assigned. The section 10 re-review accepts M1 and one
+M0 scope with limitations. Remediation for its open F-06 correction and new
+F-17 through F-21 findings is recorded in section 12 and awaits reviewer
+confirmation; the section 10 decisions are unchanged. The other four M0 scopes
+are unreviewed, M0 has not exited, and no signed sign-off has been recorded.**
 This document is an intake
 and acceptance record
 for the gates in `src/modules/confederation/security.md`. Blank, unchecked, or
@@ -207,6 +205,9 @@ marking M0 complete. Completed records:
   independence, and no other M0 scope.
 - [Section 11](#11-release-owner-decisions): the release owner's acceptance of
   the section 10 M0 decision, 2026-11-21. It is not an M0 exit.
+- [Section 12](#12-re-review-remediation-record-reviewer-closure-pending):
+  protocol-owner remediation for F-06 and F-17 through F-21. This is not a
+  revised review decision.
 
 ## 7. Later implementation reviews
 
@@ -992,3 +993,36 @@ ruling is an informed one.
   from the reviewer's own commits to this document and to `security.md`. The
   reviewer cannot tell from the repository whether an AI model helped write
   the reviewed specification, code, or tests.
+
+
+## 12. Re-review remediation record (reviewer closure pending)
+
+The protocol owner records the following resolutions of the open correction and
+new findings in section 10.4. These entries do not revise the section 10
+acceptance decisions or mark any finding closed. The reviewer must confirm each
+resolution before the corresponding limitation is removed permanently.
+
+| Finding | Resolving commit or commits | Remediation and regression evidence | Reviewer closure |
+| --- | --- | --- | --- |
+| F-06 | `699dd928` | Access analysis tests `entity_mask`, so only representative slots written in the current coalition iteration are compared. Both verified and no-verify module tests pass under MemorySanitizer with clang 18, `-O1`, and assembly disabled. | Pending |
+| F-17 | `699dd928` | Admin repair rejects every helper list containing the target. Positive tests use two other share holders; a self-helper certificate is rejected, and two different valid repairs do not conflict. Protocol 4.2 states the rule. | Pending |
+| F-18 | `699dd928` | Conflicts require the same predecessor and new sequence number but different successor RPD/KSD hashes. Repairs are excluded, equivalent evidence for one successor returns 0, a different successor returns 1, and no 44.6 KB serialization buffers remain. | Pending |
+| F-19 | `699dd928` | All raw memory-check annotations are replaced with `secp256k1_declassify`. Only public validation results and comparison results are declassified; expected authentication tags are not. Constant-time success and failure paths pass. | Pending |
+| F-20 | `699dd928` | Protocol 4.3 documents attestation continuity; descriptor-installing operations match fresh new-KSD session IDs while repair uses an independent session; enrollment and lifecycle fixtures use fresh IDs; the example fence and status lines are corrected; all ten malformed block-level CI entries are fixed and the workflow parses as YAML. | Pending |
+| F-21 | `80b6fbdf` | Operations 2 to 7 each reject a rule-breaking successor. A reshare changes group count, outer and inner thresholds, attestation reference, and commitments. Constant-time tests cover bad scalar, wrong host, and tampered package failures. MemorySanitizer commands are now part of section 5. | Pending |
+
+Verification on the remediation code through `80b6fbdf`:
+
+- 468 of 468 CMake tests and all 10 Autotools test groups passed.
+- AddressSanitizer/UBSan and MemorySanitizer confederation targets passed.
+- Valgrind memcheck and the constant-time binary passed with success and failure
+  paths covered.
+- Independent transition-certificate vectors, the DKG/Option A/BIP340 model,
+  and all 4,096 coalition cases passed without generated-file drift.
+- CI workflow YAML parsed successfully.
+- The default build exported zero confederation symbols; the experimental build
+  exported the same 26 declared functions.
+
+Reviewer confirmation is pending for every row. These checks do not review the
+initial DKG, confidential channel, Option A signing, or full masking, and they
+do not unblock Phase 2.

@@ -16,8 +16,9 @@ The re-review at commit `1bc51f05`, in section 10 of that document, closes 14
 of its 16 findings and changes the decision to **accepted with limitations**.
 The transition validator now enforces the quorum and continuity rules and may
 gate installation of a descriptor in experimental use, under the limitations
-in section 6.1 below. Finding F-06 is still open, F-14 is closed in part, and
-five new Low findings (F-17 to F-21) are recorded. The re-review accepts one M0
+in section 6.1 below. Remediation for F-06 and the five new Low findings
+(F-17 to F-21) is recorded in section 12 and awaits reviewer confirmation.
+F-14 remains an accepted documented limitation. The re-review accepts one M0
 scope, transitions and recovery, with limitations. The release owner accepted
 that decision on 2026-11-21 (review package section 11.1). The other four M0
 scopes are unreviewed, so M0 has not exited.
@@ -220,20 +221,15 @@ The following candidate evidence has been generated:
   operation, malicious successor states, disjoint-coalition conflicts, maximum
   configurations, overlap access metrics, share rebinding, and RecoveryPackage
   round trips, tamper rejection, and stale public shares;
-- all 466 CMake tests and all 10 Autotools test groups passed on commit
-  `a67f7d32`, including both verified and no-verify confederation runs;
-- AddressSanitizer/UBSan confederation targets, Valgrind memcheck, and the
-  Valgrind constant-time harness covering shares and recovery all passed;
+- all 468 CMake tests and all 10 Autotools test groups passed on commit
+  `80b6fbdf`, including both verified and no-verify confederation runs;
+- AddressSanitizer/UBSan, MemorySanitizer, and Valgrind memcheck confederation
+  targets passed. The Valgrind constant-time harness covers success and failure
+  paths for shares and recovery, with context-gated declassification only;
 - the default build exports no confederation symbols; the experimental build
   exports the 26 declared functions;
-- the 2026-11-21 re-review reproduced every result above on commit `1bc51f05`.
-  It also ran the module tests under MemorySanitizer, where
-  `run_confederation_access_test` fails with a read of an uninitialised value
-  in the access analysis (finding F-06, remaining part). Valgrind memcheck
-  does not report it;
-- because share and recovery code marks values public with the raw
-  memory-check macro (finding F-19), the memcheck result says less about
-  those two files than about the rest of the module;
+- the F-06 and F-17 through F-21 remediation is recorded in review-package
+  section 12 and awaits reviewer confirmation;
 - malformed-message, coordinator-fault, and secret-erasure tests for the
   unimplemented protocol state machines remain pending later phases.
 
@@ -249,16 +245,17 @@ The release owner must record named individuals or organizations for every role
 before M0 can exit. The review intake, required decisions, reproduction steps,
 and sign-off record format are in `../../../doc/confederation-review.md`. That
 package contains the implementation review in its section 8, the owner's
-remediation record in section 9, the re-review in section 10, and the release
-owner's decisions in section 11. Section 10 accepts one M0 scope with
+remediation record in section 9, the re-review in section 10, the release
+owner's decisions in section 11, and the latest remediation record in section
+12. Section 10 accepts one M0 scope with
 limitations, and section 11.1 records the release owner's acceptance of that
 decision. No signed approval exists.
 
 | Role | Current assignee | Status |
 | --- | --- | --- |
-| Protocol owner | Kgothatso Ngako | Specification and reference model written; F-01 to F-05 and F-15 closed by the re-review. Open against the protocol: F-17 (repair helpers), F-18 (conflict rule), F-20 (attestation and session-identifier rules) |
-| Independent security reviewer | Claude (Claude Fable 5.2, AI model, Anthropic) | M1 implementation reviewed at `c0a54e3b` and re-reviewed at `1bc51f05`: accepted with limitations; access analysis still requires a change (F-06). Transitions and recovery accepted with limitations. DKG, Option A, masking, and channel not reviewed |
-| Test owner | Kgothatso Ngako | Models, full M1 C tests, memcheck, and constant-time harness pass; F-16 closed. MemorySanitizer fails the access test (F-06); remaining gaps are listed in F-19 and F-21 |
+| Protocol owner | Kgothatso Ngako | Specification and reference model written; F-06 and F-17 through F-21 remediation recorded through `80b6fbdf` and awaiting reviewer confirmation |
+| Independent security reviewer | Claude (Claude Fable 5.2, AI model, Anthropic) | M1 accepted with limitations at `1bc51f05`; re-review remediation has not been re-reviewed. Transitions and recovery accepted with limitations. DKG, Option A, masking, and channel not reviewed |
+| Test owner | Kgothatso Ngako | Models, full M1 C tests, MemorySanitizer, memcheck, and success/failure constant-time harness pass; independent closure of F-21 remains pending |
 | Release owner | Kgothatso Ngako | Accepted the re-review's decision on transitions and recovery on 2026-11-21, and with it the AI reviewer's independence for that scope (review package section 11.1). No M0 exit, merge, or release decision |
 
 The independent security reviewer is an AI model assigned by the release owner.
@@ -269,11 +266,11 @@ The release owner accepted it for the transitions and recovery scope on
 the confidential channel, Option A signing, and full masking are unreviewed,
 and the reviewer has accepted none of them.
 
-### 6.1 Limitations from the 2026-11-21 re-review
+### 6.1 Current limitations after the re-review remediation
 
-These limitations apply to the M1 code at `1bc51f05`. They are the enforceable
-limitations of the "accepted with limitations" decisions in the review package,
-and they must be repeated in the experimental API documentation.
+The F-06 and F-17 through F-21 changes await reviewer confirmation. The
+remaining enforceable limitations of the accepted-with-limitations decisions
+are repeated in the experimental API documentation.
 
 1. `secp256k1_confederation_transition_validate` checks who signed and that the
    successor is a change the protocol permits for that operation. It does not
@@ -284,26 +281,23 @@ and they must be repeated in the experimental API documentation.
    `transition_check_successor` and `transition_validate`, and quarantine a
    second valid certificate that names a different successor of the same
    state. The library provides no consensus or automatic fork resolution.
-3. Until finding F-18 is resolved, a result of 1 from `transition_conflicts`
-   does not by itself show a fork. It is also returned for two certificates
-   that install the same successor and for two admin repairs in the same state.
-4. Until finding F-17 is resolved, an admin-repair certificate does not show
-   that `t_g` share holders other than the target took part.
-5. `secp256k1_confederation_access_analyze` returns correct values but has an
-   open defect (finding F-06).
-6. Opaque objects are specific to one build of the library, must come from the
+3. `transition_conflicts` compares successor RPD/KSD hashes for non-repair
+   certificates. The caller must fully validate both certificates and
+   quarantine different valid successors; equivalent evidence for one successor
+   is not a conflict.
+4. Opaque objects are specific to one build of the library, must come from the
    module's parsers, and rely on the struct-access assumption documented in the
    public header. They are not stable across library versions or ABIs.
-7. Share and recovery functions require a context that supports secret-key
+5. Share and recovery functions require a context that supports secret-key
    operations. This is enforced with an illegal-argument callback.
-8. Host-key uniqueness is by x-coordinate. It does not establish distinct
+6. Host-key uniqueness is by x-coordinate. It does not establish distinct
    people, entities, or group independence.
-9. RecoveryPackage encryption is a non-standard construction and makes no
+7. RecoveryPackage encryption is a non-standard construction and makes no
    production authenticated-encryption claim. `recovery_issue` cannot check
    that the transition hash it is given belongs to a validated certificate.
-10. The decisions are a reading of the code and specification by an AI
-    reviewer at one commit. No security proof exists, and no human
-    cryptographer or second reviewer has confirmed them.
+8. The decisions are a reading of the code and specification by an AI reviewer
+   at one commit. No security proof exists, and no human cryptographer or second
+   reviewer has confirmed them.
 
 Work that may proceed at risk of rework while review is pending:
 

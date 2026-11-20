@@ -15,9 +15,15 @@ extern "C" {
  *  This module is under active design and review. It is not secure or stable,
  *  and MUST NOT be used in production or to protect anything of value.
  *
+ *  The library is stateless: applications must persist accepted descriptor
+ *  hashes, reject stale successors, and quarantine conflicting certificates.
+ *  Share and recovery calls require a context with secret-key support. Opaque
+ *  objects are build-specific, and host-key uniqueness does not attest entity
+ *  independence. RecoveryPackage encryption is a non-standard candidate.
+ *
  *  The version 1 candidate protocol is specified in
- *  doc/confederation-protocol.md. Its independent security review is still
- *  open; see src/modules/confederation/security.md.
+ *  doc/confederation-protocol.md. M0 review and the M1 remediation re-review
+ *  are still open; see src/modules/confederation/security.md.
  */
 #define SECP256K1_CONFEDERATION_VERSION 1
 #define SECP256K1_CONFEDERATION_MAX_GROUPS 64

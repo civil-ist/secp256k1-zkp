@@ -1,7 +1,8 @@
 # Confederation security claims and review status
 
-**Status: M0 candidate artifacts and the M1 implementation are complete;
-M0's independent-review exit gate remains open.** The protocol candidate in
+**Status: M0 candidate artifacts and the remediated M1 implementation are
+complete; M0's independent-review exit gate and M1 remediation re-review remain
+open.** The protocol candidate in
 `doc/confederation-protocol.md` and this claims document are research artifacts.
 The C implementation is limited to build scaffolding, descriptors, transitions,
 access analysis, opaque shares, and recovery envelopes. It contains no DKG,
@@ -207,19 +208,18 @@ The following candidate evidence has been generated:
   availability metrics;
 - the unmasked control reports exactly 256 `learns_x` violations and additional
   leaf/group-share violations, while full masking reports none;
-- the C configuration suite covers canonical encodings, invalid transitions,
-  conflicting certificates, overlap access metrics, share rebinding, and
-  RecoveryPackage round trips, tamper rejection, and stale public shares;
-- all 458 CMake tests and all 10 Autotools test groups passed on commit
-  `33972444`, including both verified and no-verify confederation runs;
-- the default build still excludes the experimental module and exports no
-  confederation symbols;
-- the 2026-11-20 review reproduced the results above on commit `c0a54e3b`, and
-  found that Valgrind memcheck reports an uninitialised read in the access
-  analysis on the confederation test target (finding F-06);
-- malformed-message, coordinator-fault, secret-erasure, and Valgrind
-  constant-time tests for the protocol state machines remain pending C protocol
-  code.
+- the C configuration suite covers canonical encodings, every transition
+  operation, malicious successor states, disjoint-coalition conflicts, maximum
+  configurations, overlap access metrics, share rebinding, and RecoveryPackage
+  round trips, tamper rejection, and stale public shares;
+- all 466 CMake tests and all 10 Autotools test groups passed on commit
+  `a67f7d32`, including both verified and no-verify confederation runs;
+- AddressSanitizer/UBSan confederation targets, Valgrind memcheck, and the
+  Valgrind constant-time harness covering shares and recovery all passed;
+- the default build exports no confederation symbols; the experimental build
+  exports the 26 declared functions;
+- malformed-message, coordinator-fault, and secret-erasure tests for the
+  unimplemented protocol state machines remain pending later phases.
 
 These results are M1 implementation evidence, not final release-gate evidence.
 
@@ -237,32 +237,35 @@ approvals.
 
 | Role | Current assignee | Status |
 | --- | --- | --- |
-| Protocol owner | Kgothatso Ngako | Specification and independent reference model written; review findings F-01 to F-05 and F-15 open against the transition rules |
-| Independent security reviewer | Claude (Claude Fable 5.2, AI model, Anthropic) | M1 implementation reviewed at `c0a54e3b`: transitions, access analysis, and tests require changes; descriptors, shares, and recovery envelopes accepted with limitations. DKG, Option A, masking, and channel not reviewed |
-| Test owner | Kgothatso Ngako | Python models and M1 C tests pass; Valgrind memcheck fails on the confederation target (F-06); coverage gaps listed in F-16 |
+| Protocol owner | Kgothatso Ngako | Specification and reference model written; F-01 to F-16 remediation recorded in the review package and awaiting reviewer confirmation |
+| Independent security reviewer | Claude (Claude Fable 5.2, AI model, Anthropic) | M1 implementation reviewed at `c0a54e3b`; remediation through `a67f7d32` has not been re-reviewed. DKG, Option A, masking, and channel not reviewed |
+| Test owner | Kgothatso Ngako | Models, full M1 C tests, memcheck, and constant-time harness pass; independent closure of F-16 remains pending |
 | Release owner | Kgothatso Ngako | No merge or release decision |
 
 The independent security reviewer is an AI model assigned by the release owner.
 The review record states its independence relationship and leaves the question
 of whether that satisfies the M0 independence requirement to the release owner.
 
-### 6.1 Limitations from the 2026-11-20 implementation review
+### 6.1 Current limitations after remediation
 
-These limitations apply to the M1 code until the corresponding findings are
-closed. They must be repeated in the experimental API documentation.
+The implementation addresses F-01 to F-16 as recorded in the review package,
+but the reviewer has not confirmed closure. The remaining limitations are:
 
-1. `secp256k1_confederation_transition_validate` proves that the listed roles
-   signed. It does not prove that the successor state is a permitted change to
-   the predecessor, and for some inputs it does not enforce the helper quorum.
-   Do not install a descriptor on its result alone.
-2. The library is stateless. Rollback and conflict protection depend on the
-   accepted `(config_seq, RPD_hash, KSD_hash)` that the application stores.
-3. A descriptor object must not be shared between threads without external
-   locking, because serializing a KSD modifies it.
-4. Share and recovery functions need a context that supports secret-key
-   operations, and callers must clear output objects themselves on failure.
-5. Host-key uniqueness in an RPD does not imply distinct signing keys.
-6. Descriptor objects must come from the module's parsers.
+1. Transition authorization and continuity remediation has not been
+   re-reviewed. The original review decisions do not constitute approval of the
+   changed validator or specification.
+2. The library is stateless. Rollback protection depends on the accepted
+   `(config_seq, RPD_hash, KSD_hash)` that the application stores.
+3. `transition_conflicts` compares structurally valid certificate encodings;
+   callers must fully validate both certificates and quarantine conflicts. The
+   library does not provide consensus or automatic fork resolution.
+4. Opaque representations are build-specific and rely on the documented
+   aligned-union/internal-struct implementation assumption. They are not stable
+   across library versions or ABIs.
+5. Share and recovery functions require a context that supports secret-key
+   operations; this is enforced with an illegal-argument callback.
+6. X-only host-key uniqueness is enforced, but it does not establish distinct
+   people, entities, or group independence.
 7. RecoveryPackage encryption is a non-standard construction and makes no
    production authenticated-encryption claim.
 

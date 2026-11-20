@@ -1,7 +1,8 @@
 # Confederation module implementation plan
 
-**Status: in progress. M0 candidate artifacts and the M1 implementation are
-complete; M0's independent-review exit gate remains open.** This plan implements
+**Status: in progress. M0 candidate artifacts and the remediated M1
+implementation are complete; M0's independent-review exit gate and M1
+remediation re-review remain open.** This plan implements
 the research design in `doc/nested-dkg.md` as a new experimental module. All
 protocol work remains subject to independent cryptographic and implementation
 review, and the resulting module must not be presented as production-ready.

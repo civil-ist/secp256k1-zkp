@@ -1,8 +1,8 @@
 # Confederation independent review package
 
-**Status: a reviewer is assigned and one implementation review is recorded in
-section 8. That review requires changes; no M0 scope has been accepted and no
-sign-off has been recorded.** This document is an intake and acceptance record
+**Status: a reviewer is assigned. The section 8 implementation review requires
+changes; remediation is recorded in section 9 but has not been re-reviewed. No
+M0 scope has been accepted and no sign-off has been recorded.** This document is an intake and acceptance record
 for the gates in `src/modules/confederation/security.md`. Blank, unchecked, or
 "unreviewed" records must not be interpreted as approval.
 
@@ -167,6 +167,8 @@ marking M0 complete. Completed records:
 - [Section 8](#8-implementation-review-of-the-m1-module-2026-11-20):
   implementation review of the M1 module, 2026-11-20. Decision: changes
   required. It accepts no M0 scope.
+- [Section 9](#9-remediation-record-reviewer-closure-pending): per-finding
+  remediation and verification evidence. This is not a revised review decision.
 
 ## 7. Later implementation reviews
 
@@ -536,3 +538,45 @@ No record exists for initial DKG, the confidential channel, Option A signing,
 or full masking. The protocol owner must record the resolving commit for each
 finding, and the reviewer must confirm closure, before any decision above is
 revised.
+
+
+## 9. Remediation record (reviewer closure pending)
+
+The protocol owner records the following resolutions. These entries do not
+revise any decision in section 8 and do not mark any finding closed. The
+reviewer must inspect the cited commits and confirm closure individually.
+
+| Finding | Resolving commit or commits | Remediation and regression evidence | Reviewer closure |
+| --- | --- | --- | --- |
+| F-01 | `b4879343` | Old-roster group bounds precede helper thresholds; a validly signed rebuild targeting an absent old group is rejected. | Pending |
+| F-02 | `b4879343` | Per-operation successor continuity covers RPD links, X, rosters, epochs, commitments, and existing public shares. Validly signed unauthorized role, epoch, predecessor, and X changes are rejected; every operation also has a positive test. | Pending |
+| F-03 | `b4879343` | Genesis checks old zero counters and empty epochs, new descriptor counters, absent predecessor, and unit share epochs. A non-genesis old counter is rejected. | Pending |
+| F-04 | `b4879343` | Authorization and acknowledgment use distinct purpose- and role-bound BIP340 messages. Reusing a same-role authorization as an acknowledgment fails. | Pending |
+| F-05 | `b4879343` | RPD validation enforces x-only host-key uniqueness. Same-x opposite-parity and cross-group duplicates are rejected. | Pending |
+| F-06 | `89ec7476` | Access analysis compares only slots populated in the current coalition. Valgrind memcheck passes the confederation target. | Pending |
+| F-07 | `89ec7476` | Point serialization uses local copies in descriptors and recovery. A byte-for-byte test proves KSD hashing/serialization does not modify its input. | Pending |
+| F-08 | `89ec7476` | Share wrap/validate/rebind and recovery issue/open require generator-capable contexts; five illegal-context tests pass. | Pending |
+| F-09 | `b4879343`, `a67f7d32` | The exact 3,872-byte unsigned maximum is defined and statically checked; maximum-count hashing and a 64-group/128-role configuration pass. | Pending |
+| F-10 | `b4879343`, `a67f7d32` | Outer enrollment checks the new group bound before epoch indexing; a 64-group boundary regression passes. | Pending |
+| F-11 | `89ec7476`, `a67f7d32` | Recovery tags use constant-time comparison and computed tags are cleansed. The share/recovery constant-time harness passes under Valgrind. | Pending |
+| F-12 | `89ec7476` | All four parsers return zeroed invalid objects on failure; share/recovery outputs are cleared, and successor checks reject failed parses. | Pending |
+| F-13 | `89ec7476` | Descriptor validation precedes role/public-share access, and role counts are bounded before summation. Oversized counts fail safely. | Pending |
+| F-14 | `89ec7476` | Compile-time size assertions cover every opaque internal type. The aligned-union/internal-struct representation assumption and lack of ABI stability are explicitly documented; this remains a limitation rather than a strict-aliasing proof. | Pending |
+| F-15 | `9007e4d9`, `a67f7d32` | Epoch vectors match the specification; recovery parsing needs no unused descriptors; operation/hash contexts are checked; size helpers and fault codes exist; example commands are phase-gated; public non-null annotations compile without these warnings. | Pending |
+| F-16 | `a67f7d32` | Tests cover operations 0 to 7, removed roles, duplicate hosts, maximum descriptors, valid disjoint-coalition conflicts, failure outputs, and share/recovery constant-time behavior. | Pending |
+
+Verification on the remediation code at `a67f7d32`:
+
+- 466 of 466 CMake tests passed, including verified and no-verify module tests.
+- All 10 Autotools test groups passed with the implementation-plan flags.
+- AddressSanitizer/UBSan confederation targets passed without reports.
+- Valgrind memcheck passed `noverify_tests --target=confederation`.
+- Valgrind passed `ctime_tests`, including share wrap/validate/rebind and
+  recovery issue/serialize/parse/open with secret inputs marked undefined.
+- The Python DKG/Option A/BIP340 model and all 4,096 coalition cases passed;
+  regenerated vectors and reports had no diff.
+- The default build exported zero confederation symbols. The experimental build
+  exported the 26 declared API functions.
+
+The reviewer's confirmation is pending for every row. Passing these checks is
+not independent approval and does not unblock any unreviewed M0 scope.

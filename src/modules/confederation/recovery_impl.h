@@ -54,6 +54,18 @@ static void secp256k1_confederation_recovery_mac(const secp256k1_context *ctx, u
     secp256k1_memclear_explicit(&copy, sizeof(copy));
 }
 
+static int secp256k1_confederation_recovery_tag_equal(const unsigned char *expected, const unsigned char *actual) {
+    unsigned char difference[32];
+    size_t i;
+    int ret;
+    for (i = 0; i < 32; i++) {
+        difference[i] = expected[i] ^ actual[i];
+    }
+    ret = secp256k1_is_zero_array(difference, sizeof(difference));
+    secp256k1_memclear_explicit(difference, sizeof(difference));
+    return ret;
+}
+
 static void secp256k1_confederation_recovery_derive(const secp256k1_context *ctx, const char *tag, const unsigned char *master, const char *label, unsigned char *out32) {
     unsigned char input[64];
     size_t label_len = strlen(label);
@@ -106,12 +118,13 @@ int secp256k1_confederation_recovery_issue(const secp256k1_context *ctx, secp256
     ARG_CHECK(rpd != NULL);
     ARG_CHECK(transition_hash32 != NULL);
     ARG_CHECK(recovery_nonce32 != NULL);
+    ARG_CHECK(secp256k1_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx));
+    memset(out, 0, sizeof(*out));
     if (!secp256k1_confederation_share_validate(ctx, share, ksd, rpd)
             || !secp256k1_confederation_role_index(rpd_internal, share_internal->role, &index)
             || !secp256k1_confederation_host_matches_bytes(ctx, rpd_internal, share_internal->role, hostseckey32)) {
         return 0;
     }
-    memset(out, 0, sizeof(*out));
     recovery->magic = SECP256K1_CONFEDERATION_RECOVERY_STRUCT_MAGIC;
     recovery->role = share_internal->role;
     memcpy(recovery->rpd_hash, share_internal->rpd_hash, 32);
@@ -121,7 +134,10 @@ int secp256k1_confederation_recovery_issue(const secp256k1_context *ctx, secp256
     recovery->share_epoch = share_internal->share_epoch;
     recovery->operation = operation;
     memcpy(recovery->transition_hash, transition_hash32, 32);
-    secp256k1_eckey_pubkey_serialize33((secp256k1_ge *)&secp256k1_confederation_ksd_get(ksd)->pubshares[index], recovery->expected_pubshare);
+    {
+        secp256k1_ge pubshare = secp256k1_confederation_ksd_get(ksd)->pubshares[index];
+        secp256k1_eckey_pubkey_serialize33(&pubshare, recovery->expected_pubshare);
+    }
     memcpy(recovery->nonce, recovery_nonce32, 32);
     secp256k1_confederation_recovery_keys(ctx, enc_key, mac_key, hostseckey32, recovery);
     {
@@ -150,18 +166,28 @@ int secp256k1_confederation_recovery_open(const secp256k1_context *ctx, secp256k
     ARG_CHECK(hostseckey32 != NULL);
     ARG_CHECK(current_ksd != NULL);
     ARG_CHECK(current_rpd != NULL);
+    ARG_CHECK(secp256k1_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx));
+    memset(out, 0, sizeof(*out));
     if (package.magic != SECP256K1_CONFEDERATION_RECOVERY_STRUCT_MAGIC
+            || !secp256k1_confederation_ksd_validate(ctx, current_ksd, current_rpd)
             || !secp256k1_confederation_role_index(rpd, package.role, &index)) {
         return 0;
     }
     secp256k1_confederation_recovery_keys(ctx, enc_key, mac_key, hostseckey32, &package);
     secp256k1_confederation_recovery_mac(ctx, expected_tag, &package, mac_key);
-    if (secp256k1_memcmp_var(expected_tag, package.tag, 32) != 0) {
-        secp256k1_memclear_explicit(enc_key, sizeof(enc_key));
-        secp256k1_memclear_explicit(mac_key, sizeof(mac_key));
-        return 0;
+    {
+        int tag_valid = secp256k1_confederation_recovery_tag_equal(expected_tag, package.tag);
+        secp256k1_memclear_explicit(expected_tag, sizeof(expected_tag));
+        if (!tag_valid) {
+            secp256k1_memclear_explicit(enc_key, sizeof(enc_key));
+            secp256k1_memclear_explicit(mac_key, sizeof(mac_key));
+            return 0;
+        }
     }
-    secp256k1_eckey_pubkey_serialize33((secp256k1_ge *)&secp256k1_confederation_ksd_get(current_ksd)->pubshares[index], expected_pubshare);
+    {
+        secp256k1_ge pubshare = secp256k1_confederation_ksd_get(current_ksd)->pubshares[index];
+        secp256k1_eckey_pubkey_serialize33(&pubshare, expected_pubshare);
+    }
     if (secp256k1_memcmp_var(expected_pubshare, package.expected_pubshare, 33) != 0
             || !secp256k1_confederation_host_matches_bytes(ctx, rpd, package.role, hostseckey32)) {
         secp256k1_memclear_explicit(enc_key, sizeof(enc_key));
@@ -179,7 +205,6 @@ int secp256k1_confederation_recovery_open(const secp256k1_context *ctx, secp256k
     }
     secp256k1_memclear_explicit(enc_key, sizeof(enc_key));
     secp256k1_memclear_explicit(mac_key, sizeof(mac_key));
-    secp256k1_memclear_explicit(expected_tag, sizeof(expected_tag));
     if (!secp256k1_confederation_share_wrap(ctx, out, package.role.group_id, package.role.admin_id, plaintext, current_ksd, current_rpd)) {
         secp256k1_memclear_explicit(plaintext, sizeof(plaintext));
         return 0;
@@ -214,23 +239,24 @@ int secp256k1_confederation_recovery_parse(const secp256k1_context *ctx, secp256
     secp256k1_confederation_reader reader;
     secp256k1_confederation_recovery_internal *package = secp256k1_confederation_recovery_mut(out);
     uint32_t version;
+    int ret = 0;
     VERIFY_CHECK(ctx != NULL);
     ARG_CHECK(out != NULL);
     ARG_CHECK(in != NULL);
     ARG_CHECK(hostseckey32 != NULL);
     ARG_CHECK(current_ksd != NULL);
     ARG_CHECK(current_rpd != NULL);
-    if (inlen != SECP256K1_CONFEDERATION_RECOVERY_SIZE) {
-            return 0;
-    }
     memset(out, 0, sizeof(*out));
+    if (inlen != SECP256K1_CONFEDERATION_RECOVERY_SIZE) {
+        goto fail;
+    }
     reader.p = in + 4;
     reader.end = in + inlen;
     package->magic = SECP256K1_CONFEDERATION_RECOVERY_STRUCT_MAGIC;
 
     if (memcmp(in, "CREC", 4) != 0
             || !secp256k1_confederation_read_u32(&reader, &version)) {
-        return 0;
+        goto fail;
     }
     if (version != SECP256K1_CONFEDERATION_DESCRIPTOR_VERSION
             || !secp256k1_confederation_read_role(&reader, &package->role)
@@ -244,17 +270,25 @@ int secp256k1_confederation_recovery_parse(const secp256k1_context *ctx, secp256
             || !secp256k1_confederation_read(&reader, package->expected_pubshare, 33)
             || !secp256k1_confederation_read(&reader, package->nonce, 32)
             || !secp256k1_confederation_read(&reader, package->ciphertext, 32)
-            || !secp256k1_confederation_read(&reader, package->tag, 32)) {
-        return 0;
+            || !secp256k1_confederation_read(&reader, package->tag, 32)
+            || reader.p != reader.end) {
+        goto fail;
     }
     {
         unsigned char enc_key[32], mac_key[32], expected_tag[32];
         secp256k1_confederation_recovery_keys(ctx, enc_key, mac_key, hostseckey32, package);
         secp256k1_confederation_recovery_mac(ctx, expected_tag, package, mac_key);
+        ret = secp256k1_confederation_recovery_tag_equal(expected_tag, package->tag);
+        secp256k1_memclear_explicit(expected_tag, sizeof(expected_tag));
         secp256k1_memclear_explicit(enc_key, sizeof(enc_key));
         secp256k1_memclear_explicit(mac_key, sizeof(mac_key));
-        return secp256k1_memcmp_var(expected_tag, package->tag, 32) == 0;
     }
+    if (ret) {
+        return 1;
+    }
+fail:
+    memset(out, 0, sizeof(*out));
+    return 0;
 }
 
 #endif /* SECP256K1_MODULE_CONFEDERATION_RECOVERY_IMPL_H */

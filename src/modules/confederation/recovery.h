@@ -28,10 +28,12 @@ typedef struct {
 } secp256k1_confederation_recovery_internal;
 
 static secp256k1_confederation_recovery_internal *secp256k1_confederation_recovery_mut(secp256k1_confederation_recovery *recovery) {
+    STATIC_ASSERT(sizeof(secp256k1_confederation_recovery_internal) <= sizeof(secp256k1_confederation_recovery));
     return (secp256k1_confederation_recovery_internal *)(void *)recovery->data;
 }
 
 static const secp256k1_confederation_recovery_internal *secp256k1_confederation_recovery_get(const secp256k1_confederation_recovery *recovery) {
+    STATIC_ASSERT(sizeof(secp256k1_confederation_recovery_internal) <= sizeof(secp256k1_confederation_recovery));
     return (const secp256k1_confederation_recovery_internal *)(const void *)recovery->data;
 }
 

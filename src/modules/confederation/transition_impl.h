@@ -666,7 +666,7 @@ int secp256k1_confederation_transition_parse(const secp256k1_context *ctx, secp2
     reader.end = in + inlen;
     t->magic = SECP256K1_CONFEDERATION_TRANSITION_STRUCT_MAGIC;
     if (inlen < 4 || memcmp(in, "CTRN", 4) != 0) {
-        return 0;
+        goto fail;
     }
     reader.p = in + 4;
     if (!secp256k1_confederation_read_u32(&reader, &version)
@@ -688,21 +688,25 @@ int secp256k1_confederation_transition_parse(const secp256k1_context *ctx, secp2
             || !secp256k1_confederation_read_roles(&reader, t->helpers, &t->helper_count)
             || !secp256k1_confederation_read_roles(&reader, t->recipients, &t->recipient_count)
             || !secp256k1_confederation_read_u32(&reader, &t->signature_count)) {
-        return 0;
+        goto fail;
     }
     if (t->signature_count > SECP256K1_CONFEDERATION_MAX_SIGNATURES) {
-        return 0;
+        goto fail;
     }
     for (i = 0; i < t->signature_count; i++) {
         if (!secp256k1_confederation_read_role(&reader, &t->signatures[i].role)
                 || !secp256k1_confederation_read(&reader, t->signatures[i].signature, 64)) {
-            return 0;
+            goto fail;
         }
     }
-    if (reader.p != reader.end) {
-        return 0;
+    if (reader.p != reader.end
+            || !secp256k1_confederation_transition_validate(ctx, out, old_rpd, old_ksd, new_rpd, new_ksd)) {
+        goto fail;
     }
-    return secp256k1_confederation_transition_validate(ctx, out, old_rpd, old_ksd, new_rpd, new_ksd);
+    return 1;
+fail:
+    memset(out, 0, sizeof(*out));
+    return 0;
 }
 
 int secp256k1_confederation_transition_serialize(const secp256k1_context *ctx, unsigned char *out, size_t *outlen, const secp256k1_confederation_transition *transition, const secp256k1_confederation_rpd *old_rpd, const secp256k1_confederation_ksd *old_ksd, const secp256k1_confederation_rpd *new_rpd, const secp256k1_confederation_ksd *new_ksd) {
@@ -738,6 +742,15 @@ int secp256k1_confederation_transition_check_successor(const secp256k1_context *
     ARG_CHECK(transition != NULL);
     ARG_CHECK(current_rpd != NULL);
     ARG_CHECK(current_ksd != NULL);
+    if (t->magic != SECP256K1_CONFEDERATION_TRANSITION_STRUCT_MAGIC
+            || t->operation > 7
+            || t->old_epoch_count > SECP256K1_CONFEDERATION_MAX_EPOCH_RECORDS
+            || t->new_epoch_count > SECP256K1_CONFEDERATION_MAX_EPOCH_RECORDS
+            || t->helper_count > SECP256K1_CONFEDERATION_MAX_ROLES
+            || t->recipient_count > SECP256K1_CONFEDERATION_MAX_ROLES
+            || t->signature_count > SECP256K1_CONFEDERATION_MAX_SIGNATURES) {
+        return 0;
+    }
     if (!secp256k1_confederation_rpd_hash(ctx, expected_rpd, current_rpd)
             || !secp256k1_confederation_ksd_hash(ctx, expected_ksd, current_ksd, current_rpd)) {
         return 0;

@@ -84,8 +84,9 @@ static int secp256k1_confederation_write_u64(secp256k1_confederation_writer *wri
 }
 
 static int secp256k1_confederation_write_point(secp256k1_confederation_writer *writer, const secp256k1_ge *point) {
+    secp256k1_ge copy = *point;
     unsigned char buf[33];
-    secp256k1_eckey_pubkey_serialize33((secp256k1_ge *)point, buf);
+    secp256k1_eckey_pubkey_serialize33(&copy, buf);
     return secp256k1_confederation_write(writer, buf, sizeof(buf));
 }
 
@@ -120,18 +121,22 @@ static uint32_t secp256k1_confederation_rpd_role_count(const secp256k1_confedera
 }
 
 static secp256k1_confederation_rpd_internal *secp256k1_confederation_rpd_mut(secp256k1_confederation_rpd *rpd) {
+    STATIC_ASSERT(sizeof(secp256k1_confederation_rpd_internal) <= sizeof(secp256k1_confederation_rpd));
     return (secp256k1_confederation_rpd_internal *)(void *)rpd->data;
 }
 
 static const secp256k1_confederation_rpd_internal *secp256k1_confederation_rpd_get(const secp256k1_confederation_rpd *rpd) {
+    STATIC_ASSERT(sizeof(secp256k1_confederation_rpd_internal) <= sizeof(secp256k1_confederation_rpd));
     return (const secp256k1_confederation_rpd_internal *)(const void *)rpd->data;
 }
 
 static secp256k1_confederation_ksd_internal *secp256k1_confederation_ksd_mut(secp256k1_confederation_ksd *ksd) {
+    STATIC_ASSERT(sizeof(secp256k1_confederation_ksd_internal) <= sizeof(secp256k1_confederation_ksd));
     return (secp256k1_confederation_ksd_internal *)(void *)ksd->data;
 }
 
 static const secp256k1_confederation_ksd_internal *secp256k1_confederation_ksd_get(const secp256k1_confederation_ksd *ksd) {
+    STATIC_ASSERT(sizeof(secp256k1_confederation_ksd_internal) <= sizeof(secp256k1_confederation_ksd));
     return (const secp256k1_confederation_ksd_internal *)(const void *)ksd->data;
 }
 
@@ -150,8 +155,14 @@ int secp256k1_confederation_rpd_validate(const secp256k1_context *ctx, const sec
             || rpd->threshold > rpd->n_groups) {
         return 0;
     }
-    total_roles = secp256k1_confederation_rpd_role_count(rpd);
-    if (total_roles == 0 || total_roles > SECP256K1_CONFEDERATION_MAX_ROLES) {
+    total_roles = 0;
+    for (i = 0; i < rpd->n_groups; i++) {
+        if (rpd->groups[i].n_roles > SECP256K1_CONFEDERATION_MAX_ROLES - total_roles) {
+            return 0;
+        }
+        total_roles += rpd->groups[i].n_roles;
+    }
+    if (total_roles == 0) {
         return 0;
     }
     for (i = 0; i < rpd->n_groups; i++) {
@@ -229,7 +240,7 @@ int secp256k1_confederation_rpd_parse(const secp256k1_context *ctx, secp256k1_co
     reader.end = in + inlen;
     rpd->magic = SECP256K1_CONFEDERATION_RPD_STRUCT_MAGIC;
     if (inlen < 4 || memcmp(in, "CRPD", 4) != 0) {
-        return 0;
+        goto fail;
     }
     reader.p = in + 4;
     if (!secp256k1_confederation_read_u32(&reader, &version)
@@ -240,10 +251,10 @@ int secp256k1_confederation_rpd_parse(const secp256k1_context *ctx, secp256k1_co
             || !secp256k1_confederation_read_u32(&reader, &rpd->threshold)
             || !secp256k1_confederation_read_u32(&reader, &rpd->n_groups)
             || !secp256k1_confederation_read(&reader, rpd->attestation_ref, 32)) {
-        return 0;
+        goto fail;
     }
     if (rpd->n_groups > SECP256K1_CONFEDERATION_MAX_GROUPS) {
-        return 0;
+        goto fail;
     }
     for (i = 0; i < rpd->n_groups; i++) {
         secp256k1_confederation_group *group = &rpd->groups[i];
@@ -251,11 +262,11 @@ int secp256k1_confederation_rpd_parse(const secp256k1_context *ctx, secp256k1_co
                 || !secp256k1_confederation_read_u64(&reader, &group->share_epoch)
                 || !secp256k1_confederation_read_u32(&reader, &group->threshold)
                 || !secp256k1_confederation_read_u32(&reader, &group->n_roles)) {
-            return 0;
+            goto fail;
         }
         if (group->n_roles > SECP256K1_CONFEDERATION_MAX_ROLES
                 || role_index > SECP256K1_CONFEDERATION_MAX_ROLES - group->n_roles) {
-            return 0;
+            goto fail;
         }
         for (j = 0; j < group->n_roles; j++) {
             secp256k1_confederation_role *role = &rpd->roles[role_index + j];
@@ -263,15 +274,19 @@ int secp256k1_confederation_rpd_parse(const secp256k1_context *ctx, secp256k1_co
             if (!secp256k1_confederation_read_u32(&reader, &role->admin_id)
                     || !secp256k1_confederation_read(&reader, role->entity_id, 32)
                     || !secp256k1_confederation_read(&reader, role->host_pubkey, 33)) {
-                return 0;
+                goto fail;
             }
         }
         role_index += group->n_roles;
     }
-    if (reader.p != reader.end || role_index != secp256k1_confederation_rpd_role_count(rpd)) {
-        return 0;
+    if (reader.p != reader.end || role_index != secp256k1_confederation_rpd_role_count(rpd)
+            || !secp256k1_confederation_rpd_validate(ctx, out)) {
+        goto fail;
     }
-    return secp256k1_confederation_rpd_validate(ctx, out);
+    return 1;
+fail:
+    memset(out, 0, sizeof(*out));
+    return 0;
 }
 
 int secp256k1_confederation_rpd_serialize(const secp256k1_context *ctx, unsigned char *out, size_t *outlen, const secp256k1_confederation_rpd *rpd) {
@@ -442,15 +457,15 @@ int secp256k1_confederation_ksd_parse(const secp256k1_context *ctx, secp256k1_co
     ARG_CHECK(out != NULL);
     ARG_CHECK(in != NULL);
     ARG_CHECK(rpd_pub != NULL);
-    if (!secp256k1_confederation_rpd_validate(ctx, rpd_pub)) {
-        return 0;
-    }
     memset(out, 0, sizeof(*out));
+    if (!secp256k1_confederation_rpd_validate(ctx, rpd_pub)) {
+        goto fail;
+    }
     reader.p = in;
     reader.end = in + inlen;
     ksd->magic = SECP256K1_CONFEDERATION_KSD_STRUCT_MAGIC;
     if (inlen < 4 || memcmp(in, "CKSD", 4) != 0) {
-        return 0;
+        goto fail;
     }
     reader.p = in + 4;
     role_count = secp256k1_confederation_rpd_role_count(rpd);
@@ -460,14 +475,14 @@ int secp256k1_confederation_ksd_parse(const secp256k1_context *ctx, secp256k1_co
             || !secp256k1_confederation_read(&reader, ksd->session_id, 32)
             || !secp256k1_confederation_read_point(&reader, &ksd->x)
             || !secp256k1_confederation_read_u32(&reader, &ksd->outer_count)) {
-        return 0;
+        goto fail;
     }
     if (ksd->outer_count > SECP256K1_CONFEDERATION_MAX_OUTER_COEFFICIENTS) {
-        return 0;
+        goto fail;
     }
     for (i = 0; i < ksd->outer_count; i++) {
         if (!secp256k1_confederation_read_point(&reader, &ksd->outer[i])) {
-            return 0;
+            goto fail;
         }
     }
     for (i = 0; i < rpd->n_groups; i++) {
@@ -475,11 +490,11 @@ int secp256k1_confederation_ksd_parse(const secp256k1_context *ctx, secp256k1_co
         if (!secp256k1_confederation_read_u32(&reader, &count)
                 || count != rpd->groups[i].threshold
                 || inner_offset > SECP256K1_CONFEDERATION_MAX_ROLES - count) {
-            return 0;
+            goto fail;
         }
         for (j = 0; j < count; j++) {
             if (!secp256k1_confederation_read_point(&reader, &ksd->inner[inner_offset + j])) {
-                return 0;
+                goto fail;
             }
         }
         inner_offset += count;
@@ -487,18 +502,21 @@ int secp256k1_confederation_ksd_parse(const secp256k1_context *ctx, secp256k1_co
     {
         uint32_t count;
         if (!secp256k1_confederation_read_u32(&reader, &count) || count != role_count) {
-            return 0;
+            goto fail;
         }
         for (i = 0; i < count; i++) {
             if (!secp256k1_confederation_read_point(&reader, &ksd->pubshares[i])) {
-                return 0;
+                goto fail;
             }
         }
     }
-    if (reader.p != reader.end) {
-        return 0;
+    if (reader.p != reader.end || !secp256k1_confederation_ksd_validate(ctx, out, rpd_pub)) {
+        goto fail;
     }
-    return secp256k1_confederation_ksd_validate(ctx, out, rpd_pub);
+    return 1;
+fail:
+    memset(out, 0, sizeof(*out));
+    return 0;
 }
 
 int secp256k1_confederation_ksd_serialize(const secp256k1_context *ctx, unsigned char *out, size_t *outlen, const secp256k1_confederation_ksd *ksd, const secp256k1_confederation_rpd *rpd) {

@@ -26,8 +26,11 @@ extern "C" {
 /** Opaque roster/policy and key-state descriptors.
  *
  *  Their layouts are implementation-defined. They contain public metadata and
- *  may be copied. Use the parse/serialize functions rather than accessing the
- *  layouts directly.
+ *  may be copied within one library build. Use the parse/serialize functions
+ *  rather than accessing the layouts directly. The implementation relies on
+ *  toolchain support for accessing aligned union storage through internal
+ *  struct pointers; compile-time checks prevent internal size overflows. The
+ *  opaque representations are not stable across library versions or ABIs.
  */
 typedef union secp256k1_confederation_rpd {
     unsigned char data[65536];

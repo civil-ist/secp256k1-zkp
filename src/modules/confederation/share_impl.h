@@ -80,6 +80,7 @@ int secp256k1_confederation_share_validate(const secp256k1_context *ctx, const s
     ARG_CHECK(share != NULL);
     ARG_CHECK(current_ksd != NULL);
     ARG_CHECK(current_rpd != NULL);
+    ARG_CHECK(secp256k1_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx));
     if (!secp256k1_confederation_ksd_validate(ctx, current_ksd, current_rpd)
             || internal->magic != SECP256K1_CONFEDERATION_SHARE_STRUCT_MAGIC
             || !secp256k1_confederation_role_index(rpd, internal->role, &index)
@@ -103,14 +104,18 @@ int secp256k1_confederation_share_wrap(const secp256k1_context *ctx, secp256k1_c
     const secp256k1_confederation_rpd_internal *rpd_internal = secp256k1_confederation_rpd_get(rpd);
     secp256k1_confederation_role_id role;
     uint32_t index;
+    int ret;
     VERIFY_CHECK(ctx != NULL);
     ARG_CHECK(out != NULL);
     ARG_CHECK(secshare32 != NULL);
     ARG_CHECK(ksd != NULL);
     ARG_CHECK(rpd != NULL);
+    ARG_CHECK(secp256k1_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx));
+    memset(out, 0, sizeof(*out));
     role.group_id = group_id;
     role.admin_id = admin_id;
-    if (!secp256k1_confederation_role_index(rpd_internal, role, &index)
+    if (!secp256k1_confederation_ksd_validate(ctx, ksd, rpd)
+            || !secp256k1_confederation_role_index(rpd_internal, role, &index)
             || !secp256k1_confederation_scalar_matches_pubshare(ctx, ksd_internal, index, secshare32)) {
         return 0;
     }
@@ -119,13 +124,18 @@ int secp256k1_confederation_share_wrap(const secp256k1_context *ctx, secp256k1_c
     internal->role = role;
     if (!secp256k1_confederation_rpd_hash(ctx, internal->rpd_hash, rpd)
             || !secp256k1_confederation_ksd_hash(ctx, internal->ksd_hash, ksd, rpd)) {
+        secp256k1_memzero_explicit(out, sizeof(*out));
         return 0;
     }
     internal->config_seq = rpd_internal->config_seq;
     internal->outer_epoch = rpd_internal->outer_epoch;
     internal->share_epoch = rpd_internal->groups[group_id].share_epoch;
     memcpy(internal->scalar, secshare32, 32);
-    return secp256k1_confederation_share_validate(ctx, out, ksd, rpd);
+    ret = secp256k1_confederation_share_validate(ctx, out, ksd, rpd);
+    if (!ret) {
+        secp256k1_memzero_explicit(out, sizeof(*out));
+    }
+    return ret;
 }
 
 int secp256k1_confederation_share_rebind(const secp256k1_context *ctx, secp256k1_confederation_share *share, const unsigned char *hostseckey32, const secp256k1_confederation_ksd *current_ksd, const secp256k1_confederation_rpd *current_rpd) {
@@ -138,6 +148,7 @@ int secp256k1_confederation_share_rebind(const secp256k1_context *ctx, secp256k1
     ARG_CHECK(hostseckey32 != NULL);
     ARG_CHECK(current_ksd != NULL);
     ARG_CHECK(current_rpd != NULL);
+    ARG_CHECK(secp256k1_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx));
     if (internal->magic != SECP256K1_CONFEDERATION_SHARE_STRUCT_MAGIC
             || !secp256k1_confederation_ksd_validate(ctx, current_ksd, current_rpd)
             || !secp256k1_confederation_role_index(rpd, internal->role, &index)

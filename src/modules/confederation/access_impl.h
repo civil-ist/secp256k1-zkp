@@ -76,7 +76,8 @@ int secp256k1_confederation_access_analyze(const secp256k1_context *ctx, secp256
             counts[rpd->roles[i].group_id]++;
             remaining[rpd->roles[i].group_id]--;
             for (j = 0; j < i; j++) {
-                if (secp256k1_memcmp_var(entities[j], rpd->roles[i].entity_id, 32) == 0) {
+                if ((mask & (1U << j)) != 0
+                        && secp256k1_memcmp_var(entities[j], rpd->roles[i].entity_id, 32) == 0) {
                     break;
                 }
             }

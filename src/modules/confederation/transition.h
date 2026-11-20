@@ -69,18 +69,22 @@ typedef struct {
 } secp256k1_confederation_share_internal;
 
 static secp256k1_confederation_transition_internal *secp256k1_confederation_transition_mut(secp256k1_confederation_transition *transition) {
+    STATIC_ASSERT(sizeof(secp256k1_confederation_transition_internal) <= sizeof(secp256k1_confederation_transition));
     return (secp256k1_confederation_transition_internal *)(void *)transition->data;
 }
 
 static const secp256k1_confederation_transition_internal *secp256k1_confederation_transition_get(const secp256k1_confederation_transition *transition) {
+    STATIC_ASSERT(sizeof(secp256k1_confederation_transition_internal) <= sizeof(secp256k1_confederation_transition));
     return (const secp256k1_confederation_transition_internal *)(const void *)transition->data;
 }
 
 static secp256k1_confederation_share_internal *secp256k1_confederation_share_mut(secp256k1_confederation_share *share) {
+    STATIC_ASSERT(sizeof(secp256k1_confederation_share_internal) <= sizeof(secp256k1_confederation_share));
     return (secp256k1_confederation_share_internal *)(void *)share->data;
 }
 
 static const secp256k1_confederation_share_internal *secp256k1_confederation_share_get(const secp256k1_confederation_share *share) {
+    STATIC_ASSERT(sizeof(secp256k1_confederation_share_internal) <= sizeof(secp256k1_confederation_share));
     return (const secp256k1_confederation_share_internal *)(const void *)share->data;
 }
 

@@ -315,6 +315,10 @@ static void run_confederation_transition_test(void) {
     }
     CHECK(secp256k1_confederation_transition_validate(CTX, &cert, &rpd, &ksd, &new_rpd, &new_ksd) == 1);
     CHECK(secp256k1_confederation_transition_check_successor(CTX, &cert, &rpd, &ksd) == 1);
+    second = cert;
+    secp256k1_confederation_transition_mut(&second)->session_id[0] ^= 1;
+    confederation_test_cert_sign(&second, secp256k1_confederation_rpd_get(&new_rpd));
+    CHECK(secp256k1_confederation_transition_validate(CTX, &second, &rpd, &ksd, &new_rpd, &new_ksd) == 0);
     len = sizeof(buf);
     CHECK(secp256k1_confederation_transition_serialize(CTX, buf, &len, &cert, &rpd, &ksd, &new_rpd, &new_ksd) == 1);
     {
@@ -448,6 +452,17 @@ static void run_confederation_transition_regression_test(void) {
         secp256k1_confederation_transition cert;
         confederation_test_make_enrollment(&rpd, &ksd, &new_rpd, &new_ksd, &cert);
         secp256k1_confederation_rpd_mut(&new_rpd)->groups[1].share_epoch++;
+        confederation_test_update_new_state(&cert, &new_rpd, &new_ksd);
+        CHECK(secp256k1_confederation_transition_validate(CTX, &cert, &rpd, &ksd, &new_rpd, &new_ksd) == 0);
+    }
+    {
+        secp256k1_confederation_rpd new_rpd;
+        secp256k1_confederation_ksd new_ksd;
+        secp256k1_confederation_transition cert;
+        confederation_test_make_enrollment(&rpd, &ksd, &new_rpd, &new_ksd, &cert);
+        secp256k1_confederation_rpd_mut(&new_rpd)->attestation_ref[0] ^= 1;
+        memcpy(secp256k1_confederation_transition_mut(&cert)->attestation_ref,
+               secp256k1_confederation_rpd_get(&new_rpd)->attestation_ref, 32);
         confederation_test_update_new_state(&cert, &new_rpd, &new_ksd);
         CHECK(secp256k1_confederation_transition_validate(CTX, &cert, &rpd, &ksd, &new_rpd, &new_ksd) == 0);
     }
@@ -593,6 +608,14 @@ static void run_confederation_transition_operations_test(void) {
         confederation_test_finish_cert(&other, &rpd);
         CHECK(secp256k1_confederation_transition_validate(CTX, &other, &rpd, &ksd, &rpd, &ksd) == 1);
         CHECK(secp256k1_confederation_transition_conflicts(CTX, &cert, &other) == 0);
+        {
+            secp256k1_confederation_rpd changed_rpd = rpd;
+            secp256k1_confederation_ksd changed_ksd = ksd;
+            secp256k1_confederation_transition changed = cert;
+            secp256k1_confederation_rpd_mut(&changed_rpd)->roles[0].entity_id[0] ^= 1;
+            confederation_test_update_new_state(&changed, &changed_rpd, &changed_ksd);
+            CHECK(secp256k1_confederation_transition_validate(CTX, &changed, &rpd, &ksd, &changed_rpd, &changed_ksd) == 0);
+        }
     }
     {
         secp256k1_confederation_rpd new_rpd = rpd;
@@ -616,6 +639,12 @@ static void run_confederation_transition_operations_test(void) {
         confederation_test_set_group_recipients(&new_rpd, &cert, 0);
         confederation_test_finish_cert(&cert, &new_rpd);
         CHECK(secp256k1_confederation_transition_validate(CTX, &cert, &rpd, &ksd, &new_rpd, &new_ksd) == 1);
+        {
+            secp256k1_confederation_transition changed = cert;
+            secp256k1_confederation_rpd_mut(&new_rpd)->roles[3].entity_id[0] ^= 1;
+            confederation_test_update_new_state(&changed, &new_rpd, &new_ksd);
+            CHECK(secp256k1_confederation_transition_validate(CTX, &changed, &rpd, &ksd, &new_rpd, &new_ksd) == 0);
+        }
     }
     {
         secp256k1_confederation_rpd new_rpd = rpd;
@@ -656,6 +685,12 @@ static void run_confederation_transition_operations_test(void) {
         confederation_test_set_group_recipients(&new_rpd, &cert, 3);
         confederation_test_finish_cert(&cert, &new_rpd);
         CHECK(secp256k1_confederation_transition_validate(CTX, &cert, &rpd, &ksd, &new_rpd, &new_ksd) == 1);
+        {
+            secp256k1_confederation_transition changed = cert;
+            secp256k1_confederation_rpd_mut(&new_rpd)->roles[0].entity_id[0] ^= 1;
+            confederation_test_update_new_state(&changed, &new_rpd, &new_ksd);
+            CHECK(secp256k1_confederation_transition_validate(CTX, &changed, &rpd, &ksd, &new_rpd, &new_ksd) == 0);
+        }
     }
     {
         secp256k1_confederation_rpd new_rpd = rpd;
@@ -688,6 +723,12 @@ static void run_confederation_transition_operations_test(void) {
         CHECK(secp256k1_confederation_share_rebind(CTX, &removed_share, hostsec, &new_ksd, &new_rpd) == 0);
         secp256k1_memclear_explicit(&removed_share, sizeof(removed_share));
         secp256k1_memclear_explicit(hostsec, sizeof(hostsec));
+        {
+            secp256k1_confederation_transition changed = cert;
+            secp256k1_confederation_rpd_mut(&new_rpd)->roles[5].entity_id[0] ^= 1;
+            confederation_test_update_new_state(&changed, &new_rpd, &new_ksd);
+            CHECK(secp256k1_confederation_transition_validate(CTX, &changed, &rpd, &ksd, &new_rpd, &new_ksd) == 0);
+        }
     }
     {
         uint32_t operation;
@@ -724,7 +765,73 @@ static void run_confederation_transition_operations_test(void) {
             confederation_test_set_all_recipients(&new_rpd, &cert);
             confederation_test_finish_cert(&cert, &new_rpd);
             CHECK(secp256k1_confederation_transition_validate(CTX, &cert, &rpd, &ksd, &new_rpd, &new_ksd) == 1);
+            {
+                secp256k1_confederation_transition changed = cert;
+                if (operation == 6) {
+                    nr->groups[0].share_epoch++;
+                    secp256k1_confederation_transition_mut(&changed)->new_epochs[0].share_epoch++;
+                } else {
+                    nr->roles[0].entity_id[0] ^= 1;
+                }
+                confederation_test_update_new_state(&changed, &new_rpd, &new_ksd);
+                CHECK(secp256k1_confederation_transition_validate(CTX, &changed, &rpd, &ksd, &new_rpd, &new_ksd) == 0);
+            }
         }
+    }
+    {
+        secp256k1_confederation_rpd new_rpd = rpd;
+        secp256k1_confederation_ksd new_ksd = ksd;
+        secp256k1_confederation_rpd_internal *nr = secp256k1_confederation_rpd_mut(&new_rpd);
+        secp256k1_confederation_ksd_internal *nk = secp256k1_confederation_ksd_mut(&new_ksd);
+        secp256k1_confederation_transition cert;
+        uint32_t g, j, l;
+        uint32_t inner = 0;
+        uint32_t role = 0;
+        nk->session_id[0] ^= 6;
+        confederation_test_prepare_successor(&rpd, &new_rpd);
+        nr->outer_epoch++;
+        nr->threshold = 3;
+        nr->n_groups = 4;
+        nr->attestation_ref[0] ^= 1;
+        nr->groups[0].threshold = 3;
+        for (g = 0; g < 3; g++) {
+            nr->groups[g].share_epoch++;
+        }
+        nr->groups[3].group_id = 3;
+        nr->groups[3].share_epoch = 1;
+        nr->groups[3].threshold = 2;
+        nr->groups[3].n_roles = 2;
+        for (j = 0; j < 2; j++) {
+            nr->roles[9 + j].group_id = 3;
+            nr->roles[9 + j].admin_id = j;
+            memset(nr->roles[9 + j].entity_id, 0x60 + j, 32);
+            confederation_test_set_host(nr, 9 + j, 0x2000 + j);
+        }
+        nk->outer_count = 3;
+        confederation_test_add_generator(&nk->outer[1]);
+        nk->outer[2] = secp256k1_ge_const_g;
+        for (g = 0; g < 4; g++) {
+            secp256k1_scalar alpha;
+            secp256k1_scalar_set_int(&alpha, g + 1);
+            secp256k1_confederation_eval_commitment(&nk->inner[inner], nk->outer, 3, &alpha);
+            for (l = 1; l < nr->groups[g].threshold; l++) {
+                nk->inner[inner + l] = secp256k1_ge_const_g;
+            }
+            for (j = 0; j < nr->groups[g].n_roles; j++) {
+                secp256k1_scalar beta;
+                secp256k1_scalar_set_int(&beta, j + 1);
+                secp256k1_confederation_eval_commitment(&nk->pubshares[role + j], &nk->inner[inner], nr->groups[g].threshold, &beta);
+            }
+            inner += nr->groups[g].threshold;
+            role += nr->groups[g].n_roles;
+        }
+        CHECK(secp256k1_confederation_rpd_hash(CTX, nk->rpd_hash, &new_rpd) == 1);
+        CHECK(secp256k1_confederation_ksd_validate(CTX, &new_ksd, &new_rpd) == 1);
+        confederation_test_init_cert(&cert, 6, &rpd, &ksd, &new_rpd, &new_ksd);
+        confederation_test_set_outer_helpers(&rpd, &cert);
+        confederation_test_set_all_recipients(&new_rpd, &cert);
+        confederation_test_finish_cert(&cert, &new_rpd);
+        CHECK(secp256k1_confederation_transition_validate(CTX, &cert, &rpd, &ksd, &new_rpd, &new_ksd) == 1);
     }
 }
 

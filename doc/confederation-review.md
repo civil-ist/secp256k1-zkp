@@ -134,6 +134,24 @@ valgrind --error-exitcode=1 --track-origins=yes \
   ./build-confederation/bin/ctime_tests
 ```
 
+For MemorySanitizer with clang:
+
+```bash
+CC=clang CFLAGS='-O1 -g -fsanitize=memory -fsanitize-recover=memory' \
+LDFLAGS='-fsanitize=memory' \
+cmake -S . -B build-confed-msan \
+  -DSECP256K1_EXPERIMENTAL=ON \
+  -DSECP256K1_ENABLE_MODULE_CONFEDERATION=ON \
+  -DSECP256K1_BUILD_TESTS=ON \
+  -DSECP256K1_BUILD_EXAMPLES=OFF \
+  -DSECP256K1_BUILD_CTIME_TESTS=OFF \
+  -DSECP256K1_ASM=OFF \
+  -DCMAKE_BUILD_TYPE=Debug
+cmake --build build-confed-msan --target tests noverify_tests
+./build-confed-msan/bin/tests --target=confederation
+./build-confed-msan/bin/noverify_tests --target=confederation
+```
+
 For Autotools, use the standard configuration from section 6 of the
 implementation plan, then run:
 

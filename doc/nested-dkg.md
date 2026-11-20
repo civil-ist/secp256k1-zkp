@@ -20,6 +20,19 @@ may learn its group's share without collaboration from the other admins. During
 signing, each group produces one aggregate partial signature, and those group
 partials are aggregated into one ordinary Schnorr signature for `X`.
 
+This report assumes `T >= 2`. Its worked example is a 2-of-3 supergroup in which
+A and B sign while C is offline; every group has a 2-of-3 inner policy.
+
+**If A, B, and C are all required to sign, do not start with the new design.**
+Run an independent ChillDKG ceremony in each group, aggregate the three group
+public keys with MuSig2, and use the existing Prefractal nested signer. That
+path needs no new DKG. Its limitation is that the repository's Prefractal tests
+cover one FROST group plus one plain MuSig2 cosigner, not several FROST groups
+in one session, so a three-group integration still needs new end-to-end tests.
+The new nested DKG and hierarchical signing design is for a genuine outer
+threshold such as 2-of-3, or for applications that specifically require one
+related family of outer and inner Shamir shares.
+
 A nested Shamir sharing can express exactly this access structure. A
 joint-Feldman protocol can generate it without a trusted dealer, and related
 protocols can provide:
@@ -36,10 +49,10 @@ These operations are not interchangeable:
 | --- | --- | --- | --- |
 | Add an admin to group `g` | Unchanged | Group `g`'s membership and public-share table | `t_g` existing admins |
 | Repair an admin's lost share | Unchanged | Nothing; the same share is recreated | `t_g` existing admins |
-| Rotate shares inside group `g` | Unchanged | Fresh inner polynomial for `g` | `t_g` existing admins |
+| Rotate shares inside group `g` | Unchanged | Fresh inner polynomial for `g` | `t_g` dealers; every remaining admin must receive the update or be cut out |
 | Add a new group | Unchanged | New group and inner polynomial; outer polynomial unchanged | `T` groups with their inner quorums |
 | Rebuild a lost group's shares | Unchanged | Fresh inner polynomial for that group | `T` groups with their inner quorums |
-| Full proactive rotation | Unchanged | Fresh outer and inner polynomials | An authorized old outer/inner coalition |
+| Full proactive rotation | Unchanged | Fresh outer and inner polynomials | An authorized old coalition; every remaining admin must receive a new share |
 | Remove groups or change thresholds | Unchanged | Fresh polynomials and configuration | An authorized old outer/inner coalition |
 | Rotate the actual key | **Changes** | Entirely new nested DKG | No cryptographic requirement; migration may need old signatures |
 
@@ -55,7 +68,7 @@ For each group `g`, assign:
 - a unique nonzero inner coordinate `beta_{g,i}` to every admin;
 - an internal threshold `t_g`, normally at least 2.
 
-The desired access rule is:
+The desired access rule, with `T >= 2`, is:
 
 > An authorized signing set contains at least `T` groups, and for every group
 > `g` in that set, at least `t_g` members of that group.
@@ -114,9 +127,13 @@ directly. Re-sharing it afterward would not undo that exposure.
 
 ChillDKG can still be used at the leaves when an all-groups policy is sufficient.
 Independent ChillDKG groups can aggregate their public keys with MuSig2 and use
-Prefractal for nested signing. That construction is attractive for an `N`-of-`N`
-policy, but MuSig2 does not provide a general `T`-of-`N` outer threshold. The
-remainder of this report addresses the general threshold case.
+Prefractal for nested signing. That construction is the recommended starting
+point for an `N`-of-`N` policy, but MuSig2 does not provide a general `T`-of-`N`
+outer threshold. The current Prefractal tests instantiate one FROST group and
+one plain cosigner (`src/modules/prefractal/tests_impl.h`), so composing several
+FROST groups remains an integration and testing task rather than a demonstrated
+feature of this tree. The remainder of this report addresses the general
+threshold case.
 
 The [ChillDKG BIP draft](https://github.com/BlockstreamResearch/bip-frost-dkg)
 also scopes ChillDKG specifically to FROST. Its security should not be assumed
@@ -236,46 +253,51 @@ supergroup secret and every group share. A natural dealerless alternative is for
 every admin across all groups to act as a dealer. This is an algebraic design
 sketch, not a reviewed wire protocol.
 
-Each admin `d` performs the following steps:
+Each admin `d` performs the following dealer steps:
 
 1. Choose a random outer polynomial `F_d` of degree at most `T-1`.
 
-2. For every group `g`, choose an inner polynomial `f_{d,g}` of degree at most
-   `t_g-1`, subject to:
+2. For every group `g`, choose the nonconstant coefficients of an inner
+   polynomial `f_{d,g}` of degree at most `t_g-1`, and set its constant term to:
 
    ```
    f_{d,g}(0) = F_d(alpha_g)
    ```
 
-3. Publish Feldman commitments to the outer and inner coefficients. If the
-   outer coefficients are `a_{d,k}` and inner coefficients are `b_{d,g,l}`,
-   publish:
+3. Publish commitments to every outer coefficient and every **nonconstant**
+   inner coefficient:
 
    ```
    A_{d,k}   = a_{d,k} * G
-   B_{d,g,l} = b_{d,g,l} * G
+   B_{d,g,l} = b_{d,g,l} * G, for l >= 1
    ```
+
+   The inner constant commitment is not transmitted.
 
 4. Prove possession of the outer constant coefficient and bind the proof to the
    session, dealer identity, and complete configuration.
 
-5. Verify the relationship between outer and inner commitments:
-
-   ```
-   B_{d,g,0} = sum_k (alpha_g)^k * A_{d,k}
-   ```
-
-6. Privately send each admin its evaluation:
+5. Privately send each admin its evaluation:
 
    ```
    s_{d,g,i} = f_{d,g}(beta_{g,i})
    ```
 
-7. Each recipient verifies:
+For **every dealer `d` and every group `g`**, every participant and the
+coordinator independently derives the inner constant commitment from the outer
+commitments:
 
-   ```
-   s_{d,g,i} * G = sum_l (beta_{g,i})^l * B_{d,g,l}
-   ```
+```
+B_{d,g,0} = sum_k (alpha_g)^k * A_{d,k}
+```
+
+This is not a check performed only by the dealer, and no dealer-supplied inner
+constant commitment needs to be trusted. Every recipient then verifies every
+received evaluation against the complete derived commitment vector:
+
+```
+s_{d,g,i} * G = sum_l (beta_{g,i})^l * B_{d,g,l}
+```
 
 After accepting all dealer contributions, define:
 
@@ -331,14 +353,20 @@ consistent with ChillDKG's non-robust design. Excluding a dealer after weighted
 contributions have been generated generally requires restarting with a new
 helper set and new weights.
 
-Taproot tweaking and key-parity handling must also be specified for the nested
-construction. ChillDKG's built-in tweak cannot simply be copied without showing
-that it preserves both the outer and inner polynomial relations.
+A constant public tweak preserves the nested relations when it is added to every
+leaf share and to the corresponding constant commitments. Inner and outer
+Lagrange coefficients each sum to one, so every group share and the supergroup
+secret receive exactly one copy of the tweak. This is the same linear mechanism
+used by ChillDKG. The open items are the precise tweak derivation and transcript
+rules, ensuring that any later tweak is applied exactly once, and BIP340 parity
+handling (`g`, `gacc`, and `tacc`), not preservation of the polynomial
+relations.
 
 ## 6. Hierarchical signing
 
-The nested signing equation follows from the same interpolation identity.
-Schematically, each admin computes:
+The nested signing equation is Prefractal's equation with the outer MuSig2
+key-aggregation coefficient `a` replaced by the outer FROST interpolation
+coefficient `Lambda_g`. Compare `doc/prefractal.md`:
 
 ```
 z_{g,i} =
@@ -346,39 +374,320 @@ z_{g,i} =
   + e * gamma * Lambda_g * lambda_{g,i} * s_{g,i}
 ```
 
-where:
+This similarity supplies a useful design precedent, not a security proof for a
+FROST-in-FROST construction.
 
-- `r_{g,i}` is the admin's effective nonce after global nonce binding and final
-  nonce parity handling;
-- `e = H(R, X, message)` is the common outer challenge;
-- `gamma` is the final key-parity normalization factor.
+`Y_g` and the inner shares also form a valid standalone stock FROST key.
+Standalone signing under `Y_g` is **forbidden as part of this protocol**. It
+produces a signature with an inner nonce and challenge, not an outer partial.
+The nested key material must not be reused for independent group signatures
+unless the application explicitly authorizes that separate policy and accepts
+the additional security and lifecycle implications.
 
-The group coordinator sums its admins' partials:
+The following subsections offer two nonce-binding choices. Option A is specified
+in more detail because it gives a straightforward global two-round design.
+Option B is a Prefractal-style alternative that can hide inner signer sets from
+other groups, but its proposed reuse of stock outer FROST is currently only an
+untested and unproven inference.
+
+### 6.1 Common session state
+
+For either option, select:
+
+- an outer signer set `S` with at least `T` groups;
+- an inner signer set `C_g` in every selected group with at least `t_g` admins;
+- one 32-byte message and one fresh signing-session identifier;
+- one authenticated configuration descriptor and epoch.
+
+The canonical signer descriptor `D_sign` commits to the protocol version,
+session identifier, `X`, configuration-descriptor hash, epoch, `S`, every `C_g`,
+and every signer's identifiers and coordinates. The same outer and inner signer
+sets must be used in the nonce round and the signing round. If anyone leaves or
+any parameter changes, abort and restart with fresh nonces; do not sign with a
+proper subset of the nonce set.
+
+The formulas below assume no unapplied public tweak. `X` is the full current
+threshold point and `xonly(X)` is its BIP340 encoding. Define:
 
 ```
-z_g = sum_i z_{g,i}
-    = r_g + e * gamma * Lambda_g * y_g
+gamma = 1  if X has even Y
+gamma = -1 if X has odd Y
 ```
 
-The outer coordinator sums the group partials:
+There is no separate parity normalization of `Y_g`: it is an inner public share,
+not the final BIP340 key.
+
+### 6.2 Option A: one global binding value
+
+Every admin generates two fresh secret nonce scalars and their public points:
 
 ```
-z = sum_g z_g
-  = r + e * gamma * x
+(k^1_{g,i}, k^2_{g,i})
+(R^1_{g,i}, R^2_{g,i}) = (k^1_{g,i}*G, k^2_{g,i}*G)
 ```
 
-The resulting `(R, z)` is a Schnorr signature under `X`. A group partial is an
-outer-signing contribution, not a standalone signature under `Y_g`.
+Secret nonces must never be reused, copied into a concurrent signer, or restored
+from an old snapshot.
 
-A production design should retain FROST3-style two-nonce binding, signer-set
-commitment, partial verification, and concurrent-session protections. Every
-participant must use the same global aggregate nonce, challenge, message, signer
-sets, configuration descriptor, and epoch.
+#### Round 1: publish and aggregate nonces
 
-Running FROST twice does not work: a completed inner FROST signature has an
-inner nonce and inner challenge, whereas the outer signature needs the outer
-nonce, outer challenge, and outer interpolation weights. Aggregating completed
-64-byte inner signatures does not produce a valid outer signature.
+1. Every selected admin sends its identity and public nonce pair to its group
+   coordinator over an authenticated channel.
+
+2. Each group coordinator rejects duplicate or out-of-set identities and
+   malformed or infinity individual nonce components. It computes, for
+   `c in {1,2}`:
+
+   ```
+   R^c_g = sum_(i in C_g) R^c_{g,i}
+   ```
+
+3. The outer coordinator checks the outer signer set and computes:
+
+   ```
+   R^c = sum_(g in S) R^c_g
+   ```
+
+4. Every admin receives the complete canonical nonce transcript, not merely a
+   coordinator-supplied aggregate. It contains every selected `(g,i)` and its
+   public nonce pair. Each admin verifies that its own contribution is present
+   and unchanged, then independently recomputes every `R^c_g` and `R^c`.
+   Publishing full inner signer sets to all groups is an explicit privacy cost
+   of option A. Before signing, the admins must also agree on the identical
+   `D_sign` and nonce-transcript hash through their authenticated session or
+   consensus mechanism; matching only a coordinator-supplied aggregate is not
+   sufficient.
+
+Aggregate nonce components may be infinity and must use an extended encoding
+that represents it. Individual components may not be infinity.
+
+#### Round 2: bind, challenge, and sign
+
+Every admin and both coordinator levels independently compute the same binding
+value. One concrete preimage is:
+
+```
+b = H_"NestedFROST/noncecoef"(
+        ser(D_sign)
+      || ser(canonical_nonce_transcript)
+      || xonly(X)
+      || message
+    )
+```
+
+Thus `b` covers the full nested signer set, configuration, epoch, session,
+individual public nonces, supergroup key, and message. It is not accepted from a
+coordinator. The message may arrive only in round 2, but no signer may reuse the
+nonce transcript with another message.
+
+Compute the effective aggregate nonce:
+
+```
+E = R^1 + b * R^2
+```
+
+If `E` is infinity, replace it with `G`, following the BIP445 aggregate-nonce
+rule. Define:
+
+```
+rho = 1  if E has even Y
+rho = -1 if E has odd Y
+```
+
+and the BIP340 challenge:
+
+```
+e = H_"BIP0340/challenge"(xonly(E) || xonly(X) || message)
+```
+
+Abort and restart if `b == 0` or `e == 0`.
+
+The outer coordinator publishes the canonical outer signer set; every group
+independently derives its outer coefficient `Lambda_g` over `S`. Every member
+independently derives its inner coefficient `lambda_{g,i}` over `C_g`. Each
+member's effective secret nonce is:
+
+```
+r_{g,i} = rho * (k^1_{g,i} + b * k^2_{g,i})
+```
+
+The member then computes:
+
+```
+z_{g,i} =
+    r_{g,i}
+  + e * gamma * Lambda_g * lambda_{g,i} * s_{g,i}
+```
+
+Each secret nonce is consumed exactly once, including on a failed signing
+attempt.
+
+#### Group verification and aggregation
+
+Before aggregation, the group coordinator verifies every member partial against
+that member's authenticated public share and public nonce:
+
+```
+z_{g,i} * G
+  = rho * (R^1_{g,i} + b * R^2_{g,i})
+  + e * gamma * Lambda_g * lambda_{g,i} * P_{g,i}
+```
+
+It rejects an invalid partial rather than trying to aggregate it. It then
+computes:
+
+```
+z_g = sum_(i in C_g) z_{g,i}
+```
+
+The resulting group partial and group public nonce satisfy:
+
+```
+z_g * G
+  = rho * (R^1_g + b * R^2_g)
+  + e * gamma * Lambda_g * Y_g
+```
+
+The outer coordinator runs this group-level verification for every `g in S`.
+It does not need to learn any inner secret share.
+
+#### Outer aggregation and final verification
+
+With no unapplied tweak, the outer coordinator computes:
+
+```
+z = sum_(g in S) z_g
+```
+
+The scalar equation is:
+
+```
+z = rho * (sum_(g,i) (k^1_{g,i} + b*k^2_{g,i}))
+  + e * gamma * x
+```
+
+and the corresponding public equation is:
+
+```
+z * G = rho * E + e * gamma * X
+```
+
+The final signature is:
+
+```
+(R_x, z) = (xonly(E), z)
+```
+
+The outer coordinator must verify it as an ordinary BIP340 signature against
+`xonly(X)` before accepting it. A successful sum of partials is not itself proof
+that the final signature is valid.
+
+### 6.3 Option B: per-group Prefractal-style binding
+
+To avoid revealing each group's inner signer set to the other groups, group `g`
+can derive its own coefficient from only its inner transcript:
+
+```
+b_g = H_"NestedFROST/groupcoef"(
+          ser(C_g) || ser(R^1_g || R^2_g) || ser33(Y_g)
+      )
+```
+
+The group exports the ordinary-looking public nonce pair:
+
+```
+(R^1_g, b_g * R^2_g)
+```
+
+The outer layer then derives `b_outer` from the outer group set, the exported
+aggregate nonce, `X`, and the message. A member signs with:
+
+```
+z_{g,i} =
+    rho * (k^1_{g,i} + b_g*b_outer*k^2_{g,i})
+  + e * gamma * Lambda_g * lambda_{g,i} * s_{g,i}
+```
+
+This is the Prefractal construction with `b_frost`, `b_musig`, and `a` replaced
+by `b_g`, `b_outer`, and `Lambda_g`, respectively. The outer binding coefficient
+commits to the message even if the inner coefficient does not.
+
+Because the exported group nonce already contains `b_g`, the group partial has
+the shape of an outer FROST partial under public share `Y_g`. This suggests that
+stock BIP445 outer nonce aggregation, session setup, partial verification, and
+final aggregation **might** be reusable with virtual group participants.
+That inference is untested and unproven. This repository's Prefractal module
+implements a MuSig2 outer layer, not this FROST-in-FROST variant. Infinity
+handling, full-point group shares, signer-set agreement, concurrent sessions,
+and the unforgeability proof all require separate analysis.
+
+### 6.4 Worked A/B/C example: 2-of-3 groups, 2-of-3 admins
+
+Assume outer coordinates `alpha_A`, `alpha_B`, and `alpha_C`, with `T = 2`, and
+three admins per group with `t_A = t_B = t_C = 2`. After the nested DKG, every
+admin has only its own `s_{g,i}`, while everyone has authenticated `X`, `Y_g`,
+`P_{g,i}`, and the commitment polynomials.
+
+For this session, choose:
+
+```
+S   = {A, B}                  C is offline
+C_A = {A1, A2}
+C_B = {B1, B3}
+```
+
+The outer coefficients at zero are:
+
+```
+Lambda_A = alpha_B / (alpha_B - alpha_A)
+Lambda_B = alpha_A / (alpha_A - alpha_B)
+```
+
+The signing flow using option A is:
+
+1. A1 and A2 generate nonce pairs; B1 and B3 generate independent nonce pairs.
+   C and the third admins in A and B do not contribute.
+
+2. A's coordinator forms `R^1_A` and `R^2_A`; B's coordinator forms `R^1_B` and
+   `R^2_B`. The outer coordinator forms `R^1 = R^1_A + R^1_B` and
+   `R^2 = R^2_A + R^2_B`.
+
+3. All four admins receive and verify the full nonce transcript, then compute
+   the same `b`, `E`, `rho`, and `e`. A's admins compute `Lambda_A` and their
+   inner coefficients over `{A1,A2}`; B's admins compute `Lambda_B` and their
+   inner coefficients over `{B1,B3}`.
+
+4. Each admin signs with its own leaf share. A's coordinator verifies A1's and
+   A2's partials and sums them into `z_A`; B's coordinator does the same to get
+   `z_B`.
+
+5. The outer coordinator verifies:
+
+   ```
+   z_A * G = rho*(R^1_A + b*R^2_A) + e*gamma*Lambda_A*Y_A
+   z_B * G = rho*(R^1_B + b*R^2_B) + e*gamma*Lambda_B*Y_B
+   ```
+
+6. It computes `z = z_A + z_B`, forms `(xonly(E), z)`, and performs ordinary
+   BIP340 verification against `xonly(X)`.
+
+Only A and B are needed because `Lambda_A*y_A + Lambda_B*y_B = x`. A alone
+cannot produce the signature. One admin from either group cannot produce that
+group's partial. C cannot join later by adding a partial to this session: the
+outer signer set, coefficients, nonce transcript, binding value, and challenge
+would all change, so a new session is required.
+
+### 6.5 Tweaks and why completed inner signatures do not aggregate
+
+For a BIP445-style tweak cache, replace `gamma` with the cache's `g*gacc` and
+add `e*g*tacc` exactly once during final aggregation. Every participant must use
+the same authenticated cache and tweak sequence. This is a design requirement,
+not an implemented nested tweak API.
+
+A completed inner FROST signature uses `Y_g`, an inner challenge, and no outer
+`Lambda_g`. It cannot be fed into outer aggregation as a group partial. The
+custom nested signer must instead create scalar partials with the common outer
+challenge and the product of outer and inner interpolation weights.
 
 ## 7. Admin enrollment and repair inside one group
 
@@ -419,6 +728,11 @@ operation. To use it for an inner group:
 - use the inner threshold `t_g`;
 - run enrollment with `new_id == n_g`, or repair with an existing ID.
 
+The existing API fixes inner coordinates to `id + 1` and expects contiguous IDs
+`0..n_g-1`. Direct reuse therefore requires the nested configuration to adopt
+that convention for its inner `beta_{g,i}` coordinates. Arbitrary coordinates
+from section 2 require new enrollment arithmetic rather than just a new driver.
+
 See `include/secp256k1_frost_enrollment.h`. The expected public share can be
 derived from authenticated public shares with
 `secp256k1_frost_enrollment_pubshare_derive`, or from authenticated inner
@@ -445,7 +759,12 @@ and the new value of `n_g` before signing.
 
 The enrollment session should additionally be bound to the full nested
 configuration, including `X`, the outer group identity, and the epoch. The
-existing flat parameters hash knows only the inner group supplied to it.
+existing flat parameters hash knows only the inner group supplied to it. The
+external hook is `session_id32`: the target generates a fresh value for exactly
+one request, and every helper authenticates that value together with a signed
+request containing the full nested descriptor, target host key, operation, and
+helper set. Reusing a session identifier or treating the identifier itself as
+authorization is not sufficient.
 
 ### 7.2 Repair is not rotation or revocation
 
@@ -490,14 +809,17 @@ Because `Delta_f_g(0) = 0`:
 f'_g(0) = f_g(0) = y_g
 ```
 
-Every admin updates to:
+Every remaining admin must receive and apply the update:
 
 ```
 s'_{g,i} = s_{g,i} + Delta_f_g(beta_{g,i})
 ```
 
-The outer polynomial, outer group share, and `X` remain unchanged. Only the
-inner coefficients and admin shares change.
+The `t_g` dealers are the refresh quorum, not the complete set of resulting
+shareholders. An admin who does not receive the update keeps an incompatible
+old share and is effectively cut out of the refreshed configuration. The outer
+polynomial, outer group share, and `X` remain unchanged. Only the inner
+coefficients and admin shares change.
 
 ### 8.2 Full nested zero-secret refresh
 
@@ -528,6 +850,8 @@ f'_g(0)
 
 Thus `X` is preserved while the outer group shares and all admin shares can
 change. The usual Feldman relationship checks apply to the delta commitments.
+Every remaining admin in every refreshed group must receive the update; an
+admin left with only its pre-refresh share is not part of the new epoch.
 
 ### 8.3 Limits of proactive rotation
 
@@ -564,26 +888,31 @@ y_h = F(alpha_h)
 
 split across its own admins, with no individual learning `y_h`.
 
-### 9.1 Select old helpers
+The old helpers must mask their weighted contributions **before** dealing them
+to the new group. Dealing every helper's weighted share directly would let any
+`t_h` new admins interpolate each dealer polynomial separately, recover every
+helper's old leaf share, and use those old shares to reconstruct `x`. The
+masking step below prevents that privilege escalation.
+
+### 9.1 Select old helpers and compute weighted shares
 
 Choose outer helper groups `H` with at least `T` groups, and an inner helper set
-`C_g` in each group with at least `t_g` admins.
+`C_g` in each group with at least `t_g` admins. Let `U` be the set of all old
+helper admins across those groups.
 
-Define:
-
-- `Lambda_g(alpha_h)` as the outer Lagrange coefficient evaluated at `alpha_h`;
-- `lambda_{g,i}(0)` as the inner coefficient used to reconstruct `y_g` at zero.
-
-Every old helper admin computes:
+For each helper `u = (g,i) in U`, define its public combined weight and private
+weighted share:
 
 ```
-w_{g,i} = Lambda_g(alpha_h) * lambda_{g,i}(0) * s_{g,i}
+W_u = Lambda_g(alpha_h) * lambda_{g,i}(0)
+w_u = W_u * s_{g,i}
 ```
 
-Summing across all old helper admins gives:
+Here `Lambda_g(alpha_h)` is evaluated at the new group coordinate, while
+`lambda_{g,i}(0)` reconstructs the old group share at zero. Then:
 
 ```
-sum_(g in H) sum_(i in C_g) w_{g,i}
+sum_(u in U) w_u
   = sum_(g in H) Lambda_g(alpha_h) * y_g
   = F(alpha_h)
   = y_h
@@ -591,38 +920,92 @@ sum_(g in H) sum_(i in C_g) w_{g,i}
 
 No old admin has to reveal `s_{g,i}` or reconstruct its group's `y_g`.
 
-### 9.2 Re-share weighted contributions into the new group
+### 9.2 Mask weighted shares inside the old helper set
 
-Each old helper admin `(g,i)` creates a fresh inner dealer polynomial
-`Q_{g,i,h}` of degree at most `t_h-1` with:
-
-```
-Q_{g,i,h}(0) = w_{g,i}
-```
-
-It publishes Feldman commitments and privately sends each new admin `j`:
+Each old helper `u` additively splits `w_u` into contributions destined for the
+old helpers, using the same confidential authenticated delta exchange as the
+reduced enrollment protocol in section 7:
 
 ```
-q_{g,i,h,j} = Q_{g,i,h}(beta_{h,j})
+w_u = sum_(v in U) delta_{v,u}
 ```
+
+Helper `u` privately sends `delta_{v,u}` to helper `v` and publishes the point
+commitment:
+
+```
+D_{v,u} = delta_{v,u} * G
+```
+
+The recipient verifies that the received scalar matches this commitment. The
+reduced triangular exchange has structurally omitted entries, but the same
+equation holds over the entries that exist.
+
+For every source helper `u`, everyone publicly verifies:
+
+```
+sum_(v in U) D_{v,u} = W_u * P_{g,i}
+```
+
+This binds the additive row to the helper's authenticated old public share
+without revealing `w_u`.
+
+Each old helper `v` then computes only its masked column sum:
+
+```
+sigma_v = sum_(u in U) delta_{v,u}
+```
+
+Consequently:
+
+```
+sum_(v in U) sigma_v = sum_(u in U) w_u = y_h
+```
+
+The deltas never leave the old helper set. In particular, they are not sent to
+any member of the new group.
+
+### 9.3 Deal masked sums, not original weighted shares
+
+Each old helper `v` creates a fresh inner dealer polynomial `Q_{v,h}` of degree
+at most `t_h-1`, where `t_h >= 2`, with:
+
+```
+Q_{v,h}(0) = sigma_v
+```
+
+It publishes the polynomial commitments and privately sends each new admin `j`:
+
+```
+q_{v,h,j} = Q_{v,h}(beta_{h,j})
+```
+
+The constant commitment must satisfy the publicly computable relation:
+
+```
+Q_{v,h}(0) * G = sum_(u in U) D_{v,u}
+```
+
+This replaces the incorrect direct check against `W_u * P_{g,i}`: the dealer's
+constant is now a masked column sum, not one helper's original weighted share.
 
 The new group's joint inner polynomial is:
 
 ```
-f_h(u) = sum_(g,i) Q_{g,i,h}(u)
+f_h(u) = sum_(v in U) Q_{v,h}(u)
 ```
 
 and each new admin keeps:
 
 ```
-s_{h,j} = sum_(g,i) q_{g,i,h,j}
+s_{h,j} = sum_(v in U) q_{v,h,j}
 ```
 
 Correctness follows directly:
 
 ```
 f_h(0)
-  = sum_(g,i) w_{g,i}
+  = sum_(v in U) sigma_v
   = y_h
   = F(alpha_h)
 ```
@@ -633,20 +1016,7 @@ and:
 s_{h,j} = f_h(beta_{h,j})
 ```
 
-The new admins now hold a normal `t_h`-of-`n_h` sharing of the new group's outer
-share.
-
-### 9.3 Verification and resulting operations
-
-Each old dealer's constant commitment should equal its weighted authenticated
-old public share:
-
-```
-Q_{g,i,h}(0) * G
-  = Lambda_g(alpha_h) * lambda_{g,i}(0) * P_{g,i}
-```
-
-The new group's aggregated constant commitment must equal:
+The new group's aggregated constant commitment must also equal:
 
 ```
 Y_h = sum_k (alpha_h)^k * A_k = F(alpha_h) * G
@@ -654,6 +1024,17 @@ Y_h = sum_k (alpha_h)^k * A_k = F(alpha_h) * G
 
 Every new admin verifies received evaluations against the dealer commitments
 and its final share against the aggregated inner commitments.
+
+### 9.4 Why the new group cannot recover old leaf shares
+
+Any `t_h` admins of the new group can interpolate every `Q_{v,h}` and recover
+each `sigma_v`. This is acceptable: those values sum to `y_h`, which is exactly
+the group share they are authorized to obtain jointly.
+
+They still cannot separate any `sigma_v` into the deltas `delta_{v,u}`, and
+therefore cannot recover an individual `w_u` or old leaf share `s_{g,i}`. The
+public delta commitments reveal only curve points, not their discrete logs.
+The new group obtains `y_h` without obtaining the old helpers' shares or `x`.
 
 This one construction provides:
 
@@ -670,7 +1051,8 @@ Rebuilding a group recreates the same `y_h`; it does not revoke a previously
 compromised `y_h`. That requires full outer resharing.
 
 This is a new nested outer-enrollment protocol, not something the current flat
-enrollment API can perform directly.
+enrollment API can perform directly. Its masking privacy, malicious-dealer
+handling, and final transcript agreement require independent review.
 
 ## 10. General nested resharing
 
@@ -679,6 +1061,14 @@ polynomials with the same supergroup secret. This is the hierarchical analogue
 of the Kyber-style fresh-polynomial resharing described in
 `src/modules/frost_enrollment/kyber-future.md`. That document explicitly
 distinguishes resharing from the current enrollment implementation.
+
+The old helpers again mask their weighted shares before dealing. Without that
+step, any authorized **new** coalition could recover every old dealer's
+weighted old share. For `T' >= 2`, that coalition is already authorized to
+recover `x`, so this is not an outer-threshold privilege escalation. It can
+nevertheless expose old leaf shares and any authority attached to them. Masking
+avoids that unnecessary disclosure and keeps the protocol suitable for the
+standalone-group-signing restriction in section 6.
 
 ### 10.1 Old authorized coalition
 
@@ -690,74 +1080,116 @@ reconstruct the old supergroup secret:
 |C_g| >= t_g
 ```
 
-This time all interpolation is at zero. Each old helper admin computes:
+Let `U` be the set of all old helper admins. All interpolation is at zero. For
+each `u = (g,i) in U`, define:
 
 ```
-w_{g,i} = Lambda_g(0) * lambda_{g,i}(0) * s_{g,i}
+W_u = Lambda_g(0) * lambda_{g,i}(0)
+w_u = W_u * s_{g,i}
 ```
 
 Therefore:
 
 ```
-sum_(g,i) w_{g,i} = x
+sum_(u in U) w_u = x
 ```
 
 No individual admin learns `x`; each knows only its own weighted old share.
 
-### 10.2 New configuration
+### 10.2 Mask the old weighted shares
+
+Exactly as in section 9.2, every old helper `u` splits:
+
+```
+w_u = sum_(v in U) delta_{v,u}
+```
+
+and privately distributes the deltas within `U`, with public point commitments:
+
+```
+D_{v,u} = delta_{v,u} * G
+```
+
+Everyone verifies each received scalar against its commitment and verifies each
+row against the authenticated old public share:
+
+```
+sum_(v in U) D_{v,u} = W_u * P_{g,i}
+```
+
+Each old helper `v` computes:
+
+```
+sigma_v = sum_(u in U) delta_{v,u}
+```
+
+so:
+
+```
+sum_(v in U) sigma_v = x
+```
+
+The new participants receive no deltas.
+
+### 10.3 New configuration
 
 Define a completely new configuration:
 
-- new outer threshold `T'`;
+- new outer threshold `T' >= 2`;
 - new outer groups and coordinates `alpha'_h`;
-- new inner thresholds `t'_h`;
+- new inner thresholds `t'_h >= 2`;
 - new admin sets and coordinates `beta'_{h,j}`.
 
 The old and new configurations may be identical for routine proactive rotation,
 or completely different for membership and threshold changes.
 
-### 10.3 Fresh nested dealer polynomials
+### 10.4 Fresh nested dealer polynomials
 
-Every old helper admin `(g,i)` generates:
+Every old helper `v` generates:
 
-1. A fresh outer dealer polynomial `F_{g,i}` of degree at most `T'-1`:
-
-   ```
-   F_{g,i}(0) = w_{g,i}
-   ```
-
-2. For every new group `h`, a fresh inner dealer polynomial `f_{g,i,h}` of
-   degree at most `t'_h-1`:
+1. A fresh outer dealer polynomial `F_v` of degree at most `T'-1`:
 
    ```
-   f_{g,i,h}(0) = F_{g,i}(alpha'_h)
+   F_v(0) = sigma_v
    ```
 
-It publishes commitments, proves possession of the constant term where
-required, and privately distributes evaluations to the new admins.
+2. For every new group `h`, a fresh inner dealer polynomial `f_{v,h}` of degree
+   at most `t'_h-1`:
+
+   ```
+   f_{v,h}(0) = F_v(alpha'_h)
+   ```
+
+It publishes commitments and privately distributes evaluations to the new
+admins. Its outer constant commitment is checked against the public delta
+commitments:
+
+```
+F_v(0) * G = sum_(u in U) D_{v,u}
+```
 
 The new aggregate polynomials are:
 
 ```
-F'(z) = sum_(g,i) F_{g,i}(z)
+F'(z) = sum_(v in U) F_v(z)
 
-f'_h(u) = sum_(g,i) f_{g,i,h}(u)
+f'_h(u) = sum_(v in U) f_{v,h}(u)
 ```
 
 Each new admin sums its received evaluations:
 
 ```
-s'_{h,j} = sum_(g,i) f_{g,i,h}(beta'_{h,j})
+s'_{h,j} = sum_(v in U) f_{v,h}(beta'_{h,j})
 ```
 
-### 10.4 Why X is preserved
+### 10.5 Why X is preserved and old shares stay hidden
 
 At zero:
 
 ```
 F'(0)
-  = sum_(g,i) F_{g,i}(0)
-  = sum_(g,i) w_{g,i}
+  = sum_(v in U) F_v(0)
+  = sum_(v in U) sigma_v
   = x
 ```
 
@@ -765,8 +1197,8 @@ For every new group:
 
 ```
 f'_h(0)
-  = sum_(g,i) f_{g,i,h}(0)
-  = sum_(g,i) F_{g,i}(alpha'_h)
+  = sum_(v in U) f_{v,h}(0)
+  = sum_(v in U) F_v(alpha'_h)
   = F'(alpha'_h)
 ```
 
@@ -776,14 +1208,19 @@ And for every new admin:
 s'_{h,j} = f'_h(beta'_{h,j})
 ```
 
+A new authorized coalition can recover each `sigma_v` and their sum `x`, which
+it is already authorized to recover. It cannot isolate an original `w_u` or old
+leaf share without the deltas held by the old helper set.
+
 The new configuration therefore has:
 
 - the same secret `x` and public key `X`;
 - fresh outer coefficients and group shares;
 - fresh inner coefficients and admin shares;
-- potentially different groups, admins, and thresholds.
+- potentially different groups, admins, and thresholds;
+- no unnecessary disclosure of the old helpers' individual leaf shares.
 
-### 10.5 Required public checks and complexity
+### 10.6 Required public checks and complexity
 
 Finalization should verify at least:
 
@@ -799,13 +1236,11 @@ These checks respectively establish that the supergroup key did not change,
 that each new inner polynomial has the correct outer evaluation, and that every
 new admin has the correct leaf share.
 
-Each old dealer's constant commitment can additionally be checked against its
-weighted old authenticated public share, preventing it from silently
-substituting an unrelated constant.
-
 If there are `K` old helper admins and `M` new admins, the simple construction
-sends `O(K*M)` confidential scalar evaluations. Commitment storage before
-aggregation is approximately `O(K*(T' + sum_h t'_h))`.
+sends `O(K*M)` confidential scalar evaluations. The old-helper masking adds
+`O(K^2)` confidential deltas and point commitments; a triangular exchange
+reduces the message count by roughly half. Commitment storage for the fresh
+nested polynomials is approximately `O(K*(T' + sum_h t'_h))` before aggregation.
 
 General nested resharing can serve as one unified mechanism for routine
 rotation, group removal, membership replacement, and threshold changes. Outer
@@ -912,10 +1347,11 @@ A practical design can be divided into three lifecycle mechanisms:
    group's outer public share `Y_g` as the flat enrollment group key, and bind
    the operation externally to the full nested descriptor.
 
-2. **Outer enrollment for non-disruptive group additions and rebuilds.** Use
-   weighted old admin contributions to create a fresh inner sharing of
-   `F(alpha_h)`. This adds or rebuilds a whole group while leaving every
-   existing group's shares untouched.
+2. **Outer enrollment for non-disruptive group additions and rebuilds.** Mask
+   weighted old admin contributions inside the old helper set, then deal the
+   masked column sums into a fresh inner sharing of `F(alpha_h)`. This adds or
+   rebuilds a whole group while leaving every existing group's shares untouched
+   and without exposing old leaf shares to the new group.
 
 3. **General nested resharing for everything else.** Use fresh nested
    polynomials for scheduled rotation, group removal, membership replacement,
@@ -939,5 +1375,17 @@ The minimum test matrix should cover every authorized and unauthorized outer
 subset, every inner threshold boundary, whole-group loss, admin and group
 addition, removal, threshold changes, consecutive epochs, stale recovery data,
 mixed-epoch signing attempts, malicious dealers, coordinator equivocation, and
-invalid final signatures. These tests establish implementation correctness;
-they do not replace independent cryptographic review.
+invalid final signatures. It should include explicit regressions proving that:
+
+- a new group's inner quorum cannot recover any old helper's leaf share during
+  outer enrollment or full resharing;
+- group and outer coordinators reject invalid member and group partials;
+- changing any nonce, signer, message, or epoch changes the session and prevents
+  mixed-session aggregation;
+- a 2-of-3 A-and-B session verifies while A alone, C alone, or one admin per
+  group cannot produce a valid supergroup signature;
+- an all-of-three reference integration works with several Prefractal groups,
+  rather than only one group plus a plain cosigner.
+
+These tests establish implementation correctness; they do not replace
+independent cryptographic review.

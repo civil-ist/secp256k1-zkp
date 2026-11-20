@@ -364,20 +364,32 @@ P_{g,i}
   = sum_l (beta_{g,i})^l * B_{g,l}
 ```
 
-A versioned configuration descriptor should authenticate at least:
+Use two versioned descriptors with independent hashes. A **roster/policy
+descriptor** exists before DKG and authenticates:
 
 - protocol and serialization versions;
-- the supergroup public key and outer threshold;
-- the groups, their outer coordinates, and their inner thresholds;
-- participant `role_id` and `entity_id` values, coordinates, and long-term host
-  public keys;
-- outer and inner aggregate commitments;
-- public-share tables or a deterministic way to derive them;
-- an epoch or configuration sequence number;
-- any Taproot tweak state and protocol-domain information.
+- outer and inner thresholds, groups, coordinates, and participant roles;
+- participant `role_id` and externally attested `entity_id` values;
+- long-term host public keys and the attestation-reference hash;
+- `config_seq`, `share_epoch`, and protocol-domain information.
 
-Authentication of this descriptor must not depend circularly on the enrollment
-or resharing messages that it is intended to validate.
+A **key-state descriptor** is produced by DKG or a later transition and
+authenticates:
+
+- the exact roster/policy descriptor hash;
+- the supergroup public key and outer and inner aggregate commitments;
+- public-share tables or a deterministic way to derive them;
+- the DKG or transition session and certificate hashes;
+- any signing-time tweak accumulator state.
+
+DKG messages bind the roster/policy hash, which exists before any key output.
+Signing and lifecycle operations bind both hashes. `config_seq` increments on
+every accepted descriptor transition, while `share_epoch` increments only when
+an existing share is rotated or replaced. Operation-specific transition
+certificates define which old helpers and new recipients must sign and
+acknowledge a transition before a non-helper accepts it. Authentication of
+these descriptors must not depend circularly on the enrollment or resharing
+messages that they are intended to validate.
 
 ## 5. Initial nested joint-Feldman DKG
 
@@ -416,21 +428,31 @@ Each admin `d` performs the following dealer steps:
    s_{d,g,i} = f_{d,g}(beta_{g,i})
    ```
 
-For **every dealer `d` and every group `g`**, every participant and the
-coordinator independently derives the inner constant commitment from the outer
-commitments:
+For **every dealer `d` and every group `g`**, the coordinator derives the inner
+constant commitment from the outer commitments:
 
 ```
 B_{d,g,0} = sum_k (alpha_g)^k * A_{d,k}
 ```
 
 This is not a check performed only by the dealer, and no dealer-supplied inner
-constant commitment needs to be trusted. Every recipient then verifies every
-received evaluation against the complete derived commitment vector:
+constant commitment needs to be trusted. Each recipient independently derives
+both the per-dealer and aggregate commitments for its own group, and does not
+compute unrelated groups' commitments. The coordinator derives all groups'
+commitments for the public outputs.
+
+On the happy path, the coordinator sums encrypted evaluations per recipient.
+The recipient decrypts the sum once and verifies the resulting leaf share
+against the aggregate inner public share. If that check fails, investigation
+decrypts each dealer evaluation separately for the recipient's own group and
+verifies it against the corresponding derived commitment vector:
 
 ```
 s_{d,g,i} * G = sum_l (beta_{g,i})^l * B_{d,g,l}
 ```
+
+Thus per-dealer plaintext evaluation checks belong to investigation, not the
+ordinary verification path.
 
 After accepting all dealer contributions, define:
 
@@ -486,14 +508,14 @@ consistent with ChillDKG's non-robust design. Excluding a dealer after weighted
 contributions have been generated generally requires restarting with a new
 helper set and new weights.
 
-A constant public tweak preserves the nested relations when it is added to every
-leaf share and to the corresponding constant commitments. Inner and outer
-Lagrange coefficients each sum to one, so every group share and the supergroup
-secret receive exactly one copy of the tweak. This is the same linear mechanism
-used by ChillDKG. The open items are the precise tweak derivation and transcript
-rules, ensuring that any later tweak is applied exactly once, and BIP340 parity
-handling (`g`, `gacc`, and `tacc`), not preservation of the polynomial
-relations.
+The implementation profile uses **only a signing-time tweak accumulator**.
+Leaf shares and the base outer and inner commitments remain untweaked, so DKG,
+enrollment, refresh, and resharing do not need a share-level tweak mechanism.
+The key-state descriptor carries the current tweak state. Signing multiplies the
+secret-share term by `g*gacc` and adds `e*g*tacc` exactly once during outer
+aggregation. Every participant must use the same authenticated tweak cache and
+sequence. The remaining specification work is the exact tweak derivation,
+transition authorization, transcript encoding, and BIP340 parity behavior.
 
 ### 5.2 Worked A/B/C nested DKG
 
@@ -527,8 +549,8 @@ configuration and its hash. The DKG then proceeds as follows:
 
 2. **The coordinator aggregates and broadcasts.** It checks message formats,
    collects the dealer commitments and encryption nonces, sums encrypted shares
-   per recipient, and broadcasts the resulting transcript. Every participant
-   and the coordinator derives, for every dealer and group:
+   per recipient, and broadcasts the aggregate and the full per-dealer
+   ciphertext transcript. The coordinator derives, for every dealer and group:
 
    ```
    B_{d,g,0} = A_{d,0} + alpha_g * A_{d,1}
@@ -536,18 +558,22 @@ configuration and its hash. The DKG then proceeds as follows:
 
    The coordinator sees commitments and ciphertexts, not plaintext leaf shares.
 
-3. **Every recipient verifies.** Admin `(g,i)` decrypts each of the nine dealer
-   evaluations addressed to it and checks, for every dealer `d`:
+3. **Every recipient verifies the aggregate.** Admin `(g,i)` derives the nine
+   dealers' inner constant commitments only for its own group, decrypts the
+   summed ciphertext once using the sum of the dealer pads, and checks the
+   resulting share against its aggregated public share:
+
+   ```
+   s_{g,i} * G = B_{g,0} + beta_{g,i} * B_{g,1}
+   ```
+
+   It keeps the decrypted `s_{g,i}`. If that aggregate check fails, an
+   investigation decrypts each dealer's evaluation separately for the same
+   group and checks:
 
    ```
    s_{d,g,i} * G
      = B_{d,g,0} + beta_{g,i} * B_{d,g,1}
-   ```
-
-   It then keeps only:
-
-   ```
-   s_{g,i} = sum_d s_{d,g,i}
    ```
 
    Any invalid evaluation causes the non-robust ceremony to abort and restart
@@ -954,10 +980,11 @@ would all change, so a new session is required.
 
 ### 6.5 Tweaks and why completed inner signatures do not aggregate
 
-For a BIP445-style tweak cache, replace `gamma` with the cache's `g*gacc` and
-add `e*g*tacc` exactly once during final aggregation. Every participant must use
-the same authenticated cache and tweak sequence. This is a design requirement,
-not an implemented nested tweak API.
+For the selected accumulator-only tweak mechanism, replace `gamma` with the
+cache's `g*gacc` and add `e*g*tacc` exactly once during final aggregation. Every
+participant must use the same authenticated cache and tweak sequence. No
+share-level tweak is applied during DKG, enrollment, refresh, or resharing.
+This is a design requirement, not an implemented nested tweak API.
 
 A completed inner FROST signature uses `Y_g`, an inner challenge, and no outer
 `Lambda_g`. It cannot be fed into outer aggregation as a group partial. The

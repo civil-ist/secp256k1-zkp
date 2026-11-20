@@ -268,6 +268,34 @@ static void confederation_test_make_enrollment(const secp256k1_confederation_rpd
     confederation_test_cert_sign(cert, nr);
 }
 
+static void run_confederation_transition_reference_test(void) {
+    secp256k1_confederation_rpd rpd;
+    secp256k1_confederation_ksd ksd;
+    secp256k1_confederation_transition cert, bad_cert;
+    secp256k1_confederation_role_id role0 = {0, 0};
+    unsigned char hash[32];
+    unsigned char encoded[sizeof(confederation_vec_genesis_transition)];
+    size_t len = sizeof(encoded);
+    CHECK(secp256k1_confederation_rpd_parse(CTX, &rpd, confederation_vec_rpd, sizeof(confederation_vec_rpd)) == 1);
+    CHECK(secp256k1_confederation_ksd_parse(CTX, &ksd, confederation_vec_ksd, sizeof(confederation_vec_ksd), &rpd) == 1);
+    CHECK(secp256k1_confederation_transition_parse(CTX, &cert, confederation_vec_genesis_transition, sizeof(confederation_vec_genesis_transition), NULL, NULL, &rpd, &ksd) == 1);
+    CHECK(secp256k1_confederation_transition_validate(CTX, &cert, NULL, NULL, &rpd, &ksd) == 1);
+    CHECK(secp256k1_confederation_transition_hash(CTX, hash, &cert) == 1);
+    CHECK(secp256k1_memcmp_var(hash, confederation_vec_transition_hash, 32) == 0);
+    secp256k1_confederation_transition_evidence_hash(CTX, hash, "Confederation/transition/authorize", role0, confederation_vec_transition_hash);
+    CHECK(secp256k1_memcmp_var(hash, confederation_vec_transition_role0_authorization_hash, 32) == 0);
+    secp256k1_confederation_transition_evidence_hash(CTX, hash, "Confederation/transition/acknowledge", role0, confederation_vec_transition_hash);
+    CHECK(secp256k1_memcmp_var(hash, confederation_vec_transition_role0_acknowledgment_hash, 32) == 0);
+    CHECK(secp256k1_confederation_transition_serialized_size(CTX, &cert, NULL, NULL, &rpd, &ksd) == sizeof(encoded));
+    CHECK(secp256k1_confederation_transition_serialize(CTX, encoded, &len, &cert, NULL, NULL, &rpd, &ksd) == 1);
+    CHECK(len == sizeof(confederation_vec_genesis_transition));
+    CHECK(secp256k1_memcmp_var(encoded, confederation_vec_genesis_transition, len) == 0);
+    bad_cert = cert;
+    memcpy(secp256k1_confederation_transition_mut(&bad_cert)->signatures[9].signature,
+           secp256k1_confederation_transition_get(&cert)->signatures[0].signature, 64);
+    CHECK(secp256k1_confederation_transition_validate(CTX, &bad_cert, NULL, NULL, &rpd, &ksd) == 0);
+}
+
 static void run_confederation_transition_test(void) {
     secp256k1_confederation_rpd rpd, new_rpd;
     secp256k1_confederation_ksd ksd, new_ksd;
@@ -961,6 +989,7 @@ static void run_confederation_smoke_test(void) {
 static const struct tf_test_entry tests_confederation[] = {
     CASE1(run_confederation_smoke_test),
     CASE1(run_confederation_descriptor_vector_test),
+    CASE1(run_confederation_transition_reference_test),
     CASE1(run_confederation_transition_test),
     CASE1(run_confederation_transition_regression_test),
     CASE1(run_confederation_transition_operations_test),

@@ -4,7 +4,7 @@
 This is a stdlib-only algebraic reference model, not a security proof and not a
 claim that the protocol is reviewed. It implements secp256k1 arithmetic directly
 and checks DKG, summed-ciphertext verification, investigation, Option A signing,
-and BIP340 verification before writing:
+transition-certificate evidence, and BIP340 verification before writing:
 
   src/modules/confederation/vectors.h
   doc/confederation-vectors.json
@@ -474,6 +474,99 @@ def run_signing(rpd, ksd, shares):
             "signature": signature}
 
 
+def encode_role(role):
+    group_id, admin_id = role
+    return ser32(group_id) + ser32(admin_id)
+
+
+def encode_epochs(epochs):
+    return ser32(len(epochs)) + b"".join(ser32(group_id) + ser64(epoch)
+                                        for group_id, epoch in epochs)
+
+
+def encode_roles(roles_value):
+    return ser32(len(roles_value)) + b"".join(encode_role(role) for role in roles_value)
+
+
+def encode_transition(cert, include_signatures):
+    out = b"CTRN" + ser32(1) + ser32(cert["operation"])
+    out += cert["old_rpd_hash"] + cert["old_ksd_hash"]
+    out += cert["new_rpd_hash"] + cert["new_ksd_hash"]
+    out += ser64(cert["old_config_seq"]) + ser64(cert["new_config_seq"])
+    out += ser64(cert["old_outer_epoch"]) + ser64(cert["new_outer_epoch"])
+    out += encode_epochs(cert["old_epochs"]) + encode_epochs(cert["new_epochs"])
+    out += cert["session_id"]
+    out += cert["transcript_hash"] if include_signatures else ZERO32
+    out += cert["attestation_ref"]
+    out += encode_roles(cert["helpers"]) + encode_roles(cert["recipients"])
+    if not include_signatures:
+        return out + ser32(0)
+    out += ser32(len(cert["signatures"]))
+    for role, signature in cert["signatures"]:
+        out += encode_role(role) + signature
+    return out
+
+
+def transition_evidence_hash(purpose, transition_hash, role):
+    assert purpose in ("authorize", "acknowledge")
+    return th(f"Confederation/transition/{purpose}", transition_hash + encode_role(role))
+
+
+def run_genesis_transition(rpd, ksd):
+    all_roles = roles(rpd)
+    cert = {
+        "operation": 0,
+        "old_rpd_hash": ZERO32,
+        "old_ksd_hash": ZERO32,
+        "new_rpd_hash": rpd["hash"],
+        "new_ksd_hash": ksd["hash"],
+        "old_config_seq": 0,
+        "new_config_seq": 1,
+        "old_outer_epoch": 0,
+        "new_outer_epoch": 1,
+        "old_epochs": [],
+        "new_epochs": [(group["group_id"], group["share_epoch"]) for group in rpd["groups"]],
+        "session_id": ksd["session_id"],
+        "transcript_hash": ZERO32,
+        "attestation_ref": rpd["attestation_ref"],
+        "helpers": all_roles,
+        "recipients": all_roles,
+        "signatures": [],
+    }
+    unsigned = encode_transition(cert, False)
+    assert len(unsigned) == 468
+    transition_hash = th("Confederation/transition", unsigned)
+    cert["transcript_hash"] = transition_hash
+    for purpose, role_list in (("authorize", cert["helpers"]), ("acknowledge", cert["recipients"])):
+        for role in role_list:
+            evidence_hash = transition_evidence_hash(purpose, transition_hash, role)
+            hostsec = role_record(rpd, role)["hostsec"]
+            signature = bip340_sign(hostsec, evidence_hash, rnd32())
+            assert bip340_verify(point_mul(G, hostsec), signature, evidence_hash)
+            cert["signatures"].append((role, signature))
+    encoded = encode_transition(cert, True)
+    assert len(encoded) == 1764
+    assert th("Confederation/transition", encode_transition(cert, False)) == transition_hash
+    role0 = all_roles[0]
+    authorization_hash = transition_evidence_hash("authorize", transition_hash, role0)
+    acknowledgment_hash = transition_evidence_hash("acknowledge", transition_hash, role0)
+    assert authorization_hash != acknowledgment_hash
+    authorization = cert["signatures"][0][1]
+    acknowledgment = cert["signatures"][len(all_roles)][1]
+    hostpub = point_mul(G, role_record(rpd, role0)["hostsec"])
+    assert bip340_verify(hostpub, authorization, authorization_hash)
+    assert bip340_verify(hostpub, acknowledgment, acknowledgment_hash)
+    assert not bip340_verify(hostpub, authorization, acknowledgment_hash)
+    return {
+        "certificate": encoded,
+        "transition_hash": transition_hash,
+        "role0_authorization_hash": authorization_hash,
+        "role0_acknowledgment_hash": acknowledgment_hash,
+        "role0_authorization": authorization,
+        "role0_acknowledgment": acknowledgment,
+    }
+
+
 def hexify(value):
     if isinstance(value, bytes):
         return value.hex()
@@ -495,6 +588,7 @@ def main():
     rpd = make_rpd()
     dkg = run_dkg(rpd)
     signing = run_signing(rpd, dkg["ksd"], dkg["shares"])
+    transition = run_genesis_transition(rpd, dkg["ksd"])
     output = {
         "rpd": encode_rpd(rpd).hex(),
         "rpd_hash": rpd["hash"].hex(),
@@ -521,6 +615,12 @@ def main():
         "group_partials": {str(group): value.to_bytes(32, "big").hex() for group, value in signing["group_partials"].items()},
         "signature": signing["signature"].hex(),
         "confirmations": {str(role): value.hex() for role, value in signing["confirmations"].items()},
+        "genesis_transition": transition["certificate"].hex(),
+        "transition_hash": transition["transition_hash"].hex(),
+        "transition_role0_authorization_hash": transition["role0_authorization_hash"].hex(),
+        "transition_role0_acknowledgment_hash": transition["role0_acknowledgment_hash"].hex(),
+        "transition_role0_authorization": transition["role0_authorization"].hex(),
+        "transition_role0_acknowledgment": transition["role0_acknowledgment"].hex(),
     }
     root = Path(__file__).resolve().parents[1]
     (root / "doc/confederation-vectors.json").write_text(json.dumps(output, indent=2) + "\n")
@@ -536,7 +636,13 @@ def main():
                             ("nonce_transcript", output["nonce_transcript"]),
                             ("confirmation_hash", output["confirmation_hash"]),
                             ("b", output["b"]), ("effective_nonce", output["effective_nonce"]),
-                            ("e", output["e"]), ("signature", output["signature"])):
+                            ("e", output["e"]), ("signature", output["signature"]),
+                            ("genesis_transition", output["genesis_transition"]),
+                            ("transition_hash", output["transition_hash"]),
+                            ("transition_role0_authorization_hash", output["transition_role0_authorization_hash"]),
+                            ("transition_role0_acknowledgment_hash", output["transition_role0_acknowledgment_hash"]),
+                            ("transition_role0_authorization", output["transition_role0_authorization"]),
+                            ("transition_role0_acknowledgment", output["transition_role0_acknowledgment"])):
         header.append(c_array(f"confederation_vec_{name}", bytes.fromhex(hex_value)))
     for index, value in enumerate(output["Y"]):
         header.append(c_array(f"confederation_vec_y_{index}", bytes.fromhex(value)))
@@ -557,7 +663,7 @@ def main():
     header.append(f"static const int confederation_vec_rho = {output['rho']};\n")
     header.append("#endif")
     (root / "src/modules/confederation/vectors.h").write_text("\n".join(header) + "\n")
-    print("PASS: DKG, channel investigation, Option A, and BIP340 verification")
+    print("PASS: DKG, channel investigation, Option A, transition certificate, and BIP340 verification")
     print(f"Wrote {root / 'doc/confederation-vectors.json'}")
     print(f"Wrote {root / 'src/modules/confederation/vectors.h'}")
 

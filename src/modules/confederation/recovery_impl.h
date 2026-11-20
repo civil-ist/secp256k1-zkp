@@ -120,6 +120,9 @@ int secp256k1_confederation_recovery_issue(const secp256k1_context *ctx, secp256
     ARG_CHECK(recovery_nonce32 != NULL);
     ARG_CHECK(secp256k1_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx));
     memset(out, 0, sizeof(*out));
+    if (operation > 7 || secp256k1_is_zero_array(transition_hash32, 32)) {
+        return 0;
+    }
     if (!secp256k1_confederation_share_validate(ctx, share, ksd, rpd)
             || !secp256k1_confederation_role_index(rpd_internal, share_internal->role, &index)
             || !secp256k1_confederation_host_matches_bytes(ctx, rpd_internal, share_internal->role, hostseckey32)) {
@@ -235,7 +238,14 @@ int secp256k1_confederation_recovery_serialize(const secp256k1_context *ctx, uns
     return 1;
 }
 
-int secp256k1_confederation_recovery_parse(const secp256k1_context *ctx, secp256k1_confederation_recovery *out, const unsigned char *in, size_t inlen, const unsigned char *hostseckey32, const secp256k1_confederation_ksd *current_ksd, const secp256k1_confederation_rpd *current_rpd) {
+size_t secp256k1_confederation_recovery_serialized_size(const secp256k1_context *ctx, const secp256k1_confederation_recovery *recovery) {
+    VERIFY_CHECK(ctx != NULL);
+    ARG_CHECK(recovery != NULL);
+    return secp256k1_confederation_recovery_get(recovery)->magic == SECP256K1_CONFEDERATION_RECOVERY_STRUCT_MAGIC
+        ? SECP256K1_CONFEDERATION_RECOVERY_SIZE : 0;
+}
+
+int secp256k1_confederation_recovery_parse(const secp256k1_context *ctx, secp256k1_confederation_recovery *out, const unsigned char *in, size_t inlen, const unsigned char *hostseckey32) {
     secp256k1_confederation_reader reader;
     secp256k1_confederation_recovery_internal *package = secp256k1_confederation_recovery_mut(out);
     uint32_t version;
@@ -244,8 +254,6 @@ int secp256k1_confederation_recovery_parse(const secp256k1_context *ctx, secp256
     ARG_CHECK(out != NULL);
     ARG_CHECK(in != NULL);
     ARG_CHECK(hostseckey32 != NULL);
-    ARG_CHECK(current_ksd != NULL);
-    ARG_CHECK(current_rpd != NULL);
     memset(out, 0, sizeof(*out));
     if (inlen != SECP256K1_CONFEDERATION_RECOVERY_SIZE) {
         goto fail;

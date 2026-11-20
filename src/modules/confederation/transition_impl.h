@@ -735,6 +735,63 @@ int secp256k1_confederation_transition_serialize(const secp256k1_context *ctx, u
     return 1;
 }
 
+size_t secp256k1_confederation_transition_serialized_size(const secp256k1_context *ctx, const secp256k1_confederation_transition *transition, const secp256k1_confederation_rpd *old_rpd, const secp256k1_confederation_ksd *old_ksd, const secp256k1_confederation_rpd *new_rpd, const secp256k1_confederation_ksd *new_ksd) {
+    VERIFY_CHECK(ctx != NULL);
+    ARG_CHECK(transition != NULL);
+    ARG_CHECK(new_rpd != NULL);
+    ARG_CHECK(new_ksd != NULL);
+    if (!secp256k1_confederation_transition_validate(ctx, transition, old_rpd, old_ksd, new_rpd, new_ksd)) {
+        return 0;
+    }
+    return secp256k1_confederation_transition_size(secp256k1_confederation_transition_get(transition), 1);
+}
+
+int secp256k1_confederation_transition_conflicts(const secp256k1_context *ctx, const secp256k1_confederation_transition *first, const secp256k1_confederation_transition *second) {
+    const secp256k1_confederation_transition_internal *a = secp256k1_confederation_transition_get(first);
+    const secp256k1_confederation_transition_internal *b = secp256k1_confederation_transition_get(second);
+    unsigned char a_encoded[SECP256K1_CONFEDERATION_TRANSITION_MAX_SIZE];
+    unsigned char b_encoded[SECP256K1_CONFEDERATION_TRANSITION_MAX_SIZE];
+    secp256k1_confederation_writer a_writer, b_writer;
+    size_t a_len, b_len;
+    VERIFY_CHECK(ctx != NULL);
+    ARG_CHECK(first != NULL);
+    ARG_CHECK(second != NULL);
+    STATIC_ASSERT(SECP256K1_CONFEDERATION_TRANSITION_MAX_SIZE == 22304);
+    if (a->magic != SECP256K1_CONFEDERATION_TRANSITION_STRUCT_MAGIC
+            || b->magic != SECP256K1_CONFEDERATION_TRANSITION_STRUCT_MAGIC
+            || a->operation > 7 || b->operation > 7
+            || a->old_epoch_count > SECP256K1_CONFEDERATION_MAX_EPOCH_RECORDS
+            || b->old_epoch_count > SECP256K1_CONFEDERATION_MAX_EPOCH_RECORDS
+            || a->new_epoch_count > SECP256K1_CONFEDERATION_MAX_EPOCH_RECORDS
+            || b->new_epoch_count > SECP256K1_CONFEDERATION_MAX_EPOCH_RECORDS
+            || a->helper_count > SECP256K1_CONFEDERATION_MAX_ROLES
+            || b->helper_count > SECP256K1_CONFEDERATION_MAX_ROLES
+            || a->recipient_count > SECP256K1_CONFEDERATION_MAX_ROLES
+            || b->recipient_count > SECP256K1_CONFEDERATION_MAX_ROLES
+            || a->signature_count != a->helper_count + a->recipient_count
+            || b->signature_count != b->helper_count + b->recipient_count
+            || a->new_config_seq != b->new_config_seq
+            || secp256k1_memcmp_var(a->old_rpd_hash, b->old_rpd_hash, 32) != 0
+            || secp256k1_memcmp_var(a->old_ksd_hash, b->old_ksd_hash, 32) != 0) {
+        return 0;
+    }
+    if (secp256k1_memcmp_var(a->new_rpd_hash, b->new_rpd_hash, 32) != 0
+            || secp256k1_memcmp_var(a->new_ksd_hash, b->new_ksd_hash, 32) != 0) {
+        return 1;
+    }
+    a_writer.p = a_encoded;
+    a_writer.end = a_encoded + sizeof(a_encoded);
+    b_writer.p = b_encoded;
+    b_writer.end = b_encoded + sizeof(b_encoded);
+    if (!secp256k1_confederation_transition_write(a, &a_writer, 1)
+            || !secp256k1_confederation_transition_write(b, &b_writer, 1)) {
+        return 0;
+    }
+    a_len = (size_t)(a_writer.p - a_encoded);
+    b_len = (size_t)(b_writer.p - b_encoded);
+    return a_len != b_len || secp256k1_memcmp_var(a_encoded, b_encoded, a_len) != 0;
+}
+
 int secp256k1_confederation_transition_check_successor(const secp256k1_context *ctx, const secp256k1_confederation_transition *transition, const secp256k1_confederation_rpd *current_rpd, const secp256k1_confederation_ksd *current_ksd) {
     const secp256k1_confederation_transition_internal *t = secp256k1_confederation_transition_get(transition);
     unsigned char expected_rpd[32], expected_ksd[32];

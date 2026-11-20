@@ -315,8 +315,10 @@ RPD/KSD pair from the same predecessor, is a conflict. Conflicts must be
 rejected or quarantined for application consensus. Arrival order, signature
 count, coordinator choice, and lexical hash order are not resolution rules.
 Two candidates seen before either is installed must both remain uninstalled
-pending resolution. A certificate for a superseded predecessor is stale and
-cannot silently roll back state.
+pending resolution. `transition_conflicts` detects different complete
+certificate encodings with the same predecessor hashes and new `config_seq`;
+it does not replace full validation of either certificate. A certificate for a
+superseded predecessor is stale and cannot silently roll back state.
 
 ## 5. Access analysis and entity overlap
 
@@ -955,17 +957,24 @@ under `mac_key` over all public package metadata and the ciphertext. This
 construction is an M0 candidate and requires specific cryptographic review; it
 is not claimed to be an AEAD standard.
 
-Validate the tag before decryption, then validate the recovered scalar against
-the current expected public share. Recovery from a superseded polynomial or
-removed role fails. Old recovery packages remain historical artifacts and must
-be securely erased according to the proactive-security policy.
+Recovery issuance accepts only defined transition operation codes and a nonzero
+transition-certificate hash. The caller must obtain that hash from the validated
+certificate associated with share creation. Parsing authenticates the package
+but does not require or validate current descriptors. `recovery_open` then
+validates current state, validates the tag before decryption, and validates the
+recovered scalar against the current expected public share. Recovery from a
+superseded polynomial or removed role fails. Old recovery packages remain
+historical artifacts and must be securely erased according to the proactive-
+security policy.
 
 ## 14. Faults and resource policy
 
-Fault results distinguish invalid input, invalid configuration, faulty
-coordinator, faulty role, role-or-coordinator ambiguity, and unknown fault
-requiring investigation. Fault indices use flattened role indices, with
-`UINT32_MAX` for no specific role.
+`secp256k1_confederation_fault_code` distinguishes invalid input, invalid
+configuration, faulty coordinator, faulty role, role-or-coordinator ambiguity,
+and unknown fault requiring investigation. Fault indices use flattened role
+indices, with `SECP256K1_CONFEDERATION_NO_SPECIFIC_ROLE` (`UINT32_MAX`) for no
+specific role. These codes classify failures; they do not replace the
+operation-specific validation result or authorize automatic blame.
 
 Variable-size descriptors, messages, nonce transcripts, investigation messages,
 and full-masking matrices use caller-allocated buffers and checked `*_len`

@@ -22,6 +22,17 @@ extern "C" {
 #define SECP256K1_CONFEDERATION_VERSION 1
 #define SECP256K1_CONFEDERATION_MAX_GROUPS 64
 #define SECP256K1_CONFEDERATION_MAX_ROLES 128
+#define SECP256K1_CONFEDERATION_NO_SPECIFIC_ROLE UINT32_MAX
+
+typedef enum secp256k1_confederation_fault_code {
+    SECP256K1_CONFEDERATION_FAULT_NONE = 0,
+    SECP256K1_CONFEDERATION_FAULT_INVALID_INPUT = 1,
+    SECP256K1_CONFEDERATION_FAULT_INVALID_CONFIGURATION = 2,
+    SECP256K1_CONFEDERATION_FAULT_COORDINATOR = 3,
+    SECP256K1_CONFEDERATION_FAULT_ROLE = 4,
+    SECP256K1_CONFEDERATION_FAULT_ROLE_OR_COORDINATOR = 5,
+    SECP256K1_CONFEDERATION_FAULT_UNKNOWN = 6
+} secp256k1_confederation_fault_code;
 
 /** Opaque roster/policy and key-state descriptors.
  *
@@ -170,6 +181,25 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_transitio
     const secp256k1_confederation_ksd *new_ksd
 ) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4) SECP256K1_ARG_NONNULL(7) SECP256K1_ARG_NONNULL(8);
 
+/** Return the serialized transition size after full state validation, or 0. */
+SECP256K1_API size_t secp256k1_confederation_transition_serialized_size(
+    const secp256k1_context *ctx,
+    const secp256k1_confederation_transition *transition,
+    const secp256k1_confederation_rpd *old_rpd,
+    const secp256k1_confederation_ksd *old_ksd,
+    const secp256k1_confederation_rpd *new_rpd,
+    const secp256k1_confederation_ksd *new_ksd
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(5) SECP256K1_ARG_NONNULL(6);
+
+/** Return 1 when two structurally valid certificates have the same predecessor
+ *  and new sequence number but different complete encodings. Callers must
+ *  separately validate both certificates and quarantine conflicts. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_transition_conflicts(
+    const secp256k1_context *ctx,
+    const secp256k1_confederation_transition *first,
+    const secp256k1_confederation_transition *second
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3);
+
 /** Hash the unsigned transition envelope. */
 SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_transition_hash(
     const secp256k1_context *ctx,
@@ -254,16 +284,21 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_recovery_
     const secp256k1_confederation_recovery *recovery
 ) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4);
 
-/** Parse and authenticate a serialized RecoveryPackage. */
+/** Return 269 for a structurally valid RecoveryPackage, or 0. */
+SECP256K1_API size_t secp256k1_confederation_recovery_serialized_size(
+    const secp256k1_context *ctx,
+    const secp256k1_confederation_recovery *recovery
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2);
+
+/** Parse and authenticate a serialized RecoveryPackage. Current-state validation
+ *  and scalar rebinding are performed separately by recovery_open. */
 SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_recovery_parse(
     const secp256k1_context *ctx,
     secp256k1_confederation_recovery *out,
     const unsigned char *in,
     size_t inlen,
-    const unsigned char *hostseckey32,
-    const secp256k1_confederation_ksd *current_ksd,
-    const secp256k1_confederation_rpd *current_rpd
-) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(5) SECP256K1_ARG_NONNULL(6) SECP256K1_ARG_NONNULL(7);
+    const unsigned char *hostseckey32
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(5);
 
 #ifdef __cplusplus
 }

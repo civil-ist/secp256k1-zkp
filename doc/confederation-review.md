@@ -118,6 +118,8 @@ cmake --build build-confederation
 ctest --test-dir build-confederation --output-on-failure
 ./build-confederation/bin/tests --target=confederation
 ./build-confederation/bin/noverify_tests --target=confederation
+valgrind --error-exitcode=1 --track-origins=yes \
+  ./build-confederation/bin/noverify_tests --target=confederation
 ```
 
 For Autotools, use the standard configuration from section 6 of the

@@ -941,8 +941,12 @@ cmake -S . -B build-confederation \
 
 cmake --build build-confederation
 ctest --test-dir build-confederation --output-on-failure
-./build-confederation/bin/confederation_example
 ```
+
+Starting with the example deliverable in Phase 7, also run:
+
+```bash
+./build-confederation/bin/confederation_example
 
 Also run the module's test target directly when supported:
 
@@ -960,8 +964,10 @@ For Autotools:
   --enable-examples
 make -j"$(nproc)"
 make check
-./confederation_example
 ```
+
+Starting with Phase 7, run `./confederation_example` as well. Before Phase 7,
+that binary is intentionally absent.
 
 Additionally verify:
 

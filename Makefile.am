@@ -418,6 +418,10 @@ if ENABLE_MODULE_FROST_ENROLLMENT
 include src/modules/frost_enrollment/Makefile.am.include
 endif
 
+if ENABLE_MODULE_CONFEDERATION
+include src/modules/confederation/Makefile.am.include
+endif
+
 if ENABLE_MODULE_ICEBERG
 include src/modules/iceberg/Makefile.am.include
 endif

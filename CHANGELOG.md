@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+#### Added
+ - Experimental `confederation` module for nested threshold key generation and signing, with protocol candidate, independent reference vectors, and coalition regression model.
+
 ## [0.7.1] - 2026-01-26
 
 #### Changed

@@ -1,0 +1,11 @@
+/***********************************************************************
+ * Distributed under the MIT software license, see the accompanying    *
+ * file COPYING or https://www.opensource.org/licenses/mit-license.php.*
+ ***********************************************************************/
+
+#ifndef SECP256K1_MODULE_CONFEDERATION_MAIN_H
+#define SECP256K1_MODULE_CONFEDERATION_MAIN_H
+
+#include "config_impl.h"
+
+#endif /* SECP256K1_MODULE_CONFEDERATION_MAIN_H */

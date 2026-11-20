@@ -265,6 +265,11 @@ AC_ARG_ENABLE(module_frost_enrollment,
     [],
     [SECP_SET_DEFAULT([enable_module_frost_enrollment], [no], [yes])])
 
+AC_ARG_ENABLE(module_confederation,
+    AS_HELP_STRING([--enable-module-confederation],[enable confederation module (experimental)]),
+    [],
+    [SECP_SET_DEFAULT([enable_module_confederation], [no], [yes])])
+
 # Test-only override of the (autodetected by the C code) "widemul" setting.
 # Legal values are:
 #  * int64 (for [u]int64_t),
@@ -535,6 +540,17 @@ if test x"$enable_module_ellswift" = x"yes"; then
   SECP_CONFIG_DEFINES="$SECP_CONFIG_DEFINES -DENABLE_MODULE_ELLSWIFT=1"
 fi
 
+# Confederation depends on frost-enrollment and ECDH, so this block must stay
+# ahead of the frost-enrollment block below.
+if test x"$enable_module_confederation" = x"yes"; then
+  if test x"$enable_module_ecdh" = x"no"; then
+    AC_MSG_ERROR([Module dependency error: You have disabled the ecdh module explicitly, but it is required by the confederation module.])
+  fi
+  enable_module_frost_enrollment=yes
+  enable_module_ecdh=yes
+  SECP_CONFIG_DEFINES="$SECP_CONFIG_DEFINES -DENABLE_MODULE_CONFEDERATION=1"
+fi
+
 # Like the prefractal block below, this must stay ahead of the frost block
 # further down: the enable_module_frost assignment here is only observed by
 # blocks that run after it.
@@ -674,6 +690,9 @@ if test x"$enable_experimental" = x"no"; then
   if test x"$enable_module_frost_enrollment" = x"yes"; then
     AC_MSG_ERROR([FROST enrollment module is experimental. Use --enable-experimental to allow.])
   fi
+  if test x"$enable_module_confederation" = x"yes"; then
+    AC_MSG_ERROR([Confederation module is experimental. Use --enable-experimental to allow.])
+  fi
   if test x"$enable_module_frost" = x"yes"; then
     AC_MSG_ERROR([FROST module is experimental. Use --enable-experimental to allow.])
   fi
@@ -725,6 +744,7 @@ AM_CONDITIONAL([ENABLE_MODULE_CHILLDKG], [test x"$enable_module_chilldkg" = x"ye
 AM_CONDITIONAL([ENABLE_MODULE_ICEBERG], [test x"$enable_module_iceberg" = x"yes"])
 AM_CONDITIONAL([ENABLE_MODULE_PREFRACTAL], [test x"$enable_module_prefractal" = x"yes"])
 AM_CONDITIONAL([ENABLE_MODULE_FROST_ENROLLMENT], [test x"$enable_module_frost_enrollment" = x"yes"])
+AM_CONDITIONAL([ENABLE_MODULE_CONFEDERATION], [test x"$enable_module_confederation" = x"yes"])
 AM_CONDITIONAL([USE_REDUCED_SURJECTION_PROOF_SIZE], [test x"$use_reduced_surjection_proof_size" = x"yes"])
 AM_CONDITIONAL([USE_EXTERNAL_ASM], [test x"$enable_external_asm" = x"yes"])
 AM_CONDITIONAL([USE_ASM_ARM], [test x"$set_asm" = x"arm32"])
@@ -771,6 +791,7 @@ echo "  module chilldkg         = $enable_module_chilldkg"
 echo "  module iceberg          = $enable_module_iceberg"
 echo "  module prefractal       = $enable_module_prefractal"
 echo "  module frost-enrollment = $enable_module_frost_enrollment"
+echo "  module confederation    = $enable_module_confederation"
 echo
 echo "  asm                     = $set_asm"
 echo "  ecmult window size      = $set_ecmult_window"

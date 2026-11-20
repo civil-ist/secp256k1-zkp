@@ -971,6 +971,10 @@ static int secp256k1_ge_parse_ext(secp256k1_ge* ge, const unsigned char *in33) {
 # include "modules/frost_enrollment/main_impl.h"
 #endif
 
+#ifdef ENABLE_MODULE_CONFEDERATION
+# include "modules/confederation/main_impl.h"
+#endif
+
 #ifdef ENABLE_MODULE_ICEBERG
 # include "modules/iceberg/main_impl.h"
 #endif

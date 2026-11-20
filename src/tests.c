@@ -7936,6 +7936,10 @@ static void run_ecdsa_wycheproof(void) {
 # include "modules/frost_enrollment/tests_impl.h"
 #endif
 
+#ifdef ENABLE_MODULE_CONFEDERATION
+# include "modules/confederation/tests_impl.h"
+#endif
+
 #ifdef ENABLE_MODULE_ICEBERG
 # include "modules/iceberg/tests_impl.h"
 #endif
@@ -8319,6 +8323,9 @@ static const struct tf_test_module registry_modules[] = {
 #endif
 #ifdef ENABLE_MODULE_FROST_ENROLLMENT
     MAKE_TEST_MODULE(frost_enrollment),
+#endif
+#ifdef ENABLE_MODULE_CONFEDERATION
+    MAKE_TEST_MODULE(confederation),
 #endif
 #ifdef ENABLE_MODULE_ICEBERG
     MAKE_TEST_MODULE(iceberg),

@@ -73,6 +73,20 @@ if(SECP256K1_ENABLE_MODULE_ELLSWIFT)
   set_property(TARGET secp256k1 APPEND PROPERTY PUBLIC_HEADER ${PROJECT_SOURCE_DIR}/include/secp256k1_ellswift.h)
 endif()
 
+# Confederation depends on frost-enrollment and ECDH. This block must precede
+# the frost-enrollment block so that its dependency is observed there.
+if(SECP256K1_ENABLE_MODULE_CONFEDERATION)
+  if(DEFINED SECP256K1_ENABLE_MODULE_ECDH AND NOT SECP256K1_ENABLE_MODULE_ECDH)
+    message(FATAL_ERROR "Module dependency error: You have disabled the ecdh module explicitly, but it is required by the confederation module.")
+  endif()
+  set(SECP256K1_ENABLE_MODULE_FROST_ENROLLMENT ON)
+  set(SECP256K1_ENABLE_MODULE_ECDH ON)
+  set(SECP256K1_ENABLE_MODULE_FROST_ENROLLMENT ON PARENT_SCOPE)
+  set(SECP256K1_ENABLE_MODULE_ECDH ON PARENT_SCOPE)
+  add_compile_definitions(ENABLE_MODULE_CONFEDERATION=1)
+  set_property(TARGET secp256k1 APPEND PROPERTY PUBLIC_HEADER ${PROJECT_SOURCE_DIR}/include/secp256k1_confederation.h)
+endif()
+
 # Like the prefractal block below, this must precede the FROST block: the
 # set() call here is what forces frost on, and it is only observed by blocks
 # that run after it.

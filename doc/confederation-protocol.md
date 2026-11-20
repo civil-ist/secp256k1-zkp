@@ -216,13 +216,19 @@ A transition certificate contains:
 The operation code is one of `dkg`, `admin-enroll`, `admin-repair`,
 `group-refresh`, `outer-enroll`, `outer-rebuild`, `reshare`, or `full-refresh`.
 
-The certificate hash is:
+The certificate hash is computed over the **unsigned certificate envelope**:
+the complete certificate with `signature_count = 0`, no signature records, and
+`transcript_hash = absent_hash32`. The zero transcript-hash field prevents a
+self-reference when the computed hash is later stored in the certificate:
 
 ```
-transition_hash = TH("Confederation/transition", ser(certificate))
+transition_hash = TH("Confederation/transition", ser(unsigned_certificate))
 ```
 
-It may be referenced by a RecoveryPackage, but never embedded in a KSD.
+Every host signature signs this `transition_hash`. Signature records and the
+stored transcript hash are verified as part of the outer envelope and are not
+included in their own hash. The hash may be referenced by a RecoveryPackage,
+but never embedded in a KSD.
 
 Required evidence is:
 

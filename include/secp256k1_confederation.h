@@ -115,6 +115,106 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_ksd_hash(
     const secp256k1_confederation_rpd *rpd
 ) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4);
 
+typedef union secp256k1_confederation_transition {
+    unsigned char data[65536];
+    long double align;
+} secp256k1_confederation_transition;
+
+typedef union secp256k1_confederation_share {
+    unsigned char data[256];
+    long double align;
+} secp256k1_confederation_share;
+
+typedef struct secp256k1_confederation_access {
+    uint32_t min_signers;
+    uint32_t min_blockers;
+} secp256k1_confederation_access;
+
+/** Compute exact minimum signing and blocking coalitions. Configurations with
+ *  more than 16 roles are rejected rather than approximated. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_access_analyze(
+    const secp256k1_context *ctx,
+    secp256k1_confederation_access *out,
+    const secp256k1_confederation_rpd *rpd
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3);
+
+/** Parse a transition certificate and validate it against old and new states. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_transition_parse(
+    const secp256k1_context *ctx,
+    secp256k1_confederation_transition *out,
+    const unsigned char *in,
+    size_t inlen,
+    const secp256k1_confederation_rpd *old_rpd,
+    const secp256k1_confederation_ksd *old_ksd,
+    const secp256k1_confederation_rpd *new_rpd,
+    const secp256k1_confederation_ksd *new_ksd
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(7) SECP256K1_ARG_NONNULL(8);
+
+/** Serialize a transition certificate, including its signature envelope. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_transition_serialize(
+    const secp256k1_context *ctx,
+    unsigned char *out,
+    size_t *outlen,
+    const secp256k1_confederation_transition *transition,
+    const secp256k1_confederation_rpd *old_rpd,
+    const secp256k1_confederation_ksd *old_ksd,
+    const secp256k1_confederation_rpd *new_rpd,
+    const secp256k1_confederation_ksd *new_ksd
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4) SECP256K1_ARG_NONNULL(7) SECP256K1_ARG_NONNULL(8);
+
+/** Hash the unsigned transition envelope. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_transition_hash(
+    const secp256k1_context *ctx,
+    unsigned char *out32,
+    const secp256k1_confederation_transition *transition
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3);
+
+/** Validate sequence rules, required evidence, and host signatures. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_transition_validate(
+    const secp256k1_context *ctx,
+    const secp256k1_confederation_transition *transition,
+    const secp256k1_confederation_rpd *old_rpd,
+    const secp256k1_confederation_ksd *old_ksd,
+    const secp256k1_confederation_rpd *new_rpd,
+    const secp256k1_confederation_ksd *new_ksd
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(5) SECP256K1_ARG_NONNULL(6);
+
+/** Check that a certificate's predecessor is the currently accepted state. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_transition_check_successor(
+    const secp256k1_context *ctx,
+    const secp256k1_confederation_transition *transition,
+    const secp256k1_confederation_rpd *current_rpd,
+    const secp256k1_confederation_ksd *current_ksd
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4);
+
+/** Create an opaque share after validating its public share and metadata. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_share_wrap(
+    const secp256k1_context *ctx,
+    secp256k1_confederation_share *out,
+    uint32_t group_id,
+    uint32_t admin_id,
+    const unsigned char *secshare32,
+    const secp256k1_confederation_ksd *ksd,
+    const secp256k1_confederation_rpd *rpd
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4) SECP256K1_ARG_NONNULL(5);
+
+/** Rebind a still-valid scalar to current descriptor metadata. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_share_rebind(
+    const secp256k1_context *ctx,
+    secp256k1_confederation_share *share,
+    const unsigned char *hostseckey32,
+    const secp256k1_confederation_ksd *current_ksd,
+    const secp256k1_confederation_rpd *current_rpd
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4) SECP256K1_ARG_NONNULL(5);
+
+/** Validate an opaque share against current descriptor metadata. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_share_validate(
+    const secp256k1_context *ctx,
+    const secp256k1_confederation_share *share,
+    const secp256k1_confederation_ksd *current_ksd,
+    const secp256k1_confederation_rpd *current_rpd
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4);
+
 #ifdef __cplusplus
 }
 #endif

@@ -7,5 +7,8 @@
 #define SECP256K1_MODULE_CONFEDERATION_MAIN_H
 
 #include "config_impl.h"
+#include "share_impl.h"
+#include "transition_impl.h"
+#include "access_impl.h"
 
 #endif /* SECP256K1_MODULE_CONFEDERATION_MAIN_H */

@@ -126,17 +126,52 @@ whether a coalition is authorized. Unique host keys alone do not establish
 distinct individuals: one person can own several keys, and one person can also
 reuse a key across several roles.
 
+`entity_id` is **attested metadata, not something the cryptographic protocol can
+verify**. A role owner can sign a statement binding `entity_id`, `role_id`, and
+the role's host public key, but the real-world identity claim still needs an
+external check. The applicable governance process—such as an out-of-band
+identity check, an existing PKI, or a federation-level attestation—must certify
+that mapping in the configuration descriptor.
+
+Every guarantee in this subsection is relative to that attested mapping. For a
+cross-group independence claim, group A must either verify group B's entity
+labels itself or trust an attester accepted for that purpose; B's unverified
+assertion is not enough. If participants accept different mappings, they can
+obtain different effective security policies and must not treat the resulting
+entity-level guarantee as a common configuration fact. Without an accepted
+mapping, only the original role-based access structure is assured.
+
 For example, with a 2-of-3 outer policy and a 2-of-3 inner policy in each group:
 
 - If person P has one share in A and one in B, P can participate in both groups'
   signing sessions but cannot sign alone. P still needs another admin in each
-  group.
+  group, and the **same second person can fill both of those roles**.
 - If P has two shares in A and one in B, P satisfies A's inner threshold alone
   and can reconstruct `y_A`, violating A's individual non-knowledge requirement.
   P still needs another B admin to reconstruct `x`.
 - If P has two shares in A and two in B, P satisfies both inner thresholds and
   the outer threshold. P can reconstruct `y_A`, `y_B`, and `x`, and can sign
   alone.
+
+Configuration approval must compute both of these values from the attested
+entity map:
+
+- **minimum signing coalition:** the fewest distinct entities that together can
+  satisfy the nested access rule;
+- **minimum blocking set:** the fewest distinct entities whose absence leaves
+  no authorized signing coalition.
+
+For the three-group example, the values are:
+
+| Overlap | Fewest people who can sign | Fewest whose absence blocks signing |
+| --- | --- | --- |
+| None | 4 | 4 |
+| P in A and B | 3 | 3 |
+| P and Q each in A and B | 2 | 2 |
+
+The values must be recomputed after every enrollment, removal, resharing, or
+threshold change. They are configuration-specific security and availability
+metrics, not formulas that generalize to other topologies.
 
 Holding several roles does not create an algebraic relationship between the
 corresponding shares. The issue is that the individual can pool all their roles
@@ -150,8 +185,12 @@ Overlapping membership affects every protocol phase:
 - **Enrollment and resharing masks:** masking analysis must include collusion
   between every role belonging to one entity and the target group. Deltas
   received through two roles of one entity must be treated as known to one
-  coalition member. Section 9's non-leak property requires at least one
-  independent, non-colluding mask holder protecting each contribution.
+  coalition member. In the worked example, the coalition condition above is the
+  complete information-theoretic, honest-but-curious criterion: a coalition
+  learns no leaf or group share beyond what its own shares determine exactly
+  when that condition says it is unauthorized. This is stronger and more precise
+  than an "at least one independent mask holder" heuristic, but it remains a
+  configuration-specific check, not a general malicious-security proof.
 - **Signing:** the individual creates a separate partial signature for every
   role. Each role needs its own secret nonce, nonce state, randomness, and
   signer identity. A nonce must never be reused across roles, groups, or
@@ -169,18 +208,26 @@ Overlapping membership affects every protocol phase:
 
 The recommended policy is to:
 
-1. Encode `role_id` and `entity_id` in the authenticated configuration
-   descriptor and in every enrollment and resharing authorization decision.
+1. Encode the attested `role_id` and `entity_id` mapping in the authenticated
+   configuration descriptor and in every enrollment and resharing authorization
+   decision. For repair, every helper must verify that the requester is the
+   entity registered for that exact `role_id`; a request naming an existing ID
+   is not sufficient, because successful repair returns that role's real share.
 2. Normally forbid one entity from holding multiple roles within the same
    group. If an entity holds `t_g` shares, the inner non-knowledge property is
    lost.
-3. Explicitly limit cross-group overlap and evaluate compromise using the
-   coalition condition above, including overlap between old helpers and new
-   recipients during enrollment and resharing.
+3. Explicitly limit cross-group overlap and compute both the minimum signing
+   coalition and minimum blocking set when approving a configuration. Include
+   overlap between old helpers and new recipients during enrollment and
+   resharing, and recompute after every change.
 4. Require entity diversity among DKG dealers, enrollment helpers, and masking
-   participants.
-5. Use independent role keys, nonce stores, and randomness, and assess
-   availability against correlated loss of all roles belonging to one entity.
+   participants, subject to the attestation limits above.
+5. Require a **distinct host public key for every role across the entire nested
+   DKG session**, including roles in different groups. The nested DKG is one
+   session, so role keys must not be duplicated. Use independent nonce stores
+   and randomness as well, and assess availability against correlated loss of
+   all roles belonging to one entity. Unique role keys are necessary for the
+   protocol but still do not prove distinct entities.
 
 Overlap is not inherently invalid, and may be intentional when one operator is
 trusted with several roles. It must then be treated as correlated trust and
@@ -448,6 +495,105 @@ rules, ensuring that any later tweak is applied exactly once, and BIP340 parity
 handling (`g`, `gacc`, and `tacc`), not preservation of the polynomial
 relations.
 
+### 5.2 Worked A/B/C nested DKG
+
+Use `T = 2`, outer coordinates `alpha_A = 1`, `alpha_B = 2`, and `alpha_C = 3`.
+Each group has three admins with `t_g = 2`. Admin indices `0,1,2` use inner
+coordinates `1,2,3`, matching the existing enrollment module's `id + 1`
+convention. There are nine role-specific host key pairs, and the configuration
+descriptor records the attested entity mapping and the minimum signing and
+blocking sets.
+
+The untrusted coordinator and all nine admins first agree on the complete
+configuration and its hash. The DKG then proceeds as follows:
+
+1. **Every admin deals.** For dealer `d`, choose a degree-one outer polynomial:
+
+   ```
+   F_d(z) = a_{d,0} + a_{d,1}*z
+   ```
+
+   For each `g in {A,B,C}`, choose a random scalar `b_{d,g,1}` and define:
+
+   ```
+   f_{d,g}(u) = F_d(alpha_g) + b_{d,g,1}*u
+   ```
+
+   Dealer `d` publishes `A_{d,0}`, `A_{d,1}`, and the three nonconstant inner
+   commitments `B_{d,g,1}`, proves possession of `a_{d,0}`, and publishes the
+   encryption nonce and encrypted evaluations for all nine recipients,
+   including itself. Each recipient's evaluation is encrypted to that role's
+   unique host public key.
+
+2. **The coordinator aggregates and broadcasts.** It checks message formats,
+   collects the dealer commitments and encryption nonces, sums encrypted shares
+   per recipient, and broadcasts the resulting transcript. Every participant
+   and the coordinator derives, for every dealer and group:
+
+   ```
+   B_{d,g,0} = A_{d,0} + alpha_g * A_{d,1}
+   ```
+
+   The coordinator sees commitments and ciphertexts, not plaintext leaf shares.
+
+3. **Every recipient verifies.** Admin `(g,i)` decrypts each of the nine dealer
+   evaluations addressed to it and checks, for every dealer `d`:
+
+   ```
+   s_{d,g,i} * G
+     = B_{d,g,0} + beta_{g,i} * B_{d,g,1}
+   ```
+
+   It then keeps only:
+
+   ```
+   s_{g,i} = sum_d s_{d,g,i}
+   ```
+
+   Any invalid evaluation causes the non-robust ceremony to abort and restart
+   rather than silently dropping a dealer.
+
+4. **Everyone derives the public outputs.** For `k in {0,1}` and each group,
+   compute:
+
+   ```
+   A_k     = sum_d A_{d,k}
+   B_{g,1} = sum_d B_{d,g,1}
+   B_{g,0} = A_0 + alpha_g * A_1
+   ```
+
+   The resulting keys and admin public shares are:
+
+   ```
+   X       = A_0
+   Y_g     = B_{g,0}
+   P_{g,i} = B_{g,0} + beta_{g,i} * B_{g,1}
+   ```
+
+   Each admin checks `P_{g,i} == s_{g,i} * G` and confirms that the complete
+   configuration, role map, commitments, and public shares match its own view.
+
+5. **Certify before use.** All nine admins sign the final transcript hash with
+   their role-specific host keys. Everyone verifies the complete certificate
+   and any required recovery acknowledgments before using `X`. Dealer
+   polynomials and temporary dealing randomness are erased; each admin retains
+   only its own leaf share and authorized recovery material.
+
+At this point, each dealer knows only its own `F_d` and inner dealer
+polynomials, not the aggregate `F` or any other dealer's contributions. For
+example, A1 and A2 can jointly reconstruct `y_A` from their leaf shares, and A
+and B can then reconstruct `x` using:
+
+```
+Lambda_A = alpha_B / (alpha_B - alpha_A)
+Lambda_B = alpha_A / (alpha_A - alpha_B)
+
+x = Lambda_A*y_A + Lambda_B*y_B
+```
+
+No single role needs to perform either reconstruction during ordinary signing.
+The signing example in section 6.4 starts from exactly these DKG outputs.
+
 ## 6. Hierarchical signing
 
 The nested signing equation is Prefractal's equation with the outer MuSig2
@@ -471,10 +617,10 @@ unless the application explicitly authorizes that separate policy and accepts
 the additional security and lifecycle implications.
 
 The following subsections offer two nonce-binding choices. Option A is specified
-in more detail because it gives a straightforward global two-round design.
-Option B is a Prefractal-style alternative that can hide inner signer sets from
-other groups, but its proposed reuse of stock outer FROST is currently only an
-untested and unproven inference.
+in more detail because it gives a straightforward global design with explicit
+transcript agreement. Option B is a Prefractal-style alternative that can hide
+inner signer sets from other groups, but its proposed reuse of stock outer
+FROST is currently only an untested and unproven inference.
 
 ### 6.1 Common session state
 
@@ -539,15 +685,38 @@ from an old snapshot.
    public nonce pair. Each admin verifies that its own contribution is present
    and unchanged, then independently recomputes every `R^c_g` and `R^c`.
    Publishing full inner signer sets to all groups is an explicit privacy cost
-   of option A. Before signing, the admins must also agree on the identical
-   `D_sign` and nonce-transcript hash through their authenticated session or
-   consensus mechanism; matching only a coordinator-supplied aggregate is not
-   sufficient.
+   of option A.
 
 Aggregate nonce components may be infinity and must use an extended encoding
 that represents it. Individual components may not be infinity.
 
-#### Round 2: bind, challenge, and sign
+#### Confirmation round: certify the transcript
+
+Before any admin reveals a partial signature, every selected admin computes:
+
+```
+confirmation_hash = H_"NestedFROST/session_confirmation"(
+                        ser(D_sign)
+                      || H(canonical_nonce_transcript)
+                      || H(message)
+                    )
+```
+
+Each admin signs `confirmation_hash` with its long-term host key. Each group
+coordinator collects exactly one confirmation from every expected member of
+`C_g` and forwards the signatures to the outer coordinator. The outer
+coordinator requires confirmations from every selected admin in every `C_g`,
+then broadcasts the complete certificate.
+
+Every admin independently verifies the complete certificate against the
+expected host public keys and its own `D_sign`, nonce transcript, and message.
+A missing, duplicate, invalid, or different confirmation causes an abort; all
+nonces for that attempt are discarded. An existing consensus mechanism can
+replace this certificate round only if it provides the same agreement on the
+complete transcript. Otherwise this is an explicit communication round between
+the nonce-contribution round and the partial-signature round.
+
+#### Contribution round 2: bind, challenge, and sign
 
 Every admin and both coordinator levels independently compute the same binding
 value. One concrete preimage is:
@@ -671,22 +840,36 @@ that the final signature is valid.
 ### 6.3 Option B: per-group Prefractal-style binding
 
 To avoid revealing each group's inner signer set to the other groups, group `g`
-can derive its own coefficient from only its inner transcript:
+uses a group-local descriptor containing the protocol version, signing-session
+identifier, configuration-descriptor hash, epoch, outer signer set `S`, its own
+`C_g`, and `Y_g`. Unlike `D_sign`, it does not contain other groups' inner signer
+sets. The group derives:
 
 ```
 b_g = H_"NestedFROST/groupcoef"(
-          ser(C_g) || ser(R^1_g || R^2_g) || ser33(Y_g)
+          ser(D_group,g) || ser(R^1_g || R^2_g)
       )
 ```
 
-The group exports the ordinary-looking public nonce pair:
+The epoch and configuration are therefore bound into `b_g`, not merely the inner
+signer set and nonce. The group exports the ordinary-looking public nonce pair:
 
 ```
 (R^1_g, b_g * R^2_g)
 ```
 
-The outer layer then derives `b_outer` from the outer group set, the exported
-aggregate nonce, `X`, and the message. A member signs with:
+The outer layer computes its coefficient over a similarly bound transcript:
+
+```
+b_outer = H_"NestedFROST/outercoef"(
+              protocol_version || signing_session_id
+            || configuration_descriptor_hash || epoch
+            || ser(S) || ser(exported_aggregate_nonce)
+            || xonly(X) || message
+          )
+```
+
+A member signs with:
 
 ```
 z_{g,i} =
@@ -703,9 +886,12 @@ the shape of an outer FROST partial under public share `Y_g`. This suggests that
 stock BIP445 outer nonce aggregation, session setup, partial verification, and
 final aggregation **might** be reusable with virtual group participants.
 That inference is untested and unproven. This repository's Prefractal module
-implements a MuSig2 outer layer, not this FROST-in-FROST variant. Infinity
-handling, full-point group shares, signer-set agreement, concurrent sessions,
-and the unforgeability proof all require separate analysis.
+implements a MuSig2 outer layer, not this FROST-in-FROST variant. An unmodified
+BIP445 binding preimage also does not include the extra session, configuration,
+and epoch fields above, so those must either be bound by an analyzed outer
+protocol or added in a specified variant. Infinity handling, full-point group
+shares, signer-set agreement, concurrent sessions, and the unforgeability proof
+all require separate analysis.
 
 ### 6.4 Worked A/B/C example: 2-of-3 groups, 2-of-3 admins
 
@@ -738,23 +924,26 @@ The signing flow using option A is:
    `R^2_B`. The outer coordinator forms `R^1 = R^1_A + R^1_B` and
    `R^2 = R^2_A + R^2_B`.
 
-3. All four admins receive and verify the full nonce transcript, then compute
-   the same `b`, `E`, `rho`, and `e`. A's admins compute `Lambda_A` and their
-   inner coefficients over `{A1,A2}`; B's admins compute `Lambda_B` and their
-   inner coefficients over `{B1,B3}`.
+3. All four admins receive and verify the full nonce transcript. Each signs the
+   same `confirmation_hash`, and each verifies the complete four-signer
+   confirmation certificate before continuing.
 
-4. Each admin signs with its own leaf share. A's coordinator verifies A1's and
+4. All four admins compute the same `b`, `E`, `rho`, and `e`. A's admins compute
+   `Lambda_A` and their inner coefficients over `{A1,A2}`; B's admins compute
+   `Lambda_B` and their inner coefficients over `{B1,B3}`.
+
+5. Each admin signs with its own leaf share. A's coordinator verifies A1's and
    A2's partials and sums them into `z_A`; B's coordinator does the same to get
    `z_B`.
 
-5. The outer coordinator verifies:
+6. The outer coordinator verifies:
 
    ```
    z_A * G = rho*(R^1_A + b*R^2_A) + e*gamma*Lambda_A*Y_A
    z_B * G = rho*(R^1_B + b*R^2_B) + e*gamma*Lambda_B*Y_B
    ```
 
-6. It computes `z = z_A + z_B`, forms `(xonly(E), z)`, and performs ordinary
+7. It computes `z = z_A + z_B`, forms `(xonly(E), z)`, and performs ordinary
    BIP340 verification against `xonly(X)`.
 
 Only A and B are needed because `Lambda_A*y_A + Lambda_B*y_B = x`. A alone
@@ -864,6 +1053,13 @@ Therefore:
 - repair does not revoke a copied or stolen share;
 - enrollment does not remove admins or change `t_g`;
 - a fresh replacement share requires inner resharing.
+
+Repair is also a direct way to acquire a second role if authorization is weak:
+any requester who convinces `t_g` helpers to repair an existing ID receives that
+admin's real secret share. Every helper must therefore verify both the signed
+request and that the requester is the attested entity registered for that
+`role_id`. A role transfer or replacement device needs an explicitly authorized
+recovery or resharing operation, not an unexamined repair request.
 
 ## 8. Proactive share rotation while preserving X
 
@@ -1466,8 +1662,10 @@ invalid final signatures. It should include explicit regressions proving that:
 - a new group's inner quorum cannot recover any old helper's leaf share during
   outer enrollment or full resharing, including cases where one entity owns
   several old-helper or new-recipient roles;
-- overlapping membership is evaluated by entity rather than by role count, so
-  one entity cannot unexpectedly satisfy several inner or outer quorums;
+- overlapping-membership tests enumerate role coalitions under the attested
+  entity map and verify the minimum signing and blocking sets. These tests check
+  coalition arithmetic; they cannot prove that the real-world entity labels are
+  accurate;
 - group and outer coordinators reject invalid member and group partials;
 - changing any nonce, signer, message, or epoch changes the session and prevents
   mixed-session aggregation;

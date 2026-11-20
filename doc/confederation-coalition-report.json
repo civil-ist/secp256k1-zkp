@@ -1,0 +1,51 @@
+{
+  "scope": {
+    "outer_threshold": 2,
+    "inner_threshold": 2,
+    "old_groups": [
+      "A",
+      "B",
+      "C"
+    ],
+    "new_group": "D",
+    "role_count": 12,
+    "coalition_count": 4096,
+    "model": "information-theoretic honest-but-curious linear algebra; public commitments and malicious behavior excluded"
+  },
+  "full_masking": {
+    "learns_x_violations": 0,
+    "extra_leaf_share_violations": 0,
+    "extra_group_share_violations": 0,
+    "smallest_example": null
+  },
+  "unmasked_control": {
+    "learns_x_violations": 256,
+    "extra_leaf_share_violations": 2688,
+    "extra_group_share_violations": 768,
+    "smallest_example": [
+      [
+        "D",
+        1
+      ],
+      [
+        "D",
+        2
+      ]
+    ]
+  },
+  "learns_x_control_explanation": "256 = 4 D-quorums * 4^3 old-role subsets; this count is only for learns_x",
+  "availability_metrics": {
+    "none": [
+      4,
+      4
+    ],
+    "P in A and B": [
+      3,
+      3
+    ],
+    "P and Q each in A and B": [
+      2,
+      2
+    ]
+  }
+}

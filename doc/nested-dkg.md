@@ -97,9 +97,94 @@ The intended protocol assumptions include:
 - for proactive security, no authorized coalition in any single epoch and secure
   erasure of old shares and recovery material.
 
-Overlapping membership between groups must be modeled explicitly. One person or
-device holding roles in several groups can reduce the independence that the
-policy is intended to provide.
+### 2.1 Overlapping membership between groups
+
+It is algebraically valid for one individual to hold roles in several groups,
+but thresholds count **shares and roles**, whereas real-world security usually
+depends on **distinct individuals or organizations**. Every admin role therefore
+needs two identifiers:
+
+```
+role_id   = (group, admin index)
+entity_id = person, device, or organization owning that role
+```
+
+For a coalition of entities `M`, define:
+
+```
+R_M(g) = the set of admin roles in group g controlled by members of M
+```
+
+The coalition can produce a supergroup signature when:
+
+```
+At least T groups g satisfy |R_M(g)| >= t_g
+```
+
+That condition, rather than the raw number of shares or host keys, determines
+whether a coalition is authorized. Unique host keys alone do not establish
+distinct individuals: one person can own several keys, and one person can also
+reuse a key across several roles.
+
+For example, with a 2-of-3 outer policy and a 2-of-3 inner policy in each group:
+
+- If person P has one share in A and one in B, P can participate in both groups'
+  signing sessions but cannot sign alone. P still needs another admin in each
+  group.
+- If P has two shares in A and one in B, P satisfies A's inner threshold alone
+  and can reconstruct `y_A`, violating A's individual non-knowledge requirement.
+  P still needs another B admin to reconstruct `x`.
+- If P has two shares in A and two in B, P satisfies both inner thresholds and
+  the outer threshold. P can reconstruct `y_A`, `y_B`, and `x`, and can sign
+  alone.
+
+Holding several roles does not create an algebraic relationship between the
+corresponding shares. The issue is that the individual can pool all their roles
+when reconstructing or signing.
+
+Overlapping membership affects every protocol phase:
+
+- **DKG dealer assumptions:** one entity acting as several dealers is not
+  several independent sources of honesty or randomness. Dealer and helper
+  quorums must count independent entities, not just roles.
+- **Enrollment and resharing masks:** masking analysis must include collusion
+  between every role belonging to one entity and the target group. Deltas
+  received through two roles of one entity must be treated as known to one
+  coalition member. Section 9's non-leak property requires at least one
+  independent, non-colluding mask holder protecting each contribution.
+- **Signing:** the individual creates a separate partial signature for every
+  role. Each role needs its own secret nonce, nonce state, randomness, and
+  signer identity. A nonce must never be reused across roles, groups, or
+  sessions.
+- **Host keys and recovery:** reusing one host key across roles links those
+  roles and increases compromise impact. Anyone obtaining that host key and the
+  corresponding recovery data may recover shares in every associated group.
+  Distinct role keys reduce correlation but do not solve entity collusion.
+- **Availability:** one entity going offline can take several groups below
+  their thresholds simultaneously. An outer threshold may therefore provide
+  much less fault tolerance than a role-counting analysis suggests.
+- **Rotation and revocation:** if an entity is compromised, every role it holds
+  must be included in the response. Rotating only one group may leave enough
+  old shares in other groups to preserve the attacker's authority.
+
+The recommended policy is to:
+
+1. Encode `role_id` and `entity_id` in the authenticated configuration
+   descriptor and in every enrollment and resharing authorization decision.
+2. Normally forbid one entity from holding multiple roles within the same
+   group. If an entity holds `t_g` shares, the inner non-knowledge property is
+   lost.
+3. Explicitly limit cross-group overlap and evaluate compromise using the
+   coalition condition above, including overlap between old helpers and new
+   recipients during enrollment and resharing.
+4. Require entity diversity among DKG dealers, enrollment helpers, and masking
+   participants.
+5. Use independent role keys, nonce stores, and randomness, and assess
+   availability against correlated loss of all roles belonging to one entity.
+
+Overlap is not inherently invalid, and may be intentional when one operator is
+trusted with several roles. It must then be treated as correlated trust and
+correlated failure, not as independent redundancy.
 
 ## 3. Why ChillDKG cannot simply be nested
 
@@ -237,7 +322,8 @@ A versioned configuration descriptor should authenticate at least:
 - protocol and serialization versions;
 - the supergroup public key and outer threshold;
 - the groups, their outer coordinates, and their inner thresholds;
-- participant identifiers, coordinates, and long-term host public keys;
+- participant `role_id` and `entity_id` values, coordinates, and long-term host
+  public keys;
 - outer and inner aggregate commitments;
 - public-share tables or a deterministic way to derive them;
 - an epoch or configuration sequence number;
@@ -1378,7 +1464,10 @@ mixed-epoch signing attempts, malicious dealers, coordinator equivocation, and
 invalid final signatures. It should include explicit regressions proving that:
 
 - a new group's inner quorum cannot recover any old helper's leaf share during
-  outer enrollment or full resharing;
+  outer enrollment or full resharing, including cases where one entity owns
+  several old-helper or new-recipient roles;
+- overlapping membership is evaluated by entity rather than by role count, so
+  one entity cannot unexpectedly satisfy several inner or outer quorums;
 - group and outer coordinators reject invalid member and group partials;
 - changing any nonce, signer, message, or epoch changes the session and prevents
   mixed-session aggregation;

@@ -18,9 +18,9 @@ The transition validator now enforces the quorum and continuity rules and may
 gate installation of a descriptor in experimental use, under the limitations
 in section 6.1 below. Finding F-06 is still open, F-14 is closed in part, and
 five new Low findings (F-17 to F-21) are recorded. The re-review accepts one M0
-scope, transitions and recovery, with limitations, subject to the release
-owner's ruling on reviewer independence. The other four M0 scopes are
-unreviewed.
+scope, transitions and recovery, with limitations. The release owner accepted
+that decision on 2026-11-21 (review package section 11.1). The other four M0
+scopes are unreviewed, so M0 has not exited.
 
 This document separates expected algebraic properties from security claims that
 still require proof and review. Passing tests must not be used to upgrade these
@@ -248,22 +248,25 @@ The release owner must record named individuals or organizations for every role
 before M0 can exit. The review intake, required decisions, reproduction steps,
 and sign-off record format are in `../../../doc/confederation-review.md`. That
 package contains the implementation review in its section 8, the owner's
-remediation record in section 9, and the re-review in section 10. Section 10
-accepts one M0 scope with limitations, subject to the ruling described below
-the table. No signed approval exists.
+remediation record in section 9, the re-review in section 10, and the release
+owner's decisions in section 11. Section 10 accepts one M0 scope with
+limitations, and section 11.1 records the release owner's acceptance of that
+decision. No signed approval exists.
 
 | Role | Current assignee | Status |
 | --- | --- | --- |
 | Protocol owner | Kgothatso Ngako | Specification and reference model written; F-01 to F-05 and F-15 closed by the re-review. Open against the protocol: F-17 (repair helpers), F-18 (conflict rule), F-20 (attestation and session-identifier rules) |
 | Independent security reviewer | Claude (Claude Fable 5.2, AI model, Anthropic) | M1 implementation reviewed at `c0a54e3b` and re-reviewed at `1bc51f05`: accepted with limitations; access analysis still requires a change (F-06). Transitions and recovery accepted with limitations. DKG, Option A, masking, and channel not reviewed |
 | Test owner | Kgothatso Ngako | Models, full M1 C tests, memcheck, and constant-time harness pass; F-16 closed. MemorySanitizer fails the access test (F-06); remaining gaps are listed in F-19 and F-21 |
-| Release owner | Kgothatso Ngako | No merge or release decision. A ruling is needed on whether an AI reviewer meets the M0 independence requirement |
+| Release owner | Kgothatso Ngako | Accepted the re-review's decision on transitions and recovery on 2026-11-21, and with it the AI reviewer's independence for that scope (review package section 11.1). No M0 exit, merge, or release decision |
 
 The independent security reviewer is an AI model assigned by the release owner.
 The review record states its independence relationship and leaves the question
 of whether that satisfies the M0 independence requirement to the release owner.
-Until the release owner rules, the accepted scope does not count toward M0
-exit.
+The release owner accepted it for the transitions and recovery scope on
+2026-11-21, so that scope counts toward M0 exit. M0 remains open: initial DKG,
+the confidential channel, Option A signing, and full masking are unreviewed,
+and the reviewer has accepted none of them.
 
 ### 6.1 Limitations from the 2026-11-21 re-review
 

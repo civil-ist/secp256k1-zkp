@@ -4,9 +4,10 @@
 14 of the 16 section 8 findings and accepts the remediated M1 implementation
 with limitations. F-06 is still open, F-14 is closed in part, and five new
 Low findings (F-17 to F-21) are recorded. One M0 scope, transitions and
-recovery, is accepted with limitations, subject to the release owner's ruling
-on reviewer independence. The other four M0 scopes are unreviewed, M0 cannot
-exit, and no signed sign-off has been recorded.** This document is an intake
+recovery, is accepted with limitations, and the release owner accepted that
+decision on 2026-11-21 (section 11.1). The other four M0 scopes are
+unreviewed, M0 has not exited, and no signed sign-off has been recorded.**
+This document is an intake
 and acceptance record
 for the gates in `src/modules/confederation/security.md`. Blank, unchecked, or
 "unreviewed" records must not be interpreted as approval.
@@ -45,7 +46,7 @@ list enforceable limitations in the referenced report and in `security.md`.
 | Confidential channel | Protocol section 6 | ECDH context binding, self-pads, domain separation, aggregation and investigation | Unreviewed (outside the section 8 and 10 reviews) |
 | Option A signing | Protocol section 8 | Global binding transcript, confirmation, nonces, concurrency, parity, Lagrange products and verification | Unreviewed (outside the section 8 and 10 reviews) |
 | Full masking | Protocol sections 11 and 12 | Delta privacy, overlap, commitments, malicious helpers and transition composition | Unreviewed (outside the section 8 and 10 reviews) |
-| Transitions and recovery | Protocol sections 3, 4 and 13 | Authorization, epochs, conflicting certificates, rebind, rollback and RecoveryPackage cryptography | **Accepted with limitations** (section 10, 2026-11-21), subject to the release owner's ruling on reviewer independence. Was "changes required" in section 8 |
+| Transitions and recovery | Protocol sections 3, 4 and 13 | Authorization, epochs, conflicting certificates, rebind, rollback and RecoveryPackage cryptography | **Accepted with limitations** (section 10, 2026-11-21). The release owner accepted this decision, and the reviewer's independence for it, on 2026-11-21 (section 11.1). Was "changes required" in section 8 |
 
 The original unmasked enrollment construction is insecure test-only control
 material. Acceptance must explicitly confirm that it is excluded from every
@@ -184,6 +185,8 @@ marking M0 complete. Completed records:
   with one open correction (F-06). It accepts the transitions and recovery
   scope with limitations, subject to the release owner's ruling on reviewer
   independence, and no other M0 scope.
+- [Section 11](#11-release-owner-decisions): the release owner's acceptance of
+  the section 10 M0 decision, 2026-11-21. It is not an M0 exit.
 
 ## 7. Later implementation reviews
 
@@ -834,6 +837,8 @@ record does not count toward M0 exit. The decision covers protocol sections 3,
 4, and 13 and the validator at `1bc51f05` only. It does not cover the
 operations in protocol sections 9 to 12 that will produce certificates, none of
 which is implemented. The other four rows remain unreviewed, so M0 cannot exit.
+The release owner's ruling on the first condition was given later the same day
+and is recorded in section 11.1.
 
 ### 10.6 Revised answers to the section 4 questions in scope
 
@@ -926,3 +931,44 @@ No record exists for initial DKG, the confidential channel, Option A signing,
 or full masking. The protocol owner must record the resolving commit for each
 open finding, and the reviewer must confirm closure, before any decision above
 is revised.
+
+## 11. Release owner decisions
+
+This section holds decisions that belong to the release owner. The reviewer
+writes them down when instructed and does not make them.
+
+### 11.1 Acceptance of the section 10 M0 decision, 2026-11-21
+
+- **Decided by:** Kgothatso Ngako, release owner.
+- **Instruction as given:** "merge the re-review into the frost branch please
+  and accept M0."
+- **Recorded by:** the reviewer, on the release owner's instruction.
+- **Recorded as:** the release owner accepts the section 10 decision on M0 row
+  5, transitions and recovery, which is "accepted with limitations". With it
+  the release owner accepts that the assigned AI reviewer meets the section 1
+  independence requirement for that scope. The first condition in section 10.5
+  is met, and row 5 now counts toward M0 exit. The limitations in section 10.6
+  still apply. This wording is the reviewer's reading of the instruction; the
+  release owner should correct it if it says more or less than was meant.
+- **Not recorded:** an M0 exit. Section 1 requires the reviewer to accept every
+  scope in section 2. Initial DKG, the confidential channel, Option A signing,
+  and full masking are unreviewed. The reviewer has not accepted them and
+  cannot accept them without reviewing them. A waiver of that requirement
+  would be a different decision and would need the release owner's own words.
+
+**Facts relevant to the independence ruling.** They are recorded so that the
+ruling is an informed one.
+
+- The reviewer is Claude Fable 5.2. Both reviews ran in one session that
+  started from the committed repository, and that session is the reviewer's
+  only knowledge of the project.
+- The repository holds a Claude Code worktree branch,
+  `claude/confederation-plan-review-0e0d26`. Its commits `fe8a7f99` and
+  `2eed90cc` add a Phase 0 protocol profile and a Phase 1 configuration layer
+  for this module and carry a `Co-Authored-By: Claude Opus 5.5` trailer. That
+  branch is not in the history of `frost`, and its module files differ
+  substantially from the reviewed ones.
+- The confederation commits in `frost` carry no AI co-author trailer, apart
+  from the reviewer's own commits to this document and to `security.md`. The
+  reviewer cannot tell from the repository whether an AI model helped write
+  the reviewed specification, code, or tests.

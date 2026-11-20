@@ -9,6 +9,7 @@
 #include "config_impl.h"
 #include "share_impl.h"
 #include "transition_impl.h"
+#include "recovery_impl.h"
 #include "access_impl.h"
 
 #endif /* SECP256K1_MODULE_CONFEDERATION_MAIN_H */

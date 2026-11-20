@@ -125,6 +125,11 @@ typedef union secp256k1_confederation_share {
     long double align;
 } secp256k1_confederation_share;
 
+typedef union secp256k1_confederation_recovery {
+    unsigned char data[1024];
+    long double align;
+} secp256k1_confederation_recovery;
+
 typedef struct secp256k1_confederation_access {
     uint32_t min_signers;
     uint32_t min_blockers;
@@ -214,6 +219,48 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_share_val
     const secp256k1_confederation_ksd *current_ksd,
     const secp256k1_confederation_rpd *current_rpd
 ) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4);
+
+/** Issue an authenticated RecoveryPackage for a newly created share. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_recovery_issue(
+    const secp256k1_context *ctx,
+    secp256k1_confederation_recovery *out,
+    const secp256k1_confederation_share *share,
+    const unsigned char *hostseckey32,
+    const secp256k1_confederation_ksd *ksd,
+    const secp256k1_confederation_rpd *rpd,
+    uint32_t operation,
+    const unsigned char *transition_hash32,
+    const unsigned char *recovery_nonce32
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4) SECP256K1_ARG_NONNULL(5) SECP256K1_ARG_NONNULL(6) SECP256K1_ARG_NONNULL(7) SECP256K1_ARG_NONNULL(8);
+
+/** Open a RecoveryPackage and rebind its scalar to current metadata. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_recovery_open(
+    const secp256k1_context *ctx,
+    secp256k1_confederation_share *out,
+    const secp256k1_confederation_recovery *recovery,
+    const unsigned char *hostseckey32,
+    const secp256k1_confederation_ksd *current_ksd,
+    const secp256k1_confederation_rpd *current_rpd
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4) SECP256K1_ARG_NONNULL(5) SECP256K1_ARG_NONNULL(6);
+
+/** Serialize a RecoveryPackage. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_recovery_serialize(
+    const secp256k1_context *ctx,
+    unsigned char *out,
+    size_t *outlen,
+    const secp256k1_confederation_recovery *recovery
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4);
+
+/** Parse and authenticate a serialized RecoveryPackage. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_recovery_parse(
+    const secp256k1_context *ctx,
+    secp256k1_confederation_recovery *out,
+    const unsigned char *in,
+    size_t inlen,
+    const unsigned char *hostseckey32,
+    const secp256k1_confederation_ksd *current_ksd,
+    const secp256k1_confederation_rpd *current_rpd
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(5) SECP256K1_ARG_NONNULL(6) SECP256K1_ARG_NONNULL(7);
 
 #ifdef __cplusplus
 }

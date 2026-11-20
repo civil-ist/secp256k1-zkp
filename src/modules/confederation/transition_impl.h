@@ -413,7 +413,7 @@ static int secp256k1_confederation_transition_continuity_valid(const secp256k1_c
     if (t->operation == 0) {
         return 1;
     }
-    if (secp256k1_memcmp_var(new_rpd->previous_rpd_hash, t->old_rpd_hash, 32) != 0
+    if ((t->operation != 2 && secp256k1_memcmp_var(new_rpd->previous_rpd_hash, t->old_rpd_hash, 32) != 0)
             || !secp256k1_ge_eq_var(&old_ksd->x, &new_ksd->x)) {
         return 0;
     }

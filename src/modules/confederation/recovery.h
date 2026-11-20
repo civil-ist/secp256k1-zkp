@@ -9,7 +9,6 @@
 #include "transition.h"
 
 #define SECP256K1_CONFEDERATION_RECOVERY_STRUCT_MAGIC 0x43524543
-#define SECP256K1_CONFEDERATION_RECOVERY_SIZE 269
 
 typedef struct {
     uint32_t magic;

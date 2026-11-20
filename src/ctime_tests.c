@@ -74,6 +74,11 @@
 #include "../include/secp256k1_iceberg_dealer.h"
 #endif
 
+#ifdef ENABLE_MODULE_CONFEDERATION
+#include "../include/secp256k1_confederation.h"
+#include "modules/confederation/vectors.h"
+#endif
+
 static void run_tests(secp256k1_context *ctx, unsigned char *key);
 
 int main(void) {
@@ -812,6 +817,61 @@ static void run_tests(secp256k1_context *ctx, unsigned char *key) {
         ret = secp256k1_frost_enrollment_reduced_secshare_gen(ctx, new_secshare, sigmas, &params_hashes[0][0], &thresh_pk, fe_ids, 2, 3, 3, 2, session_id, &new_pubshare);
         SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
         CHECK(ret == 1);
+    }
+#endif
+
+#ifdef ENABLE_MODULE_CONFEDERATION
+    {
+        secp256k1_confederation_rpd rpd;
+        secp256k1_confederation_ksd ksd;
+        secp256k1_confederation_share share, recovered;
+        secp256k1_confederation_recovery recovery, parsed;
+        unsigned char hostsec[32] = {0};
+        unsigned char secshare[32];
+        unsigned char transition_hash[32] = {0};
+        unsigned char nonce[32] = {0};
+        unsigned char encoded[SECP256K1_CONFEDERATION_RECOVERY_SIZE];
+        size_t len = sizeof(encoded);
+
+        CHECK(secp256k1_confederation_rpd_parse(ctx, &rpd, confederation_vec_rpd, sizeof(confederation_vec_rpd)) == 1);
+        CHECK(secp256k1_confederation_ksd_parse(ctx, &ksd, confederation_vec_ksd, sizeof(confederation_vec_ksd), &rpd) == 1);
+        memcpy(secshare, confederation_vec_share_0_0, 32);
+        hostsec[30] = 0x10;
+        hostsec[31] = 1;
+        SECP256K1_CHECKMEM_UNDEFINE(hostsec, sizeof(hostsec));
+        SECP256K1_CHECKMEM_UNDEFINE(secshare, sizeof(secshare));
+        ret = secp256k1_confederation_share_wrap(ctx, &share, 0, 0, secshare, &ksd, &rpd);
+        SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+        CHECK(ret == 1);
+        ret = secp256k1_confederation_share_validate(ctx, &share, &ksd, &rpd);
+        SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+        CHECK(ret == 1);
+        ret = secp256k1_confederation_share_rebind(ctx, &share, hostsec, &ksd, &rpd);
+        SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+        CHECK(ret == 1);
+
+        memset(transition_hash, 0x11, sizeof(transition_hash));
+        memset(nonce, 0x22, sizeof(nonce));
+        ret = secp256k1_confederation_recovery_issue(ctx, &recovery, &share, hostsec, &ksd, &rpd, 1, transition_hash, nonce);
+        SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+        CHECK(ret == 1);
+        ret = secp256k1_confederation_recovery_serialize(ctx, encoded, &len, &recovery);
+        SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+        CHECK(ret == 1);
+        SECP256K1_CHECKMEM_DEFINE(encoded, sizeof(encoded));
+        ret = secp256k1_confederation_recovery_parse(ctx, &parsed, encoded, len, hostsec);
+        SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+        CHECK(ret == 1);
+        ret = secp256k1_confederation_recovery_open(ctx, &recovered, &parsed, hostsec, &ksd, &rpd);
+        SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+        CHECK(ret == 1);
+        ret = secp256k1_confederation_share_validate(ctx, &recovered, &ksd, &rpd);
+        SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+        CHECK(ret == 1);
+        secp256k1_memclear_explicit(&share, sizeof(share));
+        secp256k1_memclear_explicit(&recovered, sizeof(recovered));
+        secp256k1_memclear_explicit(hostsec, sizeof(hostsec));
+        secp256k1_memclear_explicit(secshare, sizeof(secshare));
     }
 #endif
 

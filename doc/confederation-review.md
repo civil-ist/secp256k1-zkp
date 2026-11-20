@@ -120,6 +120,8 @@ ctest --test-dir build-confederation --output-on-failure
 ./build-confederation/bin/noverify_tests --target=confederation
 valgrind --error-exitcode=1 --track-origins=yes \
   ./build-confederation/bin/noverify_tests --target=confederation
+valgrind --error-exitcode=1 --track-origins=yes \
+  ./build-confederation/bin/ctime_tests
 ```
 
 For Autotools, use the standard configuration from section 6 of the

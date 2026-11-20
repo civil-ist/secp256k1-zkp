@@ -952,6 +952,11 @@ Also run the module's test target directly when supported:
 
 ```bash
 ./build-confederation/bin/tests --target=confederation
+./build-confederation/bin/noverify_tests --target=confederation
+valgrind --error-exitcode=1 --track-origins=yes \
+  ./build-confederation/bin/noverify_tests --target=confederation
+valgrind --error-exitcode=1 --track-origins=yes \
+  ./build-confederation/bin/ctime_tests
 ```
 
 For Autotools:

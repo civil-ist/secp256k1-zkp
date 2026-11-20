@@ -269,10 +269,11 @@ metadata and any new share, then mark old state superseded.
 ### 4.3 Successor-state continuity
 
 Certificate validation checks both evidence and the exact permitted state
-change. For every non-genesis operation, the new RPD's `previous_rpd_hash` must
-equal the old RPD hash and the new KSD's base supergroup key must equal the old
-KSD's key. The new KSD must also satisfy every outer, inner, and public-share
-commitment invariant.
+change. For every non-genesis operation that installs a successor, the new
+RPD's `previous_rpd_hash` must equal the old RPD hash. Admin repair installs no
+successor and is exempt. For every non-genesis operation, the new KSD's base
+supergroup key must equal the old KSD's key. The new KSD must also satisfy every
+outer, inner, and public-share commitment invariant.
 
 The operation-specific rules are:
 

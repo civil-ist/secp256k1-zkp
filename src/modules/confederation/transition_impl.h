@@ -579,6 +579,13 @@ static int secp256k1_confederation_transition_evidence_valid(const secp256k1_con
         if (target >= new_rpd->n_groups || (t->operation == 5 && target >= old_rpd->n_groups)) {
             return 0;
         }
+        if (t->operation == 5) {
+            for (i = 0; i < t->helper_count; i++) {
+                if (t->helpers[i].group_id == target) {
+                    return 0;
+                }
+            }
+        }
         return secp256k1_confederation_roles_are_authorized(old_rpd, t->helpers, t->helper_count)
             && secp256k1_confederation_roles_cover_group(new_rpd, target, t->recipients, t->recipient_count);
     }

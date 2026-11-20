@@ -34,8 +34,9 @@ masking **require changes**:
   because the helpers never agree on the helper set or on each other's rows.
 
 In both cases the construction is sound once agreement and authentication
-steps are added. Ten protocol findings, F-22 to F-31, are open. M0 has not
-exited.
+steps are added. Those steps and their adversarial reference controls are
+recorded in review-package section 14 and await reviewer confirmation. F-24,
+F-25, and F-30 remain accepted limitations or follow-up. M0 has not exited.
 
 This document separates expected algebraic properties from security claims that
 still require proof and review. Passing tests must not be used to upgrade these
@@ -153,9 +154,10 @@ No EUF-CMA or concurrent-session security claim is currently made.
 
 Candidate claim, not yet proven:
 
-> A new group or coalition cannot recover old individual leaf shares through
-> masked dealer reconstruction, beyond what its own shares already entitle it
-> to learn.
+> With signed proposals and universal matrix confirmation, a coalition learns
+> at most the sum of the weighted shares of helpers outside it, plus what its
+> own old and new shares already determine. It cannot isolate an outside
+> helper's weighted share or leaf share.
 
 The 4,096-coalition model is an information-theoretic, honest-but-curious
 regression model. It excludes public commitments and malicious behavior and is
@@ -164,23 +166,41 @@ not a general proof. Review must cover:
 - delta privacy under overlapping old-helper and new-recipient roles;
 - public delta commitments and their discrete-log implications;
 - malicious delta sources and inconsistent commitments;
+- signed proposal authorization and universal delta-matrix confirmation;
+- split-view, substituted-row, unapproved-recipient, and abort-disclosure cases;
 - transition authorization and old/new configuration agreement;
 - whether the full-masked construction composes with hierarchical signing.
 
 The original unmasked construction is retained only as a test-only insecure
 reference.
 
-### 3.4 Proactive refresh and revocation
+### 3.4 Proactive refresh, host-key exposure, and revocation
 
-Candidate claim, not yet proven:
+The claim is per `outer_epoch`. During one outer epoch, a group `g` is
+**exposed** once an attacker holds at least `t_g` of its leaf shares from any
+single `share_epoch_g`. The candidate, unproven claim is:
 
-> An attacker who obtains only unauthorized numbers of shares in each epoch
-> cannot combine them to recover the supergroup secret.
+> Fewer than `T` groups are exposed in an outer epoch, so no coalition can
+> interpolate the outer polynomial from shares gathered across inner refreshes.
 
-This claim requires per-epoch access analysis, secure erasure, and correct
-version transitions. It does not revoke a coalition that was authorized in any
-single epoch. Once `x` is compromised, the only safe response is a new DKG and
-a new supergroup public key.
+Group-local refresh protects only against gradual compromise below `t_g` in
+each inner share epoch. Group refresh, outer enrollment, and outer rebuild keep
+the outer polynomial and the relevant `y_g`, so they cannot heal an exposed
+group share. Rebuild is for lost access, not revocation of a replaced roster.
+Only general resharing replaces the outer polynomial and can remove an exposed
+group share.
+
+A host-secret compromise counts as a share compromise in every epoch where that
+host key was registered, including recorded transport and retained recovery
+data. General resharing therefore requires fresh host keys for every remaining
+role; no earlier healing is claimed. Recorded traffic and host-secret exposure
+must be included in the compromise model and retention policy.
+
+This claim requires overlap-aware access analysis, the abort-disclosure rules,
+secure erasure after installation, and correct version transitions. It does not
+revoke a coalition that was authorized in any earlier state. Once `x` is
+compromised, the only safe response is a new DKG and a new supergroup public
+key.
 
 ### 3.5 Recovery envelopes
 
@@ -236,8 +256,9 @@ The following candidate evidence has been generated:
   operation, malicious successor states, disjoint-coalition conflicts, maximum
   configurations, overlap access metrics, share rebinding, and RecoveryPackage
   round trips, tamper rejection, and stale public shares;
-- all 468 CMake tests and all 10 Autotools test groups passed on commit
-  `80b6fbdf`, including both verified and no-verify confederation runs;
+- all 470 CMake tests and all 10 Autotools test groups passed on the current
+  section 14 remediation tree, including both verified and no-verify
+  confederation runs;
 - AddressSanitizer/UBSan, MemorySanitizer, and Valgrind memcheck confederation
   targets passed. The Valgrind constant-time harness covers success and failure
   paths for shares and recovery, with context-gated declassification only;
@@ -246,9 +267,10 @@ The following candidate evidence has been generated:
 - the reviewer reproduced these results on commit `6c75cf33` (470 CMake tests
   and 10 Autotools test groups) and confirmed the F-06 and F-17 through F-21
   remediation closed in review-package section 13;
-- the Python reference model and the coalition model contain no adversary.
-  They did not and could not show findings F-22 and F-26, which need a
-  malicious coordinator;
+- the coalition model remains honest-but-curious, but the Python reference model
+  now includes a malicious coordinator and rejection controls for substituted
+  dealer records, split helper sets, altered matrices, unapproved rosters, and
+  target-group rebuild helpers;
 - malformed-message, coordinator-fault, and secret-erasure tests for the
   unimplemented protocol state machines remain pending later phases.
 
@@ -272,9 +294,9 @@ DKG and to full masking. No signed approval exists.
 
 | Role | Current assignee | Status |
 | --- | --- | --- |
-| Protocol owner | Kgothatso Ngako | Specification and reference model written; F-06 and F-17 through F-21 closed. Open against the protocol: F-22 (Critical), F-23 (High), and F-31 on the initial DKG; F-26 (High) and F-31 on full masking; F-24, F-25, and F-27 on signing and the channel; F-28 and F-29 on the claims in section 3.4 |
-| Independent security reviewer | Claude (Claude Fable 5.2, AI model, Anthropic) | Reviewed all five M0 scopes at `6c75cf33` (review package section 13). Initial DKG and full masking: changes required. Confidential channel, Option A signing, and transitions and recovery: accepted with limitations. M1 implementation accepted with limitations. Protocol sections 9 and 10 are in no M0 scope and were not reviewed |
-| Test owner | Kgothatso Ngako | Models, full M1 C tests, MemorySanitizer, memcheck, and success/failure constant-time harness pass; F-21 closed. The models need a coordinator, an adversary, and rejection cases, including ones for F-22 and F-26 (F-30) |
+| Protocol owner | Kgothatso Ngako | Specification and adversarial model updated for F-22, F-23, and F-26 through F-31; section 14 remediation awaits reviewer confirmation. F-24, F-25, and F-30 remain |
+| Independent security reviewer | Claude (Claude Fable 5.2, AI model, Anthropic) | Reviewed all five M0 scopes at `6c75cf33` (section 13). Initial DKG and full masking still require changes pending re-review of section 14. Three other scopes accepted with limitations. Protocol sections 9 and 10 remain outside the reviewed scopes |
+| Test owner | Kgothatso Ngako | Models, full M1 C tests, MemorySanitizer, memcheck, and success/failure constant-time harness pass. New coordinator-adversary and rejection controls pass; independent closure remains pending |
 | Release owner | Kgothatso Ngako | Accepted the re-review's decision on transitions and recovery on 2026-11-21 and assigned the same reviewer to the remaining scopes (review package sections 11.1 and 11.2). No M0 exit, merge, or release decision |
 
 The independent security reviewer is an AI model assigned by the release owner.

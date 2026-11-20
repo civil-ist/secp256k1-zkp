@@ -1,12 +1,11 @@
 # Confederation independent review package
 
-**Status: a reviewer is assigned and all five M0 scopes have a decision
-(section 13, 2026-11-21, commit `6c75cf33`). Three are accepted with
-limitations: the confidential channel, Option A signing, and transitions and
-recovery. The initial DKG and full masking require changes (F-22, Critical;
-F-23 and F-26, High), so M0 has not exited. F-06 and F-17 to F-21 are closed.
-Ten protocol findings, F-22 to F-31, are open. No signed sign-off has been
-recorded.**
+**Status: a reviewer is assigned and all five M0 scopes have a decision.
+Remediation for the initial DKG and full masking is recorded in section 14,
+with related channel and security-claim fixes, but both scopes still require
+reviewer confirmation. Three scopes are accepted with limitations. F-06 and
+F-17 to F-21 are closed. F-24, F-25, and F-30 remain limitations or follow-up;
+no M0 exit or signed sign-off has been recorded.**
 This document is an intake
 and acceptance record
 for the gates in `src/modules/confederation/security.md`. Blank, unchecked, or
@@ -63,9 +62,11 @@ implementable path.
   algebraic model with real secp256k1 arithmetic.
 - `doc/confederation-vectors.json` and `src/modules/confederation/vectors.h`:
   generated A/B/C DKG, investigation, Option A, BIP340, genesis transition-
-  certificate, and RecoveryPackage vectors. C cross-checks purpose-bound
-  transition evidence, same-role misuse, exact recovery issuance, opening, and
-  wrong-key/tamper rejection.
+  certificate, signed-dealer-record, masking-agreement, and RecoveryPackage
+  vectors. C cross-checks purpose-bound transition evidence, same-role misuse,
+  exact recovery issuance, opening, and wrong-key/tamper rejection. Python
+  rejects substituted dealer records, split helper sets, altered matrices,
+  unapproved rosters, and target-group rebuild helpers.
 - `tools/confederation_coalition_check.py`: information-theoretic,
   honest-but-curious regression model for one worked configuration.
 - `doc/confederation-coalition-report.json`: generated 4,096-coalition report
@@ -213,6 +214,9 @@ marking M0 complete. Completed records:
 - [Section 12](#12-re-review-remediation-record): protocol-owner remediation
   for F-06 and F-17 through F-21, with the reviewer's closure column filled in
   on 2026-11-21. This is not a review decision.
+- [Section 14](#14-initial-dkg-and-masking-remediation-record-reviewer-closure-pending):
+  protocol-owner remediation for the two scopes requiring changes and their
+  related findings. This is not a revised review decision.
 - [Section 13](#13-m0-protocol-review-and-closure-of-the-section-10-findings-2026-11-21):
   review of the four remaining M0 scopes and closure of the section 10
   findings, 2026-11-21. Initial DKG and full masking: changes required.
@@ -1735,3 +1739,34 @@ Limitations and required follow-up: limitations 1 to 5 in section 13.7;
 Reviewer signature or authenticated approval reference: none; unsigned
 Date: 2026-11-21
 ```
+
+
+## 14. Initial DKG and masking remediation record (reviewer closure pending)
+
+The protocol owner records the following changes to address the two scopes that
+require changes, plus their related channel and security-claim findings. These
+entries do not revise any section 13 decision. Both scopes must be re-reviewed
+before their C protocol implementations begin.
+
+| Finding | Remediation | Reference evidence | Reviewer closure |
+| --- | --- | --- | --- |
+| F-22 | Protocol 7 now requires host-signed `DealerRecord`s containing role, commitments, proof, nonce, and evaluation digest. Every role compares its complete record byte for byte and verifies every host signature and proof. | The Python model substitutes a constant with a valid self-proof but fails host-record authentication and own-record comparison; the transcript-derived session ID changes. | Pending |
+| F-23 | Canonical dealer, broadcast, and investigation encodings are defined. `operation_session_id` is the transcript hash over the RPD/session seed, all signed records, and summed ciphertexts. Roles independently derive every aggregate and the KSD, then authorize and acknowledge in that order. Session-seed freshness, point types, aggregates, and investigation faults are specified. | The model derives the KSD from the new broadcast and shows that record substitution changes its session ID. Existing C descriptor and genesis-certificate vectors validate the derived KSD. | Pending |
+| F-26 | Outer enrollment, rebuild, and resharing now require a signed parameter hash over both old descriptors, new RPD, target, ordered helpers, and session. Helpers collect all proposal signatures before deltas, sign every row, and collect all matrix confirmations before dealing. Signed dealing records bind the next step. | Python rejects split helper sets, altered matrices, and unapproved rosters before evaluation release. | Pending |
+| F-27 | Recipients verify every dealing evaluation and their aggregate before acknowledgment. The pad context specifies both descriptor pairs, target, helper set, parameter hash, nonces, and exact indices. Dealer state is single-use; zero deltas use `point_ext33`; rebuild excludes the target group; privacy is limited to the sum of outside helpers' weighted shares. | C rejects a rebuild whose helpers include the target group while accepting an external coalition. Python covers parameter and matrix mismatches. | Pending |
+| F-28 | Host-secret compromise is explicitly a share compromise in every epoch where the key was registered, including recorded traffic. General resharing requires fresh host keys for all remaining roles. | Specification sections 6, 12, and security claim 3.4. | Pending |
+| F-29 | The proactive claim is per `outer_epoch`: a group is exposed after `t_g` shares from one inner epoch. Refresh protects only below that threshold; rebuild does not revoke; only general resharing removes an exposed group share. Post-install erasure is mandatory. | Specification sections 10 through 14 and security claim 3.4. | Pending |
+| F-31 | Acknowledgment now requires durable share, nonce, ciphertext, and recovery storage. Signed sessions are pending rather than failed. Evaluations count as disclosed to the attempted roster; retries must preserve roster and coordinate or use general resharing, including losing conflict candidates. A second genesis is refused or flagged. | Protocol sections 7.6 and 14. No C protocol code was started. | Pending |
+
+Verification after these changes:
+
+- The Python model passes DKG, channel investigation, Option A, transition
+  certificates, recovery, and BIP340 checks, plus all new adversarial controls.
+- The coalition model still passes all 4,096 honest-but-curious cases and is
+  explicitly separated from the new malicious-coordinator controls.
+- All 470 CMake tests and all 10 Autotools test groups pass with the regenerated
+  descriptors and the rebuild-helper restriction.
+- The Valgrind constant-time harness passes.
+
+Reviewer confirmation is pending for every row. These changes do not close
+F-24, F-25, or F-30 and do not constitute M0 acceptance.

@@ -713,10 +713,36 @@ static void run_confederation_transition_operations_test(void) {
         CHECK(secp256k1_confederation_rpd_hash(CTX, nk->rpd_hash, &new_rpd) == 1);
         CHECK(secp256k1_confederation_ksd_validate(CTX, &new_ksd, &new_rpd) == 1);
         confederation_test_init_cert(&cert, 5, &rpd, &ksd, &new_rpd, &new_ksd);
-        confederation_test_set_outer_helpers(&rpd, &cert);
+        {
+            secp256k1_confederation_transition_internal *t = secp256k1_confederation_transition_mut(&cert);
+            uint32_t i;
+            t->helper_count = 4;
+            for (i = 0; i < 4; i++) {
+                t->helpers[i].group_id = i < 2 ? 0 : 2;
+                t->helpers[i].admin_id = i % 2;
+            }
+        }
         confederation_test_set_group_recipients(&new_rpd, &cert, 1);
         confederation_test_finish_cert(&cert, &new_rpd);
+        {
+            secp256k1_confederation_transition_internal *t = secp256k1_confederation_transition_mut(&cert);
+            const secp256k1_confederation_rpd_internal *old = secp256k1_confederation_rpd_get(&rpd);
+            uint32_t i;
+            for (i = 2; i < 4; i++) {
+                uint32_t index;
+                unsigned char evidence_hash[32];
+                CHECK(secp256k1_confederation_role_index(old, t->helpers[i], &index) == 1);
+                secp256k1_confederation_transition_evidence_hash(CTX, evidence_hash, "Confederation/transition/authorize", t->helpers[i], t->transcript_hash);
+                confederation_test_sign(old, index, evidence_hash, t->signatures[i].signature);
+            }
+        }
         CHECK(secp256k1_confederation_transition_validate(CTX, &cert, &rpd, &ksd, &new_rpd, &new_ksd) == 1);
+        {
+            secp256k1_confederation_transition target_helper = cert;
+            confederation_test_set_outer_helpers(&rpd, &target_helper);
+            confederation_test_finish_cert(&target_helper, &new_rpd);
+            CHECK(secp256k1_confederation_transition_validate(CTX, &target_helper, &rpd, &ksd, &new_rpd, &new_ksd) == 0);
+        }
         CHECK(secp256k1_confederation_share_wrap(CTX, &removed_share, 1, 2, confederation_vec_share_1_2, &ksd, &rpd) == 1);
         hostsec[30] = 0x10;
         hostsec[31] = 6;

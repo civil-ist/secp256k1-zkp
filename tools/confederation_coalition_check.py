@@ -7,7 +7,9 @@ covering every overlap between old-helper and new-recipient roles.
 
 This is an information-theoretic, honest-but-curious linear-algebra model. It
 ignores public commitments and malicious behavior and is not a general proof.
-It writes doc/confederation-coalition-report.json and exits nonzero on failure.
+The separate reference generator contains the coordinator-adversary and
+signed-agreement controls. This script writes the coalition report and exits
+nonzero on failure.
 """
 
 import itertools

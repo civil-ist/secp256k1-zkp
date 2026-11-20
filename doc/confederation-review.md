@@ -60,9 +60,10 @@ implementable path.
 - `tools/test_vectors_confederation_generate.py`: stdlib-only executable
   algebraic model with real secp256k1 arithmetic.
 - `doc/confederation-vectors.json` and `src/modules/confederation/vectors.h`:
-  generated A/B/C DKG, investigation, Option A, BIP340, and genesis transition-
-  certificate vectors, including purpose-bound evidence and a same-role misuse
-  control cross-checked by C.
+  generated A/B/C DKG, investigation, Option A, BIP340, genesis transition-
+  certificate, and RecoveryPackage vectors. C cross-checks purpose-bound
+  transition evidence, same-role misuse, exact recovery issuance, opening, and
+  wrong-key/tamper rejection.
 - `tools/confederation_coalition_check.py`: information-theoretic,
   honest-but-curious regression model for one worked configuration.
 - `doc/confederation-coalition-report.json`: generated 4,096-coalition report

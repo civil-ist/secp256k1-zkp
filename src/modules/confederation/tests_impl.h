@@ -1051,6 +1051,38 @@ static void run_confederation_share_test(void) {
     CHECK(secp256k1_confederation_share_rebind(CTX, &share, hostsec, &new_ksd, &new_rpd) == 0);
 }
 
+static void run_confederation_recovery_reference_test(void) {
+    secp256k1_confederation_rpd rpd;
+    secp256k1_confederation_ksd ksd;
+    secp256k1_confederation_share share, recovered;
+    secp256k1_confederation_recovery recovery, parsed;
+    unsigned char hostsec[32] = {0};
+    unsigned char encoded[SECP256K1_CONFEDERATION_RECOVERY_SIZE];
+    size_t len = sizeof(encoded);
+    CHECK(secp256k1_confederation_rpd_parse(CTX, &rpd, confederation_vec_rpd, sizeof(confederation_vec_rpd)) == 1);
+    CHECK(secp256k1_confederation_ksd_parse(CTX, &ksd, confederation_vec_ksd, sizeof(confederation_vec_ksd), &rpd) == 1);
+    CHECK(secp256k1_confederation_share_wrap(CTX, &share, 0, 0, confederation_vec_share_0_0, &ksd, &rpd) == 1);
+    hostsec[30] = 0x10;
+    hostsec[31] = 1;
+    CHECK(secp256k1_confederation_recovery_issue(CTX, &recovery, &share, hostsec, &ksd, &rpd, 0, confederation_vec_transition_hash, confederation_vec_recovery_nonce) == 1);
+    CHECK(secp256k1_confederation_recovery_serialize(CTX, encoded, &len, &recovery) == 1);
+    CHECK(len == sizeof(confederation_vec_recovery_package));
+    CHECK(secp256k1_memcmp_var(encoded, confederation_vec_recovery_package, len) == 0);
+    CHECK(secp256k1_memcmp_var(secp256k1_confederation_recovery_get(&recovery)->tag, confederation_vec_recovery_tag, 32) == 0);
+    CHECK(secp256k1_confederation_recovery_parse(CTX, &parsed, confederation_vec_recovery_package, sizeof(confederation_vec_recovery_package), hostsec) == 1);
+    CHECK(secp256k1_confederation_recovery_open(CTX, &recovered, &parsed, hostsec, &ksd, &rpd) == 1);
+    CHECK(secp256k1_confederation_share_validate(CTX, &recovered, &ksd, &rpd) == 1);
+    CHECK(secp256k1_memcmp_var(secp256k1_confederation_share_get(&recovered)->scalar, confederation_vec_share_0_0, 32) == 0);
+    hostsec[31] = 2;
+    CHECK(secp256k1_confederation_recovery_parse(CTX, &parsed, confederation_vec_recovery_package, sizeof(confederation_vec_recovery_package), hostsec) == 0);
+    encoded[SECP256K1_CONFEDERATION_RECOVERY_SIZE - 1] ^= 1;
+    hostsec[31] = 1;
+    CHECK(secp256k1_confederation_recovery_parse(CTX, &parsed, encoded, len, hostsec) == 0);
+    secp256k1_memclear_explicit(&share, sizeof(share));
+    secp256k1_memclear_explicit(&recovered, sizeof(recovered));
+    secp256k1_memclear_explicit(hostsec, sizeof(hostsec));
+}
+
 static void run_confederation_recovery_test(void) {
     secp256k1_confederation_rpd rpd, new_rpd;
     secp256k1_confederation_ksd ksd, new_ksd;
@@ -1139,6 +1171,7 @@ static const struct tf_test_entry tests_confederation[] = {
     CASE1(run_confederation_maximum_configuration_test),
     CASE1(run_confederation_access_test),
     CASE1(run_confederation_share_test),
+    CASE1(run_confederation_recovery_reference_test),
     CASE1(run_confederation_recovery_test),
 };
 

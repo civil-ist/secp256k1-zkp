@@ -209,8 +209,9 @@ The following candidate evidence has been generated:
 - `tools/test_vectors_confederation_generate.py` produces
   `doc/confederation-vectors.json` and `src/modules/confederation/vectors.h`,
   covering A/B/C nested DKG, channel investigation, Option A signing, real
-  BIP340 verification, and a genesis transition certificate with purpose-bound
-  evidence and a same-role misuse control cross-checked by C;
+  BIP340 verification, a genesis transition certificate with purpose-bound
+  evidence and a same-role misuse control, and a RecoveryPackage whose exact
+  issuance, opening, and wrong-key/tamper behavior are cross-checked by C;
 - `tools/confederation_coalition_check.py` produces
   `doc/confederation-coalition-report.json`, covering all `2^12 = 4,096` role
   coalitions for full masking, an insecure unmasked control, and overlap

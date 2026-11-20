@@ -4,13 +4,15 @@
 This is a stdlib-only algebraic reference model, not a security proof and not a
 claim that the protocol is reviewed. It implements secp256k1 arithmetic directly
 and checks DKG, summed-ciphertext verification, investigation, Option A signing,
-transition-certificate evidence, and BIP340 verification before writing:
+transition-certificate evidence, recovery envelopes, and BIP340 verification
+before writing:
 
   src/modules/confederation/vectors.h
   doc/confederation-vectors.json
 """
 
 import hashlib
+import hmac
 import json
 import random
 from pathlib import Path
@@ -567,6 +569,69 @@ def run_genesis_transition(rpd, ksd):
     }
 
 
+def recovery_keys(hostsec, package):
+    master = th("Confederation/recovery/kdf",
+                hostsec + package["nonce"] + package["rpd_hash"] + package["ksd_hash"]
+                + encode_role(package["role"]) + package["transition_hash"])
+    enc_key = th("Confederation/recovery/stream", master + b"encryption")
+    mac_key = th("Confederation/recovery/mac", master + b"authentication")
+    return enc_key, mac_key
+
+
+def encode_recovery(package, include_tag):
+    out = b"CREC" + ser32(1) + encode_role(package["role"])
+    out += package["rpd_hash"] + package["ksd_hash"]
+    out += ser64(package["config_seq"]) + ser64(package["outer_epoch"])
+    out += ser64(package["share_epoch"]) + ser32(package["operation"])
+    out += package["transition_hash"] + package["expected_pubshare"]
+    out += package["nonce"] + package["ciphertext"]
+    out += package["tag"] if include_tag else ZERO32
+    return out
+
+
+def run_recovery(rpd, ksd, shares, transition_hash):
+    role = (0, 0)
+    nonce = rnd32()
+    package = {
+        "role": role,
+        "rpd_hash": rpd["hash"],
+        "ksd_hash": ksd["hash"],
+        "config_seq": rpd["config_seq"],
+        "outer_epoch": rpd["outer_epoch"],
+        "share_epoch": rpd["groups"][0]["share_epoch"],
+        "operation": 0,
+        "transition_hash": transition_hash,
+        "expected_pubshare": cbytes(ksd["pubshares"][0]),
+        "nonce": nonce,
+        "ciphertext": ZERO32,
+        "tag": ZERO32,
+    }
+    hostsec = role_record(rpd, role)["hostsec"].to_bytes(32, "big")
+    plaintext = shares[role].to_bytes(32, "big")
+    assert point_mul(G, shares[role]) == ksd["pubshares"][0]
+    enc_key, mac_key = recovery_keys(hostsec, package)
+    stream = th("Confederation/recovery/stream", enc_key + nonce + ser32(0))
+    package["ciphertext"] = bytes(a ^ b for a, b in zip(plaintext, stream))
+    package["tag"] = hmac.new(mac_key, encode_recovery(package, False), hashlib.sha256).digest()
+    encoded = encode_recovery(package, True)
+    assert len(encoded) == 269
+    _, check_mac_key = recovery_keys(hostsec, package)
+    expected_tag = hmac.new(check_mac_key, encode_recovery(package, False), hashlib.sha256).digest()
+    assert hmac.compare_digest(expected_tag, package["tag"])
+    check_enc_key, _ = recovery_keys(hostsec, package)
+    check_stream = th("Confederation/recovery/stream", check_enc_key + nonce + ser32(0))
+    assert bytes(a ^ b for a, b in zip(package["ciphertext"], check_stream)) == plaintext
+    wrong_host = (role_record(rpd, role)["hostsec"] + 1).to_bytes(32, "big")
+    _, wrong_mac_key = recovery_keys(wrong_host, package)
+    wrong_tag = hmac.new(wrong_mac_key, encode_recovery(package, False), hashlib.sha256).digest()
+    assert not hmac.compare_digest(wrong_tag, package["tag"])
+    tampered = dict(package)
+    tampered["ciphertext"] = package["ciphertext"][:-1] + bytes([package["ciphertext"][-1] ^ 1])
+    tampered_tag = hmac.new(mac_key, encode_recovery(tampered, False), hashlib.sha256).digest()
+    assert not hmac.compare_digest(tampered_tag, package["tag"])
+    return {"package": encoded, "nonce": nonce, "tag": package["tag"]}
+
+
 def hexify(value):
     if isinstance(value, bytes):
         return value.hex()
@@ -589,6 +654,7 @@ def main():
     dkg = run_dkg(rpd)
     signing = run_signing(rpd, dkg["ksd"], dkg["shares"])
     transition = run_genesis_transition(rpd, dkg["ksd"])
+    recovery = run_recovery(rpd, dkg["ksd"], dkg["shares"], transition["transition_hash"])
     output = {
         "rpd": encode_rpd(rpd).hex(),
         "rpd_hash": rpd["hash"].hex(),
@@ -621,6 +687,9 @@ def main():
         "transition_role0_acknowledgment_hash": transition["role0_acknowledgment_hash"].hex(),
         "transition_role0_authorization": transition["role0_authorization"].hex(),
         "transition_role0_acknowledgment": transition["role0_acknowledgment"].hex(),
+        "recovery_package": recovery["package"].hex(),
+        "recovery_nonce": recovery["nonce"].hex(),
+        "recovery_tag": recovery["tag"].hex(),
     }
     root = Path(__file__).resolve().parents[1]
     (root / "doc/confederation-vectors.json").write_text(json.dumps(output, indent=2) + "\n")
@@ -642,7 +711,10 @@ def main():
                             ("transition_role0_authorization_hash", output["transition_role0_authorization_hash"]),
                             ("transition_role0_acknowledgment_hash", output["transition_role0_acknowledgment_hash"]),
                             ("transition_role0_authorization", output["transition_role0_authorization"]),
-                            ("transition_role0_acknowledgment", output["transition_role0_acknowledgment"])):
+                            ("transition_role0_acknowledgment", output["transition_role0_acknowledgment"]),
+                            ("recovery_package", output["recovery_package"]),
+                            ("recovery_nonce", output["recovery_nonce"]),
+                            ("recovery_tag", output["recovery_tag"])):
         header.append(c_array(f"confederation_vec_{name}", bytes.fromhex(hex_value)))
     for index, value in enumerate(output["Y"]):
         header.append(c_array(f"confederation_vec_y_{index}", bytes.fromhex(value)))
@@ -663,7 +735,7 @@ def main():
     header.append(f"static const int confederation_vec_rho = {output['rho']};\n")
     header.append("#endif")
     (root / "src/modules/confederation/vectors.h").write_text("\n".join(header) + "\n")
-    print("PASS: DKG, channel investigation, Option A, transition certificate, and BIP340 verification")
+    print("PASS: DKG, channel investigation, Option A, transition certificate, recovery, and BIP340 verification")
     print(f"Wrote {root / 'doc/confederation-vectors.json'}")
     print(f"Wrote {root / 'src/modules/confederation/vectors.h'}")
 

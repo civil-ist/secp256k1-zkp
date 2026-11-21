@@ -8,7 +8,8 @@ masking is "changes required" (F-31, F-36). On the release owner's
 instruction the reviewer then wrote the changes that answer those two
 findings (section 20), so full masking as changed has no independent review;
 its acceptance is the release owner's. F-30, F-35, F-38, F-24, and F-25 are
-open. No signed sign-off has been recorded.**
+open. No signed sign-off has been recorded. Section 21 is the intake of the
+distributed DKG and signing step interfaces, which await review.**
 This document is an intake
 and acceptance record
 for the gates in `src/modules/confederation/security.md`. Blank, unchecked, or
@@ -51,6 +52,8 @@ list enforceable limitations in the referenced report and in `security.md`.
 | Option A signing | Protocol section 8 | Global binding transcript, confirmation, nonces, concurrency, parity, Lagrange products and verification | **Accepted with limitations** (section 13, 2026-11-21; unchanged in section 15): F-24, F-25 |
 | Full masking | Protocol sections 11 and 12 | Delta privacy, overlap, commitments, malicious helpers and transition composition | **Changes required** by the reviewer (section 19, 2026-11-21): F-31, F-36. Both then addressed by reviewer-written changes and the scope **accepted by the release owner** (section 20); no independent review of the changes |
 | Transitions and recovery | Protocol sections 3, 4 and 13 | Authorization, epochs, conflicting certificates, rebind, rollback and RecoveryPackage cryptography | **Accepted with limitations** (section 10, 2026-11-21; renewed in section 17 at `4b61922a`). The release owner accepted the section 10 decision, and the reviewer's independence for it, on 2026-11-21 (section 11.1) |
+| Distributed DKG step interface | Implementation plan section 3.8; protocol sections 7.1 to 7.6 | Each role's checks before it authorizes, fault attribution, the acknowledge-after-store order, statelessness and what an application must store | **Pending**: intake in section 21 (`a56e4a57`); no review decision |
+| Distributed signing step interface | Implementation plan section 3.8; protocol section 8 | Signer-side `D_sign` check, signer-state copy and reuse, fresh randomness, the re-expressed one-process `sign` | **Pending**: intake in section 21 (`78cf4ebc`); no review decision |
 
 The original unmasked enrollment construction is insecure test-only control
 material. Acceptance must explicitly confirm that it is excluded from every
@@ -3203,3 +3206,112 @@ Limitations and required follow-up: sections 19.7 and 20.6; F-30, F-35,
 Signature or signed-review reference: none; unsigned record written by the
   reviewer on the release owner's instruction
 ```
+
+## 21. Intake: the distributed step interface, 2026-11-21
+
+### 21.1 What this section is
+
+An intake record, not a review. It describes the public DKG and Option A
+signing steps added for applications that run one role per device, gives the
+evidence, proposes answers to the open findings they touch, and asks for the
+independent implementation review that section 7.1 already requires before an
+experimental release. Nothing below is a reviewer's decision, and the two scope
+rows added to section 2 stay **pending** until a reviewer records one.
+
+Commits, on the `frost` line: `965fe8ac` (protocol text), `5078a22e` (per-step
+vectors), `a56e4a57` (DKG steps), `78cf4ebc` (signing steps).
+
+### 21.2 What is new, and what is not
+
+- **No new cryptography.** The 27 new functions wrap the internal steps the
+  one-process `secp256k1_confederation_dkg` and `secp256k1_confederation_sign`
+  already called. Section 3.8 of the implementation plan lists them.
+- **Three behaviours of the one-process paths were wrong for separate roles,
+  and changed.** `secp256k1_confederation_dkg` derived the KSD once and handed
+  it to every role, and signed every acknowledgment in the same loop as the
+  authorizations; each role now derives the KSD and the genesis itself before
+  it authorizes (section 7.4 step 4), and acknowledges only after verifying
+  every authorization (section 7.6). `secp256k1_confederation_sign` derived each
+  signer's nonce randomness from `SHA256(session_id)` with the role index
+  XORed in; it now takes one fresh secret per signer (section 8.2). The DKG's
+  outputs for the fixed seeds are unchanged.
+- **Faults are attributed.** The coordinator's step names the dealer it
+  refuses; a role's second step reports `COORDINATOR`, `UNKNOWN` with an index,
+  `INVALID_CONFIGURATION` or `ROLE_OR_COORDINATOR` as section 7.4 assigns them.
+- **The DKG steps are stateless**: every output is a deterministic function of
+  explicit inputs, so a role recomputes rather than persisting protocol state.
+  Section 6.2 now says when the dealer seed is erased; section 7.6 step 3 allows
+  a role to store the record and broadcast that recompute its share.
+- **The signer state is a public opaque type** carrying the secret nonce, with
+  the same "must not be copied" rule as `secp256k1_frost_secnonce`.
+- The transition and params hashes now stream their preimages (F-38).
+
+### 21.3 Evidence
+
+- `run_confederation_dkg_api_test`: every step against the fixed-seed vectors
+  of `5078a22e`, a restart that reproduces steps 1 and 2 byte for byte, every
+  fault code a step assigns, both rejection broadcasts the model produces, and
+  investigation of a substituted summed ciphertext.
+- `run_confederation_sign_api_test`: every party driven separately through
+  byte buffers under three x-only tweaks, and the misuse cases: a transcript
+  missing the signer's nonce, a second confirmation, a partial before
+  confirmation, under a certificate for another message, and after the state
+  was consumed.
+- `examples/confederation_distributed.c` runs the DKG and a signature with
+  nothing but byte strings between parties, using the public header only.
+- Every existing confederation test passes through the re-expressed one-process
+  functions, including `run_confederation_api_test`'s fixed vectors.
+- CMake and Autotools builds; AddressSanitizer and UBSan; Valgrind memcheck on
+  both new tests and the example; the constant-time harness reports no error in
+  confederation code (its reports are in other modules' tests and predate this
+  work); the parser fuzz covers the step-2 broadcast and the evidence list.
+
+### 21.4 Proposed answers to the open findings
+
+Each is a proposal for the reviewer to accept or reject.
+
+- **F-24** (nonce single-use rules). Section 8.2 to 8.5 already state the
+  issued/confirmed/consumed machine; `78cf4ebc` makes it the API. The signer state
+  is opaque and wiped on every failure, confirms once, is consumed before a
+  partial is computed, and nonce randomness is a required caller input that is
+  wiped. The one-process path's derived randomness, the one place the code
+  contradicted section 8.2, is gone. Proposed: close, subject to review of
+  `sign_api_impl.h`.
+- **F-25** (signer-side validation). `secp256k1_confederation_sign_session_check`
+  is the signer-side comparison of the coordinator's `D_sign` with one the
+  signer derives from its installed state. Proposed: close the API half; the
+  notation half is the protocol owner's.
+- **F-30** (model). The model's DKG already performs the recipient-side checks
+  of section 7.4 (own-record comparison, recipient pads, its own KSD) and the
+  investigation's digest check; `5078a22e` adds per-step and rejection vectors that
+  the new tests use. Still open: masking models (sections 11 and 12) and more
+  signing rejection vectors.
+- **F-35** (wording). `965fe8ac` states the initial DKG's dealer-seed labels as the
+  code spells them, when the dealer seed is erased, and what a role may store
+  instead of its share. Still open: the remaining items of section 20.5.
+- **F-38** (stack and sizes). The transition and params hashes stream; the
+  params buffer that was 4 bytes short is gone. Still open: rotation record
+  order, the rotation tests' target, and the certificate version.
+
+### 21.5 Questions for the reviewer
+
+1. Is `ROLE_OR_COORDINATOR` the right attribution for an evidence-list
+   signature that fails at a participant, given that the coordinator chose the
+   list but the signature binds the role?
+2. Should `dkg_participant_acknowledge` take the transition rather than its hash,
+   so it cannot be called with a hash the role never derived?
+3. Is streaming the transition hash through the writer acceptable as written, or
+   should the hashing writer be a separate type?
+4. Two signing sessions for one role at once are not refused (security.md
+   section 3.1 claims nothing about them). Should the API refuse them, or is the
+   header's rule enough?
+
+### 21.6 Sign-off record
+
+```text
+Scope: distributed DKG and signing step interfaces
+Decided by: none
+Decision: pending independent implementation review
+Signature or signed-review reference: none
+```
+

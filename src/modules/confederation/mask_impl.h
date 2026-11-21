@@ -57,7 +57,7 @@ static int secp256k1_confederation_mask_weights(const secp256k1_context *ctx, se
         return 0;
     }
     if (target == UINT32_MAX) {
-        secp256k1_scalar_clear(&at);
+        secp256k1_scalar_set_int(&at, 0);
         *expected = ksd->x;
     } else {
         secp256k1_scalar_set_int(&at, target + 1);
@@ -91,7 +91,7 @@ static int secp256k1_confederation_mask_weights(const secp256k1_context *ctx, se
         secp256k1_scalar zero, outer_lambda, inner_lambda;
         uint32_t index;
         uint32_t inner_count = 0;
-        secp256k1_scalar_clear(&zero);
+        secp256k1_scalar_set_int(&zero, 0);
         for (j = 0; j < groups; j++) {
             outer_coordinates[j] = group_ids[j] + 1;
         }
@@ -216,7 +216,7 @@ static int secp256k1_confederation_mask_delta_row(const secp256k1_context *ctx, 
         }
     }
     secp256k1_scalar_mul(&weighted, weight, &weighted);
-    secp256k1_scalar_clear(&delta_sum);
+    secp256k1_scalar_set_int(&delta_sum, 0);
     {
         secp256k1_gej pubj;
         secp256k1_ecmult_gen_gej(&ctx->ecmult_gen_ctx, &pubj, &ephemeral_sec);
@@ -277,7 +277,7 @@ cleanup:
     secp256k1_scalar_clear(&delta_sum);
     secp256k1_scalar_clear(&ephemeral_sec);
     if (!ret) {
-        secp256k1_memclear_explicit(ciphertexts32, 32 * (size_t)t->helper_count);
+        secp256k1_memzero_explicit(ciphertexts32, 32 * (size_t)t->helper_count);
     }
     return ret;
 }
@@ -312,7 +312,7 @@ static int secp256k1_confederation_mask_delta_verify(const secp256k1_context *ct
     uint32_t recipient_index;
     uint32_t recipient_helper_index = t->helper_count;
     uint32_t i, j;
-    secp256k1_scalar_clear(sigma);
+    secp256k1_scalar_set_int(sigma, 0);
     if (!secp256k1_confederation_mask_proposal_valid(ctx, proposal, rpd)
             || !secp256k1_confederation_params_hash(ctx, params_hash, t)
             || !secp256k1_confederation_mask_weights(ctx, weights, &expected, old_rpd, old_ksd, t->helpers, t->helper_count, t->operation == 6 ? UINT32_MAX : t->recipients[0].group_id)
@@ -645,7 +645,7 @@ cleanup:
     }
     secp256k1_scalar_clear(&ephemeral_sec);
     if (!ret) {
-        secp256k1_memclear_explicit(ciphertexts32, 32 * (size_t)secp256k1_confederation_rpd_role_count(new_internal));
+        secp256k1_memzero_explicit(ciphertexts32, 32 * (size_t)secp256k1_confederation_rpd_role_count(new_internal));
     }
     return ret;
 }
@@ -721,7 +721,7 @@ static int secp256k1_confederation_mask_recipient_share(const secp256k1_context 
     uint32_t recipient_index;
     uint32_t i, j;
     memset(out32, 0, 32);
-    secp256k1_scalar_clear(&share);
+    secp256k1_scalar_set_int(&share, 0);
     if (!secp256k1_confederation_mask_proposal_valid(ctx, proposal, old_internal)
             || !secp256k1_confederation_mask_confirm_valid(ctx, proposal, old_rpd, confirmations, rows, matrix_hash32)
             || !secp256k1_confederation_params_hash(ctx, params_hash, t)
@@ -803,7 +803,7 @@ static int secp256k1_confederation_mask_recipient_share(const secp256k1_context 
     secp256k1_scalar_get_b32(out32, &share);
     if (!secp256k1_confederation_mask_derive_ksd(ctx, new_ksd, proposal, old_rpd, old_ksd, new_rpd, rows, dealings)
             || !secp256k1_confederation_scalar_matches_pubshare(ctx, secp256k1_confederation_ksd_get(new_ksd), recipient_index, out32)) {
-        secp256k1_memclear_explicit(out32, 32);
+        secp256k1_memzero_explicit(out32, 32);
         secp256k1_scalar_clear(&share);
         return 0;
     }

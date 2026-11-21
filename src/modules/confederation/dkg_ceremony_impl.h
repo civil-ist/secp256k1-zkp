@@ -110,7 +110,7 @@ static int secp256k1_confederation_dkg_coordinator_step1(const secp256k1_context
     for (i = 0; i < role_count; i++) {
         secp256k1_scalar sum;
         unsigned char sum32[32];
-        secp256k1_scalar_clear(&sum);
+        secp256k1_scalar_set_int(&sum, 0);
         for (j = 0; j < role_count; j++) {
             secp256k1_scalar ciphertext;
             int overflow;
@@ -222,8 +222,8 @@ static int secp256k1_confederation_dkg_recipient_verify(const secp256k1_context 
     unsigned char session_seed[32], rpd_hash[32];
     int overflow;
     memset(out32, 0, 32);
-    secp256k1_scalar_clear(&pad_sum);
-    secp256k1_scalar_clear(&share);
+    secp256k1_scalar_set_int(&pad_sum, 0);
+    secp256k1_scalar_set_int(&share, 0);
     secp256k1_scalar_set_int(&beta, recipient.admin_id + 1);
     secp256k1_scalar_set_int(&power, 1);
     secp256k1_gej_set_infinity(&expectedj);
@@ -297,7 +297,7 @@ static int secp256k1_confederation_dkg_recipient_verify(const secp256k1_context 
     secp256k1_scalar_clear(&share);
     return 1;
 fail:
-    secp256k1_memclear_explicit(out32, 32);
+    secp256k1_memzero_explicit(out32, 32);
     secp256k1_scalar_clear(&pad_sum);
     secp256k1_scalar_clear(&share);
     return 0;

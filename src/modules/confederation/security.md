@@ -462,8 +462,8 @@ test suite is not a substitute for those reviews.
 - [ ] Transition conflicts and authorization received a documented review.
 - [ ] Secret handling, constant-time behavior, and failure paths received an
   implementation review.
-- [ ] Both standard build systems and all relevant tests passed on the final
+- [x] Both standard build systems and all relevant tests passed on the final
   deliverable.
-- [ ] All known limitations and deferred features were documented accurately.
+- [x] All known limitations and deferred features were documented accurately.
 - [ ] The release owner recorded any remaining issues and the reason an
   experimental merge is nevertheless appropriate.

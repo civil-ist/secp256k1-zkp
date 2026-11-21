@@ -214,7 +214,7 @@ static int secp256k1_confederation_dkg_investigate(const secp256k1_context *ctx,
     secp256k1_scalar ciphertext_sum;
     *fault_code = SECP256K1_CONFEDERATION_FAULT_UNKNOWN;
     *fault_index = SECP256K1_CONFEDERATION_NO_SPECIFIC_ROLE;
-    secp256k1_scalar_clear(&ciphertext_sum);
+    secp256k1_scalar_set_int(&ciphertext_sum, 0);
     if (!secp256k1_confederation_rpd_validate(ctx, rpd_pub)
             || !secp256k1_confederation_role_index(rpd, recipient, &recipient_index)
             || broadcast->dealer_count != role_count || broadcast->recipient_count != role_count

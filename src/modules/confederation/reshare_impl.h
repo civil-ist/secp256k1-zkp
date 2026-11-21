@@ -239,7 +239,7 @@ cleanup:
     }
     secp256k1_scalar_clear(&ephemeral_sec);
     if (!ret) {
-        secp256k1_memclear_explicit(ciphertexts32, 32 * (size_t)secp256k1_confederation_rpd_role_count(new_internal));
+        secp256k1_memzero_explicit(ciphertexts32, 32 * (size_t)secp256k1_confederation_rpd_role_count(new_internal));
     }
     return ret;
 }
@@ -310,7 +310,7 @@ static int secp256k1_confederation_reshare_recipient_share(const secp256k1_conte
     uint32_t recipient_index;
     uint32_t i, j, k;
     memset(out32, 0, 32);
-    secp256k1_scalar_clear(&share);
+    secp256k1_scalar_set_int(&share, 0);
     if (!secp256k1_confederation_mask_proposal_valid(ctx, proposal, old_internal)
             || !secp256k1_confederation_mask_confirm_valid(ctx, proposal, old_rpd, confirmations, rows, matrix_hash32)
             || !secp256k1_confederation_params_hash(ctx, params_hash, t)
@@ -403,7 +403,7 @@ static int secp256k1_confederation_reshare_recipient_share(const secp256k1_conte
     secp256k1_scalar_get_b32(out32, &share);
     if (!secp256k1_confederation_reshare_derive_ksd(ctx, new_ksd, proposal, old_rpd, old_ksd, new_rpd, dealings)
             || !secp256k1_confederation_scalar_matches_pubshare(ctx, secp256k1_confederation_ksd_get(new_ksd), recipient_index, out32)) {
-        secp256k1_memclear_explicit(out32, 32);
+        secp256k1_memzero_explicit(out32, 32);
         secp256k1_scalar_clear(&share);
         return 0;
     }

@@ -127,10 +127,10 @@ cleanup:
         memset(out_ksd, 0, sizeof(*out_ksd));
         memset(out_transition, 0, sizeof(*out_transition));
         if (out_shares != NULL) {
-            secp256k1_memclear_explicit(out_shares, roles * sizeof(*out_shares));
+            secp256k1_memzero_explicit(out_shares, roles * sizeof(*out_shares));
         }
         if (out_recoveries != NULL) {
-            secp256k1_memclear_explicit(out_recoveries, roles * sizeof(*out_recoveries));
+            secp256k1_memzero_explicit(out_recoveries, roles * sizeof(*out_recoveries));
         }
     }
     return ret;

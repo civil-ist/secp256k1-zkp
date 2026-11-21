@@ -14,7 +14,7 @@ static void secp256k1_confederation_poly_eval(secp256k1_scalar *out, const secp2
     secp256k1_scalar power;
     size_t i;
     secp256k1_scalar_set_int(&power, 1);
-    secp256k1_scalar_clear(out);
+    secp256k1_scalar_set_int(out, 0);
     for (i = 0; i < count; i++) {
         secp256k1_scalar term;
         secp256k1_scalar_mul(&term, &coeffs[i], &power);

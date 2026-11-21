@@ -180,10 +180,10 @@ cleanup:
     secp256k1_scalar_clear(&ephemeral_sec);
     if (!ret) {
         if (record_capacity >= required_record) {
-            secp256k1_memclear_explicit(record_out, required_record);
+            secp256k1_memzero_explicit(record_out, required_record);
         }
         if (ciphertexts_capacity >= role_count * 32) {
-            secp256k1_memclear_explicit(ciphertexts_out, role_count * 32);
+            secp256k1_memzero_explicit(ciphertexts_out, role_count * 32);
         }
     }
     return ret;

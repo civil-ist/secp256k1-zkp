@@ -100,7 +100,7 @@ static int secp256k1_confederation_sign_coefficients(secp256k1_scalar *product, 
     if (selected_index >= session->signer_count) {
         return 0;
     }
-    secp256k1_scalar_clear(&at);
+    secp256k1_scalar_set_int(&at, 0);
     for (g = 0; g < session->outer_count; g++) {
         outer_coordinates[g] = session->group_ids[g] + 1;
     }
@@ -275,7 +275,7 @@ static int secp256k1_confederation_group_partial_verify(const secp256k1_context 
     {
         uint32_t coordinates[SECP256K1_CONFEDERATION_MAX_GROUPS];
         secp256k1_scalar at;
-        secp256k1_scalar_clear(&at);
+        secp256k1_scalar_set_int(&at, 0);
         for (i = 0; i < session->outer_count; i++) {
             coordinates[i] = session->group_ids[i] + 1;
         }
@@ -300,7 +300,7 @@ static int secp256k1_confederation_group_partial_aggregate(const secp256k1_conte
     for (g = 0; g < outer_index; g++) {
         offset += session->inner_counts[g];
     }
-    secp256k1_scalar_clear(&sum);
+    secp256k1_scalar_set_int(&sum, 0);
     for (i = 0; i < session->inner_counts[outer_index]; i++) {
         secp256k1_scalar s;
         if (!secp256k1_confederation_sign_coefficients(&lambda, &outer_lambda, session, offset + i)

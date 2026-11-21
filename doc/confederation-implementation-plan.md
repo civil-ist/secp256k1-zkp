@@ -1,11 +1,12 @@
 # Confederation module implementation plan
 
-**Status: core protocol implementation through M7 is complete, and M8
-hardening is in progress. M0 was accepted by the release owner on 2026-11-21.
-All new protocol code and the high-level orchestration API require independent
-implementation review before experimental release. Full masking as changed has
-no independent protocol review; lifecycle activation also requires the focused
-follow-up reviews in review-package section 7.** This plan implements
+**Status: core protocol implementation through M7 and the M8 implementation,
+hardening, and verification items are complete. M0 was accepted by the release
+owner on 2026-11-21. All new protocol code and the high-level orchestration API
+require independent implementation review before experimental release. Full
+masking as changed has no independent protocol review; lifecycle activation
+also requires the focused follow-up reviews in review-package section 7.**
+This plan implements
 the research design in `doc/nested-dkg.md` as a new experimental module. All
 protocol work remains subject to independent cryptographic and implementation
 review, and the resulting module must not be presented as production-ready.

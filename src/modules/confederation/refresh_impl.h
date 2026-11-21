@@ -257,7 +257,7 @@ static int secp256k1_confederation_refresh_dealer_step(const secp256k1_context *
         secp256k1_confederation_refresh_channel(&channel, old_internal, new_internal, old_rpd_hash, old_ksd_hash, new_rpd_hash, target, helpers, helper_count, session_id32, dealer, recipient, &ephemeral_pub);
         secp256k1_scalar_set_int(&beta, j + 1);
         power = beta;
-        secp256k1_scalar_clear(&plaintext);
+        secp256k1_scalar_set_int(&plaintext, 0);
         for (i = 0; i < record.coefficient_count; i++) {
             secp256k1_scalar term;
             secp256k1_scalar_mul(&term, &coefficients[i], &power);
@@ -295,7 +295,7 @@ cleanup:
     }
     secp256k1_scalar_clear(&ephemeral_sec);
     if (!ret) {
-        secp256k1_memclear_explicit(ciphertexts_out, 32 * (size_t)n_recipients);
+        secp256k1_memzero_explicit(ciphertexts_out, 32 * (size_t)n_recipients);
     }
     return ret;
 }
@@ -345,7 +345,7 @@ static int secp256k1_confederation_refresh_coordinator_step(const secp256k1_cont
     for (j = 0; j < recipient_count; j++) {
         secp256k1_scalar sum;
         unsigned char sum32[32];
-        secp256k1_scalar_clear(&sum);
+        secp256k1_scalar_set_int(&sum, 0);
         for (i = 0; i < helper_count; i++) {
             secp256k1_scalar ciphertext;
             int overflow;
@@ -495,8 +495,8 @@ static int secp256k1_confederation_refresh_recipient_verify(const secp256k1_cont
     if (!secp256k1_scalar_set_b32_seckey(&old_scalar, share_internal->scalar)) {
         return 0;
     }
-    secp256k1_scalar_clear(&pad_sum);
-    secp256k1_scalar_clear(&delta);
+    secp256k1_scalar_set_int(&pad_sum, 0);
+    secp256k1_scalar_set_int(&delta, 0);
     for (i = 0; i < helper_count; i++) {
         secp256k1_confederation_refresh_record record;
         secp256k1_confederation_channel_context channel;
@@ -531,7 +531,7 @@ static int secp256k1_confederation_refresh_recipient_verify(const secp256k1_cont
     secp256k1_scalar_clear(&pad_sum);
     secp256k1_scalar_get_b32(out32, &delta);
     if (!secp256k1_confederation_scalar_matches_pubshare(ctx, new_internal_ksd, role_index, out32)) {
-        secp256k1_memclear_explicit(out32, 32);
+        secp256k1_memzero_explicit(out32, 32);
         secp256k1_scalar_clear(&old_scalar);
         secp256k1_scalar_clear(&delta);
         return 0;

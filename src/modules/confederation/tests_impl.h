@@ -1636,11 +1636,11 @@ static void run_confederation_dkg_participant_test(void) {
         secp256k1_scalar at, group_secrets[2], x;
         secp256k1_gej reconstructedj;
         secp256k1_ge reconstructed;
-        secp256k1_scalar_clear(&at);
-        secp256k1_scalar_clear(&x);
+        secp256k1_scalar_set_int(&at, 0);
+        secp256k1_scalar_set_int(&x, 0);
         for (i = 0; i < 2; i++) {
             size_t j;
-            secp256k1_scalar_clear(&group_secrets[i]);
+            secp256k1_scalar_set_int(&group_secrets[i], 0);
             for (j = 0; j < 2; j++) {
                 secp256k1_scalar lambda, share, term;
                 CHECK(secp256k1_confederation_lagrange(&lambda, coordinates, 2, j + 1, &at) == 1);
@@ -3301,7 +3301,7 @@ static void run_confederation_primitives_test(void) {
         secp256k1_scalar at, total, expected_scalar;
         uint32_t role;
         secp256k1_scalar_set_int(&at, i == 0 ? 0 : 4);
-        secp256k1_scalar_clear(&total);
+        secp256k1_scalar_set_int(&total, 0);
         for (role = 1; role <= 3; role++) {
             secp256k1_scalar weight, term;
             CHECK(secp256k1_confederation_lagrange(&weight, coordinates, 3, role, &at) == 1);

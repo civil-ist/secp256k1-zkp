@@ -679,6 +679,12 @@ def run_dkg(rpd, dealer_seeds=None, deterministic_signatures=False):
 
     return {"dealers": dealers, "shares": shares, "ksd": ksd,
             "session_seed": session_seed, "broadcast": broadcast,
+            # Rejection inputs for the distributed step API: the victim's record replaced with
+            # one whose signature no longer verifies, and with one validly signed by the victim's
+            # host key but different from what the victim sent (section 7.4 steps 2 and 3).
+            "victim_role": victim["role"],
+            "substituted_broadcast": bytes(substituted_broadcast),
+            "resigned_broadcast": bytes(resigned_broadcast),
             "substitution_rejected": substitution_rejected,
             "investigation_fault_role": fault_found,
             "investigation_response": investigation_hash + investigation_vector,
@@ -865,6 +871,12 @@ def transition_evidence_hash(purpose, transition_hash, role):
     return th(f"Confederation/transition/{purpose}", transition_hash + encode_role(role))
 
 
+def encode_evidence_list(signatures):
+    """The distributed step API's authorization or acknowledgment list: u32 count, then
+    role_id || sig64 per role in RPD order -- the certificate's own entries."""
+    return ser32(len(signatures)) + b"".join(encode_role(role) + sig for role, sig in signatures)
+
+
 def run_genesis_transition(rpd, ksd, deterministic_signatures=False):
     all_roles = roles(rpd)
     cert = {
@@ -912,6 +924,7 @@ def run_genesis_transition(rpd, ksd, deterministic_signatures=False):
     assert not bip340_verify(hostpub, authorization, acknowledgment_hash)
     return {
         "certificate": encoded,
+        "signatures": list(cert["signatures"]),
         "transition_hash": transition_hash,
         "role0_authorization_hash": authorization_hash,
         "role0_acknowledgment_hash": acknowledgment_hash,
@@ -1556,6 +1569,17 @@ def main():
                                   fixed_transition["transition_hash"], bytes([0x42]) + bytes(30) + bytes([1]))
     output["dkg_fixed_recovery"] = fixed_recovery["package"].hex()
     output["dkg_fixed_recovery_nonce"] = fixed_recovery["nonce"].hex()
+    # Per-step vectors for the distributed step API (implementation plan 3.8). Appended after
+    # every other output and drawn from values already computed, so no vector above moves.
+    role_count = len(roles(rpd))
+    output["dkg_fixed_record_0"] = fixed_dkg["dealers"][0]["record"].hex()
+    output["dkg_fixed_authorizations"] = encode_evidence_list(
+        fixed_transition["signatures"][:role_count]).hex()
+    output["dkg_fixed_acknowledgments"] = encode_evidence_list(
+        fixed_transition["signatures"][role_count:]).hex()
+    assert fixed_dkg["victim_role"] == roles(rpd)[0]
+    output["dkg_fixed_broadcast_bad_record"] = fixed_dkg["substituted_broadcast"].hex()
+    output["dkg_fixed_broadcast_replaced_own_record"] = fixed_dkg["resigned_broadcast"].hex()
     root = Path(__file__).resolve().parents[1]
     (root / "doc/confederation-vectors.json").write_text(json.dumps(output, indent=2) + "\n")
 
@@ -1595,6 +1619,11 @@ def main():
                             ("dkg_fixed_transition_hash", output["dkg_fixed_transition_hash"]),
                             ("dkg_fixed_recovery", output["dkg_fixed_recovery"]),
                             ("dkg_fixed_recovery_nonce", output["dkg_fixed_recovery_nonce"]),
+                            ("dkg_fixed_record_0", output["dkg_fixed_record_0"]),
+                            ("dkg_fixed_authorizations", output["dkg_fixed_authorizations"]),
+                            ("dkg_fixed_acknowledgments", output["dkg_fixed_acknowledgments"]),
+                            ("dkg_fixed_broadcast_bad_record", output["dkg_fixed_broadcast_bad_record"]),
+                            ("dkg_fixed_broadcast_replaced_own_record", output["dkg_fixed_broadcast_replaced_own_record"]),
                             ("masking_params_hash", output["masking_params_hash"]),
                             ("masking_matrix_hash", output["masking_matrix_hash"])):
         header.append(c_array(f"confederation_vec_{name}", bytes.fromhex(hex_value)))

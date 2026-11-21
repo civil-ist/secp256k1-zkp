@@ -142,6 +142,10 @@ then
         then
             $EXEC ./bench_iceberg
         fi
+        if [ "$CONFEDERATION" = "yes" ]
+        then
+            $EXEC ./bench_confederation
+        fi
     } >> bench.log 2>&1
 fi
 

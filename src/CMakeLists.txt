@@ -258,6 +258,10 @@ if(SECP256K1_BUILD_BENCHMARK)
     add_executable(bench_iceberg bench_iceberg.c)
     target_link_libraries(bench_iceberg secp256k1_precomputed secp256k1_asm)
   endif()
+  if(SECP256K1_ENABLE_MODULE_CONFEDERATION)
+    add_executable(bench_confederation bench_confederation.c)
+    target_link_libraries(bench_confederation secp256k1)
+  endif()
 endif()
 
 if(SECP256K1_BUILD_TESTS)
@@ -307,6 +311,15 @@ endif()
 if(SECP256K1_BUILD_CTIME_TESTS)
   add_executable(ctime_tests ctime_tests.c)
   target_link_libraries(ctime_tests secp256k1)
+endif()
+
+if(SECP256K1_BUILD_TESTS AND SECP256K1_ENABLE_MODULE_CONFEDERATION)
+  add_executable(confederation_fuzz confederation_fuzz.c)
+  target_link_libraries(confederation_fuzz secp256k1_precomputed secp256k1_asm)
+  add_test(NAME secp256k1.confederation_fuzz COMMAND confederation_fuzz)
+  set_tests_properties(secp256k1.confederation_fuzz PROPERTIES
+    LABELS secp256k1_tests
+  )
 endif()
 
 if(SECP256K1_INSTALL)

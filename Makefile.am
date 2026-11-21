@@ -124,6 +124,12 @@ bench_iceberg_SOURCES = src/bench_iceberg.c
 bench_iceberg_LDADD = $(COMMON_LIB) $(PRECOMPUTED_LIB)
 bench_iceberg_CPPFLAGS = $(SECP_CONFIG_DEFINES)
 endif
+if ENABLE_MODULE_CONFEDERATION
+noinst_PROGRAMS += bench_confederation
+bench_confederation_SOURCES = src/bench_confederation.c
+bench_confederation_LDADD = libsecp256k1.la
+bench_confederation_CPPFLAGS = $(SECP_CONFIG_DEFINES)
+endif
 endif
 
 TESTS =
@@ -142,6 +148,15 @@ tests_CPPFLAGS = $(noverify_tests_CPPFLAGS) -DVERIFY
 tests_LDADD    = $(noverify_tests_LDADD)
 tests_LDFLAGS  = $(noverify_tests_LDFLAGS)
 endif
+endif
+
+if ENABLE_MODULE_CONFEDERATION
+TESTS += confederation_fuzz
+noinst_PROGRAMS += confederation_fuzz
+confederation_fuzz_SOURCES = src/confederation_fuzz.c
+confederation_fuzz_CPPFLAGS = $(SECP_CONFIG_DEFINES) $(TEST_DEFINES)
+confederation_fuzz_LDADD = $(COMMON_LIB) $(PRECOMPUTED_LIB)
+confederation_fuzz_LDFLAGS = -static
 endif
 
 if USE_CTIME_TESTS

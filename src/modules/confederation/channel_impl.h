@@ -14,16 +14,16 @@
 
 #define SECP256K1_CONFEDERATION_CHANNEL_CONTEXT_MAX_SIZE 2048
 
-static int secp256k1_confederation_channel_write_context(const secp256k1_confederation_rpd_internal *rpd, const secp256k1_confederation_channel_context *context, unsigned char *out, size_t *outlen) {
+static int secp256k1_confederation_channel_write_context(const secp256k1_confederation_rpd_internal *sender_rpd, const secp256k1_confederation_rpd_internal *recipient_rpd, const secp256k1_confederation_channel_context *context, unsigned char *out, size_t *outlen) {
     secp256k1_confederation_writer writer;
     uint32_t sender_index;
     uint32_t i;
     writer.p = out;
     writer.end = out + *outlen;
-    if (!secp256k1_confederation_role_index(rpd, context->sender, &sender_index)
-            || context->recipient_index >= secp256k1_confederation_rpd_role_count(rpd)
-            || rpd->roles[context->recipient_index].group_id != context->recipient.group_id
-            || rpd->roles[context->recipient_index].admin_id != context->recipient.admin_id
+    if (!secp256k1_confederation_role_index(sender_rpd, context->sender, &sender_index)
+            || context->recipient_index >= secp256k1_confederation_rpd_role_count(recipient_rpd)
+            || recipient_rpd->roles[context->recipient_index].group_id != context->recipient.group_id
+            || recipient_rpd->roles[context->recipient_index].admin_id != context->recipient.admin_id
             || !secp256k1_confederation_write_u32(&writer, SECP256K1_CONFEDERATION_DESCRIPTOR_VERSION)
             || !secp256k1_confederation_write_u32(&writer, context->operation)
             || !secp256k1_confederation_write(&writer, context->old_rpd_hash, 32)
@@ -51,8 +51,8 @@ static int secp256k1_confederation_channel_write_context(const secp256k1_confede
         secp256k1_eckey_pubkey_serialize33(&nonce, nonce33);
         if (!secp256k1_confederation_write_role(&writer, context->sender)
                 || !secp256k1_confederation_write_role(&writer, context->recipient)
-                || !secp256k1_confederation_write(&writer, rpd->roles[sender_index].host_pubkey, 33)
-                || !secp256k1_confederation_write(&writer, rpd->roles[context->recipient_index].host_pubkey, 33)
+                || !secp256k1_confederation_write(&writer, sender_rpd->roles[sender_index].host_pubkey, 33)
+                || !secp256k1_confederation_write(&writer, recipient_rpd->roles[context->recipient_index].host_pubkey, 33)
                 || !secp256k1_confederation_write(&writer, nonce33, 33)
                 || !secp256k1_confederation_write_u32(&writer, context->recipient_index)
                 || !secp256k1_confederation_write_u32(&writer, context->message_index)) {
@@ -63,13 +63,13 @@ static int secp256k1_confederation_channel_write_context(const secp256k1_confede
     return 1;
 }
 
-static int secp256k1_confederation_channel_pad_from_shared(const secp256k1_context *ctx, secp256k1_scalar *out, const secp256k1_confederation_rpd_internal *rpd, const secp256k1_confederation_channel_context *context, const secp256k1_ge *shared, const char *operation_name) {
+static int secp256k1_confederation_channel_pad_from_shared(const secp256k1_context *ctx, secp256k1_scalar *out, const secp256k1_confederation_rpd_internal *sender_rpd, const secp256k1_confederation_rpd_internal *recipient_rpd, const secp256k1_confederation_channel_context *context, const secp256k1_ge *shared, const char *operation_name) {
     unsigned char encoded[SECP256K1_CONFEDERATION_CHANNEL_CONTEXT_MAX_SIZE];
     unsigned char x32[32], hash[32], tag[96];
     size_t encoded_len = sizeof(encoded);
     int overflow;
     int name_len = strlen(operation_name);
-    if (!secp256k1_confederation_channel_write_context(rpd, context, encoded, &encoded_len)
+    if (!secp256k1_confederation_channel_write_context(sender_rpd, recipient_rpd, context, encoded, &encoded_len)
             || name_len > 80) {
         return 0;
     }
@@ -96,13 +96,13 @@ static int secp256k1_confederation_channel_pad_from_shared(const secp256k1_conte
     return 1;
 }
 
-static int secp256k1_confederation_channel_self_pad(const secp256k1_context *ctx, secp256k1_scalar *out, const secp256k1_confederation_rpd_internal *rpd, const secp256k1_confederation_channel_context *context, const unsigned char *hostseckey32, const char *operation_name) {
+static int secp256k1_confederation_channel_self_pad(const secp256k1_context *ctx, secp256k1_scalar *out, const secp256k1_confederation_rpd_internal *sender_rpd, const secp256k1_confederation_rpd_internal *recipient_rpd, const secp256k1_confederation_channel_context *context, const unsigned char *hostseckey32, const char *operation_name) {
     unsigned char encoded[SECP256K1_CONFEDERATION_CHANNEL_CONTEXT_MAX_SIZE];
     unsigned char hash[32], tag[96];
     size_t encoded_len = sizeof(encoded);
     int overflow;
     int name_len = strlen(operation_name);
-    if (!secp256k1_confederation_channel_write_context(rpd, context, encoded, &encoded_len)
+    if (!secp256k1_confederation_channel_write_context(sender_rpd, recipient_rpd, context, encoded, &encoded_len)
             || name_len > 80) {
         return 0;
     }
@@ -123,26 +123,27 @@ static int secp256k1_confederation_channel_self_pad(const secp256k1_context *ctx
     return 1;
 }
 
-static int secp256k1_confederation_channel_pad(const secp256k1_context *ctx, secp256k1_scalar *out, const secp256k1_confederation_rpd_internal *rpd, const secp256k1_confederation_channel_context *context, const secp256k1_scalar *ephemeral_sec, const unsigned char *hostseckey32, const char *operation_name) {
+static int secp256k1_confederation_channel_pad(const secp256k1_context *ctx, secp256k1_scalar *out, const secp256k1_confederation_rpd_internal *sender_rpd, const secp256k1_confederation_rpd_internal *recipient_rpd, const secp256k1_confederation_channel_context *context, const secp256k1_scalar *ephemeral_sec, const unsigned char *hostseckey32, const char *operation_name) {
     secp256k1_ge recipient_pub, shared;
     secp256k1_gej shared_j;
     int ret;
-    if (context->sender.group_id == context->recipient.group_id
+    if (sender_rpd == recipient_rpd
+            && context->sender.group_id == context->recipient.group_id
             && context->sender.admin_id == context->recipient.admin_id) {
-        return secp256k1_confederation_channel_self_pad(ctx, out, rpd, context, hostseckey32, operation_name);
+        return secp256k1_confederation_channel_self_pad(ctx, out, sender_rpd, recipient_rpd, context, hostseckey32, operation_name);
     }
-    if (!secp256k1_eckey_pubkey_parse(&recipient_pub, rpd->roles[context->recipient_index].host_pubkey, 33)) {
+    if (!secp256k1_eckey_pubkey_parse(&recipient_pub, recipient_rpd->roles[context->recipient_index].host_pubkey, 33)) {
         return 0;
     }
     secp256k1_ecmult_const(&shared_j, &recipient_pub, ephemeral_sec);
     secp256k1_ge_set_gej(&shared, &shared_j);
-    ret = secp256k1_confederation_channel_pad_from_shared(ctx, out, rpd, context, &shared, operation_name);
+    ret = secp256k1_confederation_channel_pad_from_shared(ctx, out, sender_rpd, recipient_rpd, context, &shared, operation_name);
     secp256k1_gej_clear(&shared_j);
     secp256k1_ge_clear(&shared);
     return ret;
 }
 
-static int secp256k1_confederation_channel_recipient_pad(const secp256k1_context *ctx, secp256k1_scalar *out, const secp256k1_confederation_rpd_internal *rpd, const secp256k1_confederation_channel_context *context, const unsigned char *recipient_seckey32, const char *operation_name) {
+static int secp256k1_confederation_channel_recipient_pad(const secp256k1_context *ctx, secp256k1_scalar *out, const secp256k1_confederation_rpd_internal *sender_rpd, const secp256k1_confederation_rpd_internal *recipient_rpd, const secp256k1_confederation_channel_context *context, const unsigned char *recipient_seckey32, const char *operation_name) {
     secp256k1_scalar recipient_sec;
     secp256k1_ge shared;
     secp256k1_gej shared_j;
@@ -153,15 +154,16 @@ static int secp256k1_confederation_channel_recipient_pad(const secp256k1_context
         secp256k1_scalar_clear(&recipient_sec);
         return 0;
     }
-    if (context->sender.group_id == context->recipient.group_id
+    if (sender_rpd == recipient_rpd
+            && context->sender.group_id == context->recipient.group_id
             && context->sender.admin_id == context->recipient.admin_id) {
-        ret = secp256k1_confederation_channel_self_pad(ctx, out, rpd, context, recipient_seckey32, operation_name);
+        ret = secp256k1_confederation_channel_self_pad(ctx, out, sender_rpd, recipient_rpd, context, recipient_seckey32, operation_name);
         secp256k1_scalar_clear(&recipient_sec);
         return ret;
     }
     secp256k1_ecmult_const(&shared_j, &context->ephemeral_pub, &recipient_sec);
     secp256k1_ge_set_gej(&shared, &shared_j);
-    ret = secp256k1_confederation_channel_pad_from_shared(ctx, out, rpd, context, &shared, operation_name);
+    ret = secp256k1_confederation_channel_pad_from_shared(ctx, out, sender_rpd, recipient_rpd, context, &shared, operation_name);
     secp256k1_scalar_clear(&recipient_sec);
     secp256k1_gej_clear(&shared_j);
     secp256k1_ge_clear(&shared);

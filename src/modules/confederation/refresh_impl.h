@@ -264,7 +264,7 @@ static int secp256k1_confederation_refresh_dealer_step(const secp256k1_context *
             secp256k1_scalar_add(&plaintext, &plaintext, &term);
             secp256k1_scalar_mul(&power, &power, &beta);
         }
-        if (!secp256k1_confederation_channel_pad(ctx, &pad, old_internal, &channel, &ephemeral_sec, hostseckey32, "refresh")) {
+        if (!secp256k1_confederation_channel_pad(ctx, &pad, old_internal, old_internal, &channel, &ephemeral_sec, hostseckey32, "refresh")) {
             secp256k1_scalar_clear(&plaintext);
             goto cleanup;
         }
@@ -508,7 +508,7 @@ static int secp256k1_confederation_refresh_recipient_verify(const secp256k1_cont
             return 0;
         }
         secp256k1_confederation_refresh_channel(&channel, old_internal, new_internal, old_rpd_hash, old_ksd_hash, new_rpd_hash, target, helpers, helper_count, broadcast->data + 96, record.role, share_internal->role, &nonce);
-        if (!secp256k1_confederation_channel_recipient_pad(ctx, &pad, old_internal, &channel, hostseckey32, "refresh")) {
+        if (!secp256k1_confederation_channel_recipient_pad(ctx, &pad, old_internal, old_internal, &channel, hostseckey32, "refresh")) {
             secp256k1_scalar_clear(&old_scalar);
             return 0;
         }

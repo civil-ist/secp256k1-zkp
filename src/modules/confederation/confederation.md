@@ -62,8 +62,12 @@ confirmation round.
 The example in `examples/confederation.c` performs a real DKG and then signs
 with two admins from group A and two from group B while group C is offline. It
 verifies the result as an ordinary BIP340 signature and opens a recovery
-package. Its deterministic sample secrets are public and intentionally unsafe
-for deployment.
+package. `examples/confederation_lifecycle.c` is a separate internal-only target
+that executes the enrollment and repair, group refresh, full-masked outer
+enrollment, and general resharing drivers. It includes the implementation tests
+directly because those round steps have no public orchestration API; applications
+must not copy that inclusion pattern. Both examples use deterministic sample
+secrets that are public and intentionally unsafe for deployment.
 
 ## Required application rules
 
@@ -103,8 +107,8 @@ Host-key rotation does not heal an already exposed key.
 
 CMake and Autotools builds cover verified and no-verify tests, the public
 example, parser fuzzing, ASan/UBSan, MemorySanitizer, and Valgrind checks. CI
-also runs the DKG/signing benchmark. The current implementation has 504 CMake
-tests and 12 Autotools test groups passing.
+also runs the DKG/signing benchmark. The current implementation has 505 CMake
+tests and 13 Autotools test groups passing.
 
 A dedicated configuration with ChillDKG and Prefractal enabled tests three
 independent 2-of-3 ChillDKG groups in one MuSig2 session. It produces and

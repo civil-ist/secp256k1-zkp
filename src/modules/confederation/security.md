@@ -310,9 +310,9 @@ The following candidate evidence has been generated:
   2-of-3 ChillDKG groups, produces one Prefractal partial per group, and verifies
   the all-of-three BIP340 signature without a plain cosigner. This configuration
   and the combined confederation configuration pass with both toolchains;
-- all 504 CMake tests and all 12 Autotools test groups passed on the final
-  implementation tree, including verified and no-verify runs, ASan/UBSan,
-  MemorySanitizer, and Valgrind checks;
+- all 505 CMake tests and all 13 Autotools test groups passed on the final
+  implementation tree, including verified and no-verify runs, both public and
+  internal lifecycle examples, ASan/UBSan, MemorySanitizer, and Valgrind checks;
 - the reviewer reproduced these results on commit `6c75cf33` (470 CMake tests
   and 10 Autotools test groups) and confirmed the F-06 and F-17 through F-21
   remediation closed in review-package section 13;

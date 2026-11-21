@@ -50,4 +50,20 @@ endif()
 
 if(SECP256K1_ENABLE_MODULE_CONFEDERATION)
   add_example(confederation)
+
+  add_executable(confederation_lifecycle_example confederation_lifecycle.c)
+  target_include_directories(confederation_lifecycle_example PRIVATE
+    ${PROJECT_SOURCE_DIR}/include
+  )
+  get_directory_property(confederation_compile_definitions DIRECTORY ${PROJECT_SOURCE_DIR}/src COMPILE_DEFINITIONS)
+  target_compile_definitions(confederation_lifecycle_example PRIVATE VERIFY ${confederation_compile_definitions})
+  target_link_libraries(confederation_lifecycle_example
+    secp256k1_precomputed
+    secp256k1_asm
+    $<$<PLATFORM_ID:Windows>:bcrypt>
+  )
+  add_test(NAME secp256k1.example.confederation_lifecycle COMMAND confederation_lifecycle_example)
+  set_tests_properties(secp256k1.example.confederation_lifecycle PROPERTIES
+    LABELS secp256k1_example
+  )
 endif()

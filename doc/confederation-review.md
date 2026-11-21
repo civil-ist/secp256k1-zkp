@@ -269,11 +269,12 @@ unsuitable for protecting value.
 The implementation now includes the initial nested DKG, Option A signing and
 tweaks, inner enrollment and repair, group-local refresh, full-masked outer
 enrollment, general nested resharing, and a high-level DKG/signing orchestration
-API with an example, benchmark, and parser fuzz harness. A separate integration
+API with public and internal lifecycle examples, a benchmark, and a parser fuzz
+harness. A separate integration
 test creates three ChillDKG groups and verifies an all-of-three Prefractal
 signature with no plain cosigner. Public DKG artifacts
 match the independent Python model byte-for-byte, lifecycle tests exercise
-threshold changes and group removal, and all 504 CMake tests and 12 Autotools
+threshold changes and group removal, and all 505 CMake tests and 13 Autotools
 test groups pass, together with sanitizer and Valgrind checks.
 
 These are implementation results, not review decisions. No independent

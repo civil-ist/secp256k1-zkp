@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 #### Added
- - Experimental `confederation` module for nested threshold key generation and signing, including inner enrollment and repair, group refresh, full-masked outer enrollment, and general nested resharing. Includes high-level DKG/signing orchestration APIs, an A/B example with C offline, independent reference vectors, a coalition regression model, parser fuzzing, and benchmarks. The new protocol implementation remains unreviewed and is not suitable for production use.
+ - Experimental `confederation` module for nested threshold key generation and signing, including inner enrollment and repair, group refresh, full-masked outer enrollment, and general nested resharing. Includes high-level DKG/signing orchestration APIs, A/B signing with C offline, public and internal lifecycle examples, independent reference vectors, a coalition regression model, parser fuzzing, and benchmarks. The new protocol implementation remains unreviewed and is not suitable for production use.
 
 ## [0.7.1] - 2026-01-26
 

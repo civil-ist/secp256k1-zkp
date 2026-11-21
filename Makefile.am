@@ -265,6 +265,12 @@ if BUILD_WINDOWS
 confederation_example_LDFLAGS += -lbcrypt
 endif
 TESTS += confederation_example
+noinst_PROGRAMS += confederation_lifecycle_example
+confederation_lifecycle_example_SOURCES = examples/confederation_lifecycle.c
+confederation_lifecycle_example_CPPFLAGS = $(SECP_CONFIG_DEFINES) $(TEST_DEFINES) -DVERIFY
+confederation_lifecycle_example_LDADD = $(COMMON_LIB) $(PRECOMPUTED_LIB)
+confederation_lifecycle_example_LDFLAGS = -static
+TESTS += confederation_lifecycle_example
 endif
 if ENABLE_MODULE_CHILLDKG
 noinst_PROGRAMS += chilldkg_example

@@ -1695,6 +1695,16 @@ epoch state that must be bound into the session:
 
 ## 12. Implementation assessment and recommended protocol suite
 
+The experimental `confederation` module implements the nested joint-Feldman DKG,
+Option A signing, inner enrollment and repair, group-local refresh, full-masked
+outer enrollment, and general nested resharing described here. Its public
+one-process API covers DKG and signing; lifecycle round steps remain internal
+and have a separate internal example target. Operation 7 full nested zero-secret
+refresh and triangular masking remain unimplemented. The exact API, examples,
+verification coverage, and release-blocking review limitations are documented
+in `src/modules/confederation/confederation.md` and
+`src/modules/confederation/security.md`.
+
 A practical design can be divided into three lifecycle mechanisms:
 
 1. **Inner enrollment and repair.** Reuse the existing reduced FROST enrollment

@@ -78,8 +78,10 @@ Expected assumptions include:
 - agreement on the roster/policy descriptor before DKG;
 - operation-specific authorization and recipient acknowledgment before state
   activation;
-- secure erasure of superseded shares, dealer seeds, nonces, and recovery
-  packages;
+- secure erasure of superseded shares, dealer seeds, nonces, host secrets, and
+  recovery packages;
+- application serialization of masked proposals before any delta is sent,
+  including proposals from disjoint helper coalitions;
 - no authorized coalition in any single epoch for proactive-security claims.
 
 The protocol does not provide canonical consensus. Conflicting authorized
@@ -198,8 +200,10 @@ data. General resharing therefore requires fresh host keys for every remaining
 role; no earlier healing is claimed. Recorded traffic and host-secret exposure
 must be included in the compromise model and retention policy.
 
-This claim requires overlap-aware access analysis, the abort-disclosure rules,
-secure erasure after installation, and correct version transitions. It does not
+This claim requires overlap-aware access analysis of every attempted roster in
+the current outer epoch, application serialization of masked proposals before
+any delta is sent, the abort-disclosure rules, secure erasure after
+installation, and correct version transitions. It does not
 revoke a coalition that was authorized in any earlier state. Once `x` is
 compromised, the only safe response is a new DKG and a new supergroup public
 key.

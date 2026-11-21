@@ -193,7 +193,7 @@ static int secp256k1_confederation_roles_cover_all(const secp256k1_confederation
     return 1;
 }
 
-static int secp256k1_confederation_roles_are_authorized(const secp256k1_confederation_rpd_internal *rpd, const secp256k1_confederation_role_id *roles, uint32_t count) {
+static int secp256k1_confederation_roles_are_authorized(const secp256k1_confederation_rpd_internal *rpd, const secp256k1_confederation_role_id *roles, uint32_t count, int require_complete_groups) {
     uint32_t counts[SECP256K1_CONFEDERATION_MAX_GROUPS] = {0};
     uint32_t i;
     uint32_t groups = 0;
@@ -204,6 +204,9 @@ static int secp256k1_confederation_roles_are_authorized(const secp256k1_confeder
         counts[roles[i].group_id]++;
     }
     for (i = 0; i < rpd->n_groups; i++) {
+        if (require_complete_groups && counts[i] > 0 && counts[i] < rpd->groups[i].threshold) {
+            return 0;
+        }
         if (counts[i] >= rpd->groups[i].threshold) {
             groups++;
         }
@@ -407,6 +410,20 @@ static int secp256k1_confederation_rebuild_rpd_continuity(const secp256k1_confed
         && secp256k1_confederation_rpd_policy_equal(old_rpd, new_rpd);
 }
 
+static int secp256k1_confederation_rpd_host_keys_are_fresh(const secp256k1_confederation_rpd_internal *old_rpd, const secp256k1_confederation_rpd_internal *new_rpd) {
+    uint32_t i, j;
+    uint32_t old_count = secp256k1_confederation_rpd_role_count(old_rpd);
+    uint32_t new_count = secp256k1_confederation_rpd_role_count(new_rpd);
+    for (i = 0; i < new_count; i++) {
+        for (j = 0; j < old_count; j++) {
+            if (secp256k1_memcmp_var(new_rpd->roles[i].host_pubkey + 1, old_rpd->roles[j].host_pubkey + 1, 32) == 0) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
 static int secp256k1_confederation_transition_continuity_valid(const secp256k1_confederation_transition_internal *t, const secp256k1_confederation_rpd_internal *old_rpd, const secp256k1_confederation_ksd_internal *old_ksd, const secp256k1_confederation_rpd_internal *new_rpd, const secp256k1_confederation_ksd_internal *new_ksd) {
     uint32_t i;
     uint32_t target = t->recipient_count != 0 ? t->recipients[0].group_id : SECP256K1_CONFEDERATION_MAX_GROUPS;
@@ -442,7 +459,7 @@ static int secp256k1_confederation_transition_continuity_valid(const secp256k1_c
             && secp256k1_confederation_group_update_ksd_continuity(old_rpd, old_ksd, new_rpd, new_ksd, target);
     }
     if (t->operation == 6) {
-        return 1;
+        return secp256k1_confederation_rpd_host_keys_are_fresh(old_rpd, new_rpd);
     }
     if (t->operation == 7) {
         return secp256k1_confederation_rpd_roster_equal(old_rpd, new_rpd);
@@ -586,11 +603,11 @@ static int secp256k1_confederation_transition_evidence_valid(const secp256k1_con
                 }
             }
         }
-        return secp256k1_confederation_roles_are_authorized(old_rpd, t->helpers, t->helper_count)
+        return secp256k1_confederation_roles_are_authorized(old_rpd, t->helpers, t->helper_count, t->operation != 7)
             && secp256k1_confederation_roles_cover_group(new_rpd, target, t->recipients, t->recipient_count);
     }
     if (t->operation == 6 || t->operation == 7) {
-        return secp256k1_confederation_roles_are_authorized(old_rpd, t->helpers, t->helper_count)
+        return secp256k1_confederation_roles_are_authorized(old_rpd, t->helpers, t->helper_count, t->operation != 7)
             && secp256k1_confederation_roles_cover_all(new_rpd, t->recipients, t->recipient_count);
     }
     return 0;

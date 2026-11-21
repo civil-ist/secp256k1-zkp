@@ -10,10 +10,11 @@ independent review.** The
 protocol candidate in
 `doc/confederation-protocol.md` and this claims document are research artifacts.
 The C implementation contains build scaffolding, descriptors, transitions,
-access analysis, opaque shares, recovery envelopes, and the initial DKG
-ceremony. The Phase 2 DKG code has not been independently reviewed. Signing,
-enrollment, refresh, and resharing remain unimplemented; there is no audited
-security proof and no production readiness claim.
+access analysis, opaque shares, recovery envelopes, the initial DKG ceremony,
+and Option A signing with session tweaks. The Phase 2 DKG and Phase 3 signing
+code has not been independently reviewed. Enrollment, refresh, and resharing
+remain unimplemented; there is no audited security proof and no production
+readiness claim.
 
 An implementation review of the M1 code at commit `c0a54e3b` is recorded in
 `doc/confederation-review.md` section 8. Its decision was **changes required**.
@@ -289,6 +290,13 @@ The following candidate evidence has been generated:
   example integration remain pending;
 - all 486 CMake tests and all 10 Autotools test groups passed on the Phase 2
   tree, including both verified and no-verify confederation runs;
+- the Phase 3 tests cover canonical D_sign and tweak derivation, live FROST
+  nonce generation, one-confirmation enforcement, complete certificate
+  requirements at member/group/outer aggregation, exact A-and-B member and
+  group partials and final BIP340 signature, identity and repeated tweaks, odd
+  final keys, consumed nonces, malformed sessions, and insufficient coalitions;
+- all 492 CMake tests and all 10 Autotools test groups passed on the Phase 3
+  tree, including ASan/UBSan and MemorySanitizer confederation runs;
 - the reviewer reproduced these results on commit `6c75cf33` (470 CMake tests
   and 10 Autotools test groups) and confirmed the F-06 and F-17 through F-21
   remediation closed in review-package section 13;

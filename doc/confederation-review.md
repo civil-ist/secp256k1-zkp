@@ -1,10 +1,11 @@
 # Confederation independent review package
 
-**Status: a reviewer is assigned and all five M0 scopes have a decision.
-Four are accepted with limitations. Remediation for full masking and its
-related channel, transition, lifecycle, and model findings is recorded in
-section 16 and awaits reviewer confirmation, so M0 has not exited. F-22, F-23,
-and F-29 are closed. No signed sign-off has been recorded.**
+**Status: a reviewer is assigned and all five M0 scopes have a decision
+(section 17, 2026-11-21, commit `4b61922a`). Four are accepted with
+limitations: the initial DKG, the confidential channel, Option A signing, and
+transitions and recovery. Full masking still requires changes (F-31, High,
+closed in part; F-34, Medium, closed in part), so M0 has not exited. F-26,
+F-27, F-32, and F-33 are closed. No signed sign-off has been recorded.**
 This document is an intake
 and acceptance record
 for the gates in `src/modules/confederation/security.md`. Blank, unchecked, or
@@ -12,7 +13,8 @@ for the gates in `src/modules/confederation/security.md`. Blank, unchecked, or
 
 ## 1. Review baseline and decision rule
 
-The reviewed baseline is commit `4a73caa6` for section 15. Section 13 used
+The reviewed baseline is commit `4b61922a` for section 17. Section 15 used
+`4a73caa6`, section 13 used
 `6c75cf33` and section 10 used
 `1bc51f05`. The section 8 review used `c0a54e3b`, which differs from the earlier
 candidate baseline `74ab3ad3` only in documentation; the C module is unchanged
@@ -41,11 +43,11 @@ list enforceable limitations in the referenced report and in `security.md`.
 
 | Scope | Normative material | Required decision focus | Decision |
 | --- | --- | --- | --- |
-| Initial DKG | `confederation-protocol.md` section 7 | Malicious dealers, rogue keys, Feldman relations, transcript agreement, abort and blame | **Accepted with limitations** (section 15, 2026-11-21): F-31, F-33, F-30. Was "changes required" in section 13 |
-| Confidential channel | Protocol section 6 | ECDH context binding, self-pads, domain separation, aggregation and investigation | **Accepted with limitations** (section 13, renewed in section 15, 2026-11-21): F-27, F-28 |
+| Initial DKG | `confederation-protocol.md` section 7 | Malicious dealers, rogue keys, Feldman relations, transcript agreement, abort and blame | **Accepted with limitations** (section 15, renewed in section 17, 2026-11-21): F-35, F-30 |
+| Confidential channel | Protocol section 6 | ECDH context binding, self-pads, domain separation, aggregation and investigation | **Accepted with limitations** (section 13, renewed in section 17, 2026-11-21): F-35, F-28 |
 | Option A signing | Protocol section 8 | Global binding transcript, confirmation, nonces, concurrency, parity, Lagrange products and verification | **Accepted with limitations** (section 13, 2026-11-21; unchanged in section 15): F-24, F-25 |
-| Full masking | Protocol sections 11 and 12 | Delta privacy, overlap, commitments, malicious helpers and transition composition | **Changes required** (section 15, 2026-11-21): F-26 and F-31 closed in part, F-34 |
-| Transitions and recovery | Protocol sections 3, 4 and 13 | Authorization, epochs, conflicting certificates, rebind, rollback and RecoveryPackage cryptography | **Accepted with limitations** (section 10, 2026-11-21; renewed in section 15 at `4a73caa6`): F-32. The release owner accepted the section 10 decision, and the reviewer's independence for it, on 2026-11-21 (section 11.1) |
+| Full masking | Protocol sections 11 and 12 | Delta privacy, overlap, commitments, malicious helpers and transition composition | **Changes required** (section 17, 2026-11-21): F-31 and F-34, both closed in part |
+| Transitions and recovery | Protocol sections 3, 4 and 13 | Authorization, epochs, conflicting certificates, rebind, rollback and RecoveryPackage cryptography | **Accepted with limitations** (section 10, 2026-11-21; renewed in section 17 at `4b61922a`). The release owner accepted the section 10 decision, and the reviewer's independence for it, on 2026-11-21 (section 11.1) |
 
 The original unmasked enrollment construction is insecure test-only control
 material. Acceptance must explicitly confirm that it is excluded from every
@@ -214,22 +216,25 @@ marking M0 complete. Completed records:
 - [Section 12](#12-re-review-remediation-record): protocol-owner remediation
   for F-06 and F-17 through F-21, with the reviewer's closure column filled in
   on 2026-11-21. This is not a review decision.
-- [Section 14](#14-initial-dkg-and-masking-remediation-record):
-  protocol-owner remediation for the two scopes requiring changes and their
-  related findings, with the reviewer's closure column filled in on
-  2026-11-21. This is not a review decision.
-- [Section 16](#16-full-masking-remediation-record-reviewer-closure-pending):
-  protocol-owner remediation for full masking and related findings. This is not
-  a revised review decision.
-- [Section 15](#15-re-review-of-the-dkg-and-masking-remediation-2026-11-21):
-  re-review of that remediation, 2026-11-21. Initial DKG: accepted with
-  limitations. Full masking: changes required. The other three scopes stay
-  accepted with limitations. M0 has not exited.
 - [Section 13](#13-m0-protocol-review-and-closure-of-the-section-10-findings-2026-11-21):
   review of the four remaining M0 scopes and closure of the section 10
   findings, 2026-11-21. Initial DKG and full masking: changes required.
   Confidential channel, Option A signing, and transitions and recovery:
-  accepted with limitations. M0 has not exited.
+  accepted with limitations. Superseded by sections 15 and 17.
+- [Section 14](#14-initial-dkg-and-masking-remediation-record):
+  protocol-owner remediation for the two scopes requiring changes and their
+  related findings, with the reviewer's closure column filled in on
+  2026-11-21. This is not a review decision.
+- [Section 15](#15-re-review-of-the-dkg-and-masking-remediation-2026-11-21):
+  re-review of that remediation, 2026-11-21. Initial DKG: accepted with
+  limitations. Full masking: changes required. The other three scopes stay
+  accepted with limitations.
+- [Section 16](#16-full-masking-remediation-record): protocol-owner
+  remediation for full masking and related findings, with the reviewer's
+  closure column filled in on 2026-11-21. This is not a review decision.
+- [Section 17](#17-re-review-of-the-full-masking-remediation-2026-11-21):
+  re-review of that remediation, 2026-11-21. Full masking: changes required.
+  The other four scopes stay accepted with limitations. M0 has not exited.
 
 ## 7. Later implementation reviews
 
@@ -2223,7 +2228,7 @@ Date: 2026-11-21
 ```
 
 
-## 16. Full-masking remediation record (reviewer closure pending)
+## 16. Full-masking remediation record
 
 The protocol owner records the following changes for the remaining full-masking
 scope and its related channel, transition, lifecycle, and model findings. These
@@ -2232,13 +2237,13 @@ before its C protocol implementation begins.
 
 | Finding | Remediation | Executable evidence | Reviewer closure |
 | --- | --- | --- | --- |
-| F-26 | Helpers now reject noncanonical or unknown roles, any included group below threshold, too few groups, invalid targets or coordinates, and successors that violate continuity. Public interpolation must match the target group commitment or X before any delta. The C helper predicate rejects partial extra groups for operations 4 to 6. | Python performs real weighted interpolation and rejects the A1/A2/B1/B2/C1 attack array. C rejects the corresponding malformed helper certificate. | Pending |
-| F-27 | Delta/deal contexts explicitly use an absent new-KSD hash, zero no-target epochs, exact role/key order, and single-use-seed nonce and coefficient derivation. Dealing records bind the matrix, nonconstant commitments, and evaluation hashes. Privacy is conditioned on an unauthorized coalition when one helper is outside it. | Python uses the exact context for real encrypted enrollment and reshare evaluations and verifies dealing hashes and signatures. | Pending |
-| F-30 | The reference model now implements the revised DKG and masking sections, including recipient-only broadcast verification, an affected 2-of-2 by 2-of-2 configuration, dealer/coordinator investigation faults, actual weighted rows, encrypted dealing, fresh host rotation, and reshare polynomials. | DKG substitution is rejected in both configurations; coordinator and dealer investigation cases are distinguished; enrollment, reshare, malformed-helper, and parallel-session controls pass. | Pending |
-| F-31 | DKG aborts are separated from operations 4 to 6. Acknowledged DKG shares are never erased because of timeout or another genesis, and post-acknowledgment retries require a different RPD. Masked retries preserve the new RPD/target, while helpers durably refuse competing open or disclosed attempts. Applications serialize proposals and analyze every attempted roster. | The executable proposal ledger accepts an identical attempt and rejects a different successor before dealing. | Pending |
-| F-32 | Protocol 4.3 and the C validator require every new reshare host x-coordinate to differ from every old-RPD host key. Old host secrets are included in erasure requirements. | Reshare fixtures use fresh keys with old-helper/new-recipient signatures; an unchanged-host certificate is rejected. | Pending |
-| F-33 | Session-seed checks occur at session start, one live DKG per RPD is allowed before acknowledgment, fault codes are assigned, investigation hashes are verified, RecoveryPackages wait for a validated transition hash, dealer secrets are erased after record submission, and each helper is limited to one record per parameter hash. | Recipient parsing, own-record comparison, investigation, and constant-time tests pass. | Pending |
-| F-34 | Every continuing role has an old-key-signed/new-key-proven HostRotationRecord bound to the old RPD, old/new roles, new host key, and session. Records are included in the reshare parameter hash and checked against the entity map and each helper's own entry. | Python verifies all rotation records and rejects a substituted new host key. C enforces fresh host x-coordinates. | Pending |
+| F-26 | Helpers now reject noncanonical or unknown roles, any included group below threshold, too few groups, invalid targets or coordinates, and successors that violate continuity. Public interpolation must match the target group commitment or X before any delta. The C helper predicate rejects partial extra groups for operations 4 to 6. | Python performs real weighted interpolation and rejects the A1/A2/B1/B2/C1 attack array. C rejects the corresponding malformed helper certificate. | Closed (17.3) |
+| F-27 | Delta/deal contexts explicitly use an absent new-KSD hash, zero no-target epochs, exact role/key order, and single-use-seed nonce and coefficient derivation. Dealing records bind the matrix, nonconstant commitments, and evaluation hashes. Privacy is conditioned on an unauthorized coalition when one helper is outside it. | Python uses the exact context for real encrypted enrollment and reshare evaluations and verifies dealing hashes and signatures. | Closed (17.3); wording left over is F-35 |
+| F-30 | The reference model now implements the revised DKG and masking sections, including recipient-only broadcast verification, an affected 2-of-2 by 2-of-2 configuration, dealer/coordinator investigation faults, actual weighted rows, encrypted dealing, fresh host rotation, and reshare polynomials. | DKG substitution is rejected in both configurations; coordinator and dealer investigation cases are distinguished; enrollment, reshare, malformed-helper, and parallel-session controls pass. | Closed in part (17.4) |
+| F-31 | DKG aborts are separated from operations 4 to 6. Acknowledged DKG shares are never erased because of timeout or another genesis, and post-acknowledgment retries require a different RPD. Masked retries preserve the new RPD/target, while helpers durably refuse competing open or disclosed attempts. Applications serialize proposals and analyze every attempted roster. | The executable proposal ledger accepts an identical attempt and rejects a different successor before dealing. | **Closed in part** (17.4) |
+| F-32 | Protocol 4.3 and the C validator require every new reshare host x-coordinate to differ from every old-RPD host key. Old host secrets are included in erasure requirements. | Reshare fixtures use fresh keys with old-helper/new-recipient signatures; an unchanged-host certificate is rejected. | Closed (17.3) |
+| F-33 | Session-seed checks occur at session start, one live DKG per RPD is allowed before acknowledgment, fault codes are assigned, investigation hashes are verified, RecoveryPackages wait for a validated transition hash, dealer secrets are erased after record submission, and each helper is limited to one record per parameter hash. | Recipient parsing, own-record comparison, investigation, and constant-time tests pass. | Closed (17.3); wording left over is F-35 |
+| F-34 | Every continuing role has an old-key-signed/new-key-proven HostRotationRecord bound to the old RPD, old/new roles, new host key, and session. Records are included in the reshare parameter hash and checked against the entity map and each helper's own entry. | Python verifies all rotation records and rejects a substituted new host key. C enforces fresh host x-coordinates. | Closed in part (17.4) |
 
 Verification after these changes:
 
@@ -2248,5 +2253,313 @@ Verification after these changes:
   transition, recovery, and BIP340 checks, with deterministic output.
 - All 4,096 honest-but-curious coalition cases still pass.
 
-Reviewer confirmation is pending for every row. These changes do not constitute
-M0 acceptance and do not authorize Phase 2 protocol code.
+The reviewer filled in the last column on 2026-11-21; the reasons are in
+section 17. These changes do not constitute M0 acceptance and do not authorize
+Phase 2 protocol code.
+
+## 17. Re-review of the full-masking remediation, 2026-11-21
+
+### 17.1 Reviewer, scope, and method
+
+- **Reviewer:** Claude (Claude Fable 5.2, an AI model made by Anthropic), the
+  same reviewer as sections 8, 10, 13, and 15, assigned by the release owner,
+  Kgothatso Ngako.
+- **Reviewed commit:** `4b61922a`, protocol version 1.
+- **Scope:** every change since `a2e6443d`: protocol sections 1, 2.2, 4.3, 5,
+  6.2, 7, 11, 12, and 14; `security.md` sections 1 and 3.4; the two changes to
+  the M1 validator and their tests; and the rewritten reference model.
+- **Not changed and not re-reviewed:** protocol section 8. F-24 and F-25 stay
+  open.
+
+**Independence relationship.** Unchanged from sections 8.1, 10.1, and 11.2.
+
+**Method.** The reviewer re-read the changed sections in full and read the
+validator diff line by line. Two further read-only passes were made by
+separate instances of the same model before any decision was taken: one on
+sections 11, 12, and 14 and the validator, and one comparing the reference
+model with the text rule by rule. Their reports were treated as leads and
+re-derived before use. The reviewer's own read had found the missing reshare
+exit in 17.4. The cross-session case under F-31 came from the masking pass and
+was checked by hand. No proof was attempted, no test programs were written,
+and no file under review was changed.
+
+### 17.2 Evidence reproduced
+
+| Check | Result at `4b61922a` |
+| --- | --- |
+| Regenerate vectors and coalition report, then `git diff --exit-code` | Pass, no drift; 4,096 coalitions with no full-masking violation; 256 `learns_x` violations in the unmasked control |
+| CMake experimental build | Builds with no compiler warnings |
+| `ctest` | 470 of 470 pass |
+| `tests --target=confederation`, `noverify_tests --target=confederation` | Pass |
+| Autotools `make check` with the implementation-plan flags | 10 of 10 test groups pass, no compiler warnings |
+| Default build | Exports 0 confederation symbols; the experimental build exports the 26 declared functions |
+| AddressSanitizer and UBSan, confederation target | Pass, no reports |
+| Valgrind memcheck and `ctime_tests` | Pass, 0 errors |
+| MemorySanitizer, `noverify_tests --target=confederation` | Pass, all 12 confederation tests |
+
+### 17.3 Closure of the section 15 findings
+
+| ID | Status | Basis |
+| --- | --- | --- |
+| F-26 | Closed | Protocol 11.1 (lines 978-997) lists what a helper checks before it signs: the array's shape, with a group below its threshold "forbidden, not merely ignored"; the target and its coordinate; continuity of the successor; and the public interpolation of the helpers' public shares against `Y_h` or `X`. The last check fixes the dealt total, so no array that passes can make the masked sum differ from `y_h` or `x`. The validator rejects partial groups for operations 4 to 6 (`transition_impl.h:196-215`, `:606`, `:610`), with a negative test |
+| F-27 | Closed | The new KSD hash is absent for delta and deal channels, counters are zero where there is no single target, field order and `role_id` encoding are fixed, nonce and coefficients come from one single-use seed (6.2), the dealing record binds the matrix and the evaluation hashes, recipients verify the proposal and confirmations (11.3), and the privacy sentence has its condition. Wording left over is in F-35 |
+| F-30 | Closed in part | The model now implements the revised pad context, a recipient that works from the broadcast alone with recipient-side pads and the own-record comparison, and the masking algebra with real weights, rows, the public interpolation check, dealing, and rotation records. What it still lacks is in 17.4 |
+| F-31 | **Closed in part** | The DKG part is closed: rules are split by operation, an acknowledged share is never erased, and one genesis does not supersede another (7.6, 14). For masked operations a single session is covered, but the record that blocks a second attempt is keyed to the wrong thing, and there is no exit. See 17.4 |
+| F-32 | Closed | Protocol 4.3 states the fresh-host-key rule, the validator enforces it for operation 6 (`transition_impl.h:413-425`, `:461-463`), an unchanged-key certificate is rejected by test, and old host secrets are in the erasure lists. The rotation-record half of the rule cannot be checked from a certificate (F-35) |
+| F-33 | Closed | The seed is checked at session start with one live DKG per RPD (7.1), failures in 7.4 have fault codes and never blame the dealer for a bad signature, the investigation hash is verified and names the dealer (7.5), the RecoveryPackage waits for a validated transition hash, and dealer secrets are erased once the record is sent. Wording left over is in F-35 |
+| F-34 | Closed in part | A rotation record signed by the old key and proven by the new key is defined and bound into the reshare parameter hash (12, lines 1148-1186). The checks that tie it to the new RPD are not written. See 17.4 |
+| F-24, F-25 | Open | Not addressed |
+
+### 17.4 Open and new findings
+
+| ID | Severity | Scope | Summary |
+| --- | --- | --- | --- |
+| F-31, remaining part | High | Full masking | The record that blocks a second masked attempt lapses when any other operation installs, and there is no exit from a disclosed attempt |
+| F-34, remaining part | Medium | Full masking | The checks that tie a rotation record to the new RPD are not written |
+| F-30, remaining part | Medium | All | Sections 11 and 12 are modelled from the sender's side only, and several controls do not test what section 16 says |
+| F-35 | Low | All | Wording and definitions left over in sections 4, 6.2, 7, 11, 12, and 14 |
+| F-24, F-25 | Medium, Low | Option A signing | Unchanged from section 13 |
+
+**F-31, remaining part. The record that blocks a second masked attempt lapses
+when any other operation installs, and there is no exit from a disclosed
+attempt.** Protocol 14 (lines 1349-1374), 11.1 (1018-1023), and 5 (370-373).
+
+- *The record is keyed to the predecessor pair.* Section 14 has each helper
+  record open or disclosed attempts "per predecessor RPD/KSD pair". A
+  disclosed outer share stays valid for the whole outer epoch, as section 5
+  says. An admin enrollment or a group refresh installs a new RPD/KSD pair and
+  leaves the outer polynomial unchanged, and nothing forbids one while a
+  masked attempt is open or disclosed. After it, the helpers' records no
+  longer match and they sign a rebuild with a different target. Take five
+  groups with `T` equal to 3 and a coalition that holds group 1. It has group
+  4 rebuilt to its own roster by groups 2, 3, and 5 and withholds one
+  acknowledgment. Its own quorum then enrolls an admin in group 1, which needs
+  only that group. From the new state it has group 5 rebuilt to its roster by
+  groups 2, 3, and 4. It now holds three outer shares and the secret. Each
+  proposed successor gave it two groups, which is not authorized, and the
+  helpers in groups 2 and 3 took part both times with every mandatory check
+  passing. The access analysis of section 5 would count the first roster, but
+  it is not one of the helper's checks.
+- *Disjoint helper sets.* Two rebuilds by helper sets that share no member are
+  stopped only by "the application serializes all masked proposals". That is
+  now a stated assumption in `security.md` section 1. The text names no
+  party, other than the untrusted coordinator, that does the serializing, and
+  nothing a helper can verify shows that a proposal was serialized.
+- *No exit, and the remedy is forbidden.* After any evaluation is released,
+  only a retry with the identical new RPD hash is allowed, and helpers refuse
+  any other successor while an attempt is open or disclosed. A general reshare
+  is such a successor, yet sections 11 and 12 and `security.md` 3.4 name it as
+  the only remedy for a disclosed outer share. A certificate needs every new
+  admin's acknowledgment, so one admin who never acknowledges freezes every
+  later enrollment, rebuild, and reshare. "Open" has no end: a helper that
+  signed one proposal the coordinator then dropped is locked as well. The
+  restriction on repeated reshares protects nothing, because each attempt
+  deals `x` on fresh, independent polynomials.
+
+*Fix.* Key the helper's record to the outer polynomial, by `outer_epoch` and
+`X` or the hash of the outer commitments, and keep it until a reshare
+installs. State that operations 1 to 3 never clear it. Give a helper explicit
+states: signed, confirmed, dealt, abandoned. A helper may abandon before it
+deals, which is safe because every other helper's masked sum is then still
+hidden by a delta only that helper knows. Once it has dealt, the attempt is
+disclosed for the outer epoch. After a disclosed enrollment or rebuild, allow
+a retry with the same target and roster, or a general reshare. After a
+disclosed reshare, allow any reshare. Make the section 5 analysis over
+attempted rosters a mandatory helper check, not only an application duty. For
+disjoint helper sets, either name a serializer that is distinct from the
+coordinator and bind its signed slot into the parameter hash, or require
+proposal countersignatures from enough groups and roles that any two
+countersigning sets share an authorized set.
+
+**F-34, remaining part. The checks that tie a rotation record to the new RPD
+are not written.** Protocol 12 (lines 1145-1186).
+
+- No sentence requires a record's `new_host_pubkey` to equal the host key of
+  `new_role_id` in the new RPD. Helpers verify the two signatures and their
+  own entry. The reference model makes the comparison; the text does not.
+- No rule says that a new role whose `entity_id` occurs in the old RPD must
+  have a record. A coordinator can leave out a continuing role's record and
+  add a role with that entity's label and its own key, and only the helper's
+  policy stands in the way.
+- "Continuing" and "remaining" are not defined, and "remaining" means two
+  different sets in sections 4.2 and 12. Distinct role IDs across records, an
+  entity with several roles, and comparison of the record's RPD hash and
+  session with the proposal's are not stated.
+- A rotation signed by the old key cannot help a role whose old key is the
+  exposed one: whoever holds that secret can sign a record for a key of its
+  own. Healing holds for keys that were not exposed, or with re-attestation
+  outside the protocol. `security.md` 3.4 should say so.
+
+*Fix.* List the helper's checks: the record's old RPD hash and session equal
+the proposal's; the old role exists; each old and each new role appears at
+most once; the two entity IDs are equal; the new key equals the new RPD's
+entry; every new role without a record has an entity ID absent from the old
+RPD; and every old role without a record is absent from the new RPD by
+entity.
+
+**F-30, remaining part. Sections 11 and 12 are modelled from the sender's side
+only, and several controls do not test what section 16 says.**
+`tools/test_vectors_confederation_generate.py`.
+
+- Deltas are plain scalars: the delta channels are never used. There is no
+  helper or new-admin function that works from public messages and its own
+  secrets, decryption reuses the sender's pad, and the per-dealer checks of
+  11.3 are absent. Rebuild is one predicate.
+- The altered-matrix, split-helper, and unapproved-roster controls show that a
+  signature over one hash does not verify for another, on a matrix of random
+  scalars. No protocol check is involved.
+- The parallel-session control is a dictionary lookup whose result is never
+  asserted and which neither masking flow consults. Section 16 says an
+  identical attempt is accepted and a different successor rejected before
+  dealing; neither is exercised.
+- The rotation control alters the record only. It is rejected by the equality
+  test against the new RPD before any signature is checked, so removing either
+  signature check changes nothing.
+- The substituted DKG broadcast is hashed and never given to the recipient
+  function, so the own-record comparison has no negative test. The second
+  configuration runs the same control; its outcome does not depend on the
+  configuration.
+- The investigation hash of 7.5 is never computed. The exported fault names a
+  dealer index together with the type "coordinator".
+- All result flags but one are constants, and all checks are `assert`
+  statements.
+- `security.md:277` and `:350` disagree on whether the model implements the
+  revised sections.
+
+The other items of F-30 in section 13 are unchanged, including that protocol
+sections 9 and 10 belong to no M0 scope.
+
+**F-35. Wording and definitions left over.**
+
+- Protocol 6.2: item 2 makes both old hashes absent for the DKG, and the
+  paragraph below makes `old_rpd_hash` the current RPD hash. The model follows
+  the paragraph. "Both descriptor pairs ... mandatory" contradicts item 3.
+  The dealer-seed rule gives no labels or layout and does not cover delta
+  plaintexts or the delta-channel nonce, and the seed itself is in no erasure
+  list. The sender's nonce for the delta and deal channels is under no
+  signature. "Self-recipient" is undefined across two configurations.
+- Protocol 4.2 and 4.3: the certificate has no field for rotation records or
+  the parameter hash, so the rotation rule in 4.3 cannot be checked by anyone
+  who validates a certificate. Sections 11 and 12 do not say what a helper
+  checks before its authorization signature, and the new KSD's session
+  identifier for operations 4 to 6 is not defined. Certificate field 9 is
+  still called `transcript_hash`.
+- Protocol 7: "recovery pre-commitment data" is undefined, the list of what a
+  pending role stores does not include the broadcast it needs to recompute the
+  KSD, and section 14 gives a pending genesis no disposition when another is
+  installed first. Section 7.2 still says "choose random" with no reference to
+  the dealer seed.
+- Protocol 11 and 12: section 12 does not restate that the 11.1 checks, the
+  one-record rule, the 11.3 recipient checks, and the privacy condition apply
+  to a reshare. A newly enrolled admin has no "installed state" from which to
+  take the old RPD and KSD. The encodings of rows, matrices, and hash arrays
+  have no stated count rule, and the reshare dealing hash has no formula.
+- `transition_impl.h:606` passes `t->operation != 7` in a branch where the
+  operation is 4 or 5. It is always true and should be a literal.
+
+### 17.5 Decisions
+
+The rule of section 13.5 is applied unchanged.
+
+| Scope | Section 15 | Now |
+| --- | --- | --- |
+| Initial DKG | Accepted with limitations | Accepted with limitations, renewed (F-35, F-30) |
+| Confidential channel | Accepted with limitations | Accepted with limitations, renewed (F-35, F-28) |
+| Option A signing | Accepted with limitations | Accepted with limitations, unchanged (F-24, F-25) |
+| Full masking | Changes required | **Changes required** (F-31, F-34) |
+| Transitions and recovery | Accepted with limitations | Accepted with limitations, renewed at `4b61922a` |
+
+A single masked session is now sound. No proposal that passes the checks of
+11.1 can make the dealt total differ from `y_h` or `x`, and no leak was found
+within one session for a coalition that is unauthorized in both
+configurations. Full masking is still not accepted because of what happens
+across sessions: a helper can follow every mandatory rule and still take part
+in two rebuilds that give one coalition the supergroup secret, and a disclosed
+attempt can be neither completed nor remedied if one new admin stays silent.
+M0 therefore cannot exit.
+
+### 17.6 Revised answers to the section 4 questions
+
+3. **Pad context.** Yes for every channel, apart from the contradiction on the
+   DKG fields recorded in F-35.
+6. **Full masking.** Yes within one session, against a malicious coordinator
+   as well, by the argument in 13.4 together with the 11.1 checks. No across
+   sessions, as written (F-31).
+
+The other answers are unchanged from sections 13.6 and 15.6.
+
+### 17.7 Limitations
+
+This list replaces the one in section 15.7.
+
+1. `transition_validate` checks who signed and that the successor is a change
+   protocol 4.3 permits for that operation. It does not decide whether a
+   permitted change is wanted, and it cannot choose between two valid
+   successors. For a reshare it checks that host keys are fresh, but it cannot
+   check rotation records.
+2. The library is stateless. The application must store the accepted
+   `(config_seq, RPD_hash, KSD_hash)`, check each certificate with
+   `transition_check_successor` and `transition_validate`, and quarantine a
+   second valid certificate that names a different successor of the same state.
+3. Opaque objects are specific to one build of the library, must come from the
+   module's parsers, and rely on the struct-access assumption documented in the
+   public header (F-14).
+4. Host-key uniqueness is by x-coordinate. It says nothing about distinct
+   people, entities, or group independence.
+5. RecoveryPackage encryption is a non-standard construction with no production
+   authenticated-encryption claim. `recovery_issue` cannot check that the
+   transition hash it is given belongs to a validated certificate.
+6. An implementation of the initial DKG must never erase a share or its
+   recovery data once the role has acknowledged, and must derive a dealer's
+   nonce and coefficients from one single-use seed. The wording in F-35 that
+   concerns sections 6.2 and 7 must be settled before DKG code is written.
+7. Outer enrollment, outer rebuild, and general resharing in protocol sections
+   11 and 12 must not be implemented or used until F-31 and F-34 are fixed and
+   re-reviewed.
+8. The reference vectors for masking and resharing must not be used to test
+   protocol code until the model has recipient-side functions for sections 11
+   and 12 (F-30).
+9. A signing implementation must keep each secret nonce in volatile memory
+   only, sign at most one confirmation per nonce state, release a partial only
+   under the hash it confirmed, and start every new attempt with a new session
+   identifier and new nonces (F-24). Each admin must recompute `Q` from the
+   installed key and the tweak sequence (F-25).
+10. Transport pads give confidentiality only. Every protocol that uses them
+    must authenticate senders and agree on the public data separately. A role
+    whose host secret was exposed is exposed in every epoch in which that key
+    was registered, and a rotation signed by an exposed key does not heal it
+    (F-28, F-34).
+11. Group refresh, outer enrollment, and outer rebuild do not change the outer
+    polynomial. A group share that was exposed stays exposed until a general
+    reshare, and rebuild does not revoke a replaced roster (F-29).
+12. Masked proposals must be serialized by a party the helpers trust. The
+    protocol does not provide that party (F-31).
+13. Signing security for the nested access structure has no proof, and no
+    unforgeability claim is made.
+14. These decisions are a reading of the specification and code by an AI
+    reviewer at one commit. No human cryptographer or second reviewer has
+    confirmed them.
+
+### 17.8 Sign-off records
+
+The records in section 15.8 stand with these changes. Every record now refers
+to commit `4b61922a` and to the limitations in section 17.7.
+
+```text
+Scope: Full masking (M0 row 4): protocol sections 11 and 12
+Reviewer name and organization: Claude (Claude Fable 5.2), AI model, Anthropic
+Independence relationship: AI reviewer assigned by the release owner; see 8.1,
+  10.1 and 11.2
+Reviewed commit and protocol version: 4b61922a, version 1
+Report or finding-record location: this document, sections 17.3 to 17.6
+Decision: changes required
+Limitations and required follow-up: fix the remaining parts of F-31 and F-34,
+  then re-review sections 11, 12 and 14
+Reviewer signature or authenticated approval reference: none; unsigned
+Date: 2026-11-21
+```
+
+The initial DKG, the confidential channel, Option A signing, and transitions
+and recovery remain accepted with limitations. Their required follow-up is
+F-35 and F-30 for the DKG and the channel, F-24 and F-25 for signing, and the
+remaining part of F-14 for the M1 code.

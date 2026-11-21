@@ -2,9 +2,9 @@
 
 **Status: M0 candidate artifacts and the remediated M1 implementation are
 complete, and the M1 remediation has been re-reviewed and accepted with
-limitations. All five M0 scopes now have a review decision; the initial DKG
-and full masking require changes, so M0's independent-review exit gate
-remains open.** The protocol candidate in
+limitations. All five M0 scopes have a review decision; full masking still
+requires changes, so M0's independent-review exit gate remains open.** The
+protocol candidate in
 `doc/confederation-protocol.md` and this claims document are research artifacts.
 The C implementation is limited to build scaffolding, descriptors, transitions,
 access analysis, opaque shares, and recovery envelopes. It contains no DKG,
@@ -21,22 +21,24 @@ in section 6.1 below. F-06 and the five Low findings from the re-review (F-17
 to F-21) were fixed and are confirmed closed in section 13 of that document.
 F-14 remains an accepted documented limitation.
 
-Section 13 also reviews the four remaining M0 scopes at commit `6c75cf33`. The
-confidential channel and Option A signing are **accepted with limitations**,
-and the transitions and recovery decision is renewed. The initial DKG and full
-masking **require changes**:
+Section 13 reviews the four remaining M0 scopes at commit `6c75cf33`, and
+section 15 re-reviews the changes made in response at commit `4a73caa6`. The
+current decisions are:
 
-- finding F-22 shows that the checks in protocol section 7 do not support the
-  candidate claim in section 3.1 below when the coordinator is malicious and
-  the honest roles do not form an authorized set;
-- finding F-26 shows that the checks in protocol section 11 do not support the
-  candidate claim in section 3.3 below when the coordinator is malicious,
-  because the helpers never agree on the helper set or on each other's rows.
+- the initial DKG is **accepted with limitations**. Finding F-22 is closed:
+  dealer records are signed by the host key and every role checks its own
+  record, so the candidate claim in section 3.1 below is no longer contradicted
+  by the specified checks;
+- the confidential channel, Option A signing, and transitions and recovery
+  remain **accepted with limitations**;
+- full masking still **requires changes**. The split view of finding F-26 is
+  closed, but a helper can follow every rule in protocol section 11 and still
+  deal on a malformed helper array that leaks the supergroup secret, parallel
+  masked sessions are not covered (F-31), and the fresh host keys now required
+  at a reshare are not authenticated (F-34).
 
-In both cases the construction is sound once agreement and authentication
-steps are added. Those steps and their adversarial reference controls are
-recorded in review-package section 14 and await reviewer confirmation. F-24,
-F-25, and F-30 remain accepted limitations or follow-up. M0 has not exited.
+The open findings are listed in section 15.4 of the review package. M0 has not
+exited.
 
 This document separates expected algebraic properties from security claims that
 still require proof and review. Passing tests must not be used to upgrade these
@@ -267,10 +269,14 @@ The following candidate evidence has been generated:
 - the reviewer reproduced these results on commit `6c75cf33` (470 CMake tests
   and 10 Autotools test groups) and confirmed the F-06 and F-17 through F-21
   remediation closed in review-package section 13;
-- the coalition model remains honest-but-curious, but the Python reference model
-  now includes a malicious coordinator and rejection controls for substituted
-  dealer records, split helper sets, altered matrices, unapproved rosters, and
-  target-group rebuild helpers;
+- the coalition model remains honest-but-curious. The Python reference model
+  has controls showing that a substituted dealer record fails its host
+  signature and that a signature over one parameter or matrix hash does not
+  verify for another. The reviewer found that it does not otherwise implement
+  the revised protocol sections 6.2, 7, 11, or 12, and that its exported
+  vectors embed the earlier pad context (finding F-30);
+- the reviewer reproduced the test results on commit `4a73caa6` in
+  review-package section 15.2;
 - malformed-message, coordinator-fault, and secret-erasure tests for the
   unimplemented protocol state machines remain pending later phases.
 
@@ -287,16 +293,16 @@ before M0 can exit. The review intake, required decisions, reproduction steps,
 and sign-off record format are in `../../../doc/confederation-review.md`. That
 package contains the implementation review in its section 8, the owner's
 remediation record in section 9, the re-review in section 10, the release
-owner's decisions in section 11, the latest remediation record in section 12,
-and the review of the four remaining M0 scopes in section 13. Section 13
-accepts three M0 scopes with limitations and requires changes to the initial
-DKG and to full masking. No signed approval exists.
+owner's decisions in section 11, the remediation records in sections 12 and
+14, the review of the four remaining M0 scopes in section 13, and its
+re-review in section 15. Section 15 accepts four M0 scopes with limitations
+and requires changes to full masking. No signed approval exists.
 
 | Role | Current assignee | Status |
 | --- | --- | --- |
-| Protocol owner | Kgothatso Ngako | Specification and adversarial model updated for F-22, F-23, and F-26 through F-31; section 14 remediation awaits reviewer confirmation. F-24, F-25, and F-30 remain |
-| Independent security reviewer | Claude (Claude Fable 5.2, AI model, Anthropic) | Reviewed all five M0 scopes at `6c75cf33` (section 13). Initial DKG and full masking still require changes pending re-review of section 14. Three other scopes accepted with limitations. Protocol sections 9 and 10 remain outside the reviewed scopes |
-| Test owner | Kgothatso Ngako | Models, full M1 C tests, MemorySanitizer, memcheck, and success/failure constant-time harness pass. New coordinator-adversary and rejection controls pass; independent closure remains pending |
+| Protocol owner | Kgothatso Ngako | Specification updated for F-22, F-23, and F-26 through F-31. F-22, F-23, and F-29 are closed. Open against the protocol: the remaining parts of F-26 (High), F-31, and F-27; F-34; F-32; F-33; and F-24 and F-25 on signing |
+| Independent security reviewer | Claude (Claude Fable 5.2, AI model, Anthropic) | Re-reviewed the DKG and masking changes at `4a73caa6` (review package section 15). Initial DKG, confidential channel, Option A signing, and transitions and recovery: accepted with limitations. Full masking: changes required. Protocol sections 9 and 10 are in no M0 scope and were not reviewed |
+| Test owner | Kgothatso Ngako | Full M1 C tests, MemorySanitizer, memcheck, and the constant-time harness pass. The Python models do not yet implement the revised protocol sections, and their vectors must not be used for protocol code (F-30) |
 | Release owner | Kgothatso Ngako | Accepted the re-review's decision on transitions and recovery on 2026-11-21 and assigned the same reviewer to the remaining scopes (review package sections 11.1 and 11.2). No M0 exit, merge, or release decision |
 
 The independent security reviewer is an AI model assigned by the release owner.
@@ -304,19 +310,20 @@ The review record states its independence relationship and leaves the question
 of whether that satisfies the M0 independence requirement to the release owner.
 The release owner accepted it for the transitions and recovery scope on
 2026-11-21 and assigned the same reviewer to the other four scopes. M0 remains
-open: the reviewer requires changes to the initial DKG and to full masking
-before they can be accepted.
+open: the reviewer requires changes to full masking before it can be
+accepted.
 
-### 6.1 Limitations from the 2026-11-21 M0 review
+### 6.1 Limitations from the 2026-11-21 M0 re-review
 
 These are the enforceable limitations of the "accepted with limitations"
-decisions in review-package section 13. They apply at commit `6c75cf33` and
+decisions in review-package section 15. They apply at commit `4a73caa6` and
 must be repeated in the experimental API documentation.
 
 1. `secp256k1_confederation_transition_validate` checks who signed and that the
    successor is a change the protocol permits for that operation. It does not
    decide whether a permitted change is wanted, and it cannot choose between
-   two valid successors.
+   two valid successors. It does not enforce the fresh-host-key rule of
+   protocol section 12 (finding F-32).
 2. The library is stateless. The application must store the accepted
    `(config_seq, RPD_hash, KSD_hash)`, check each certificate with
    `transition_check_successor` and `transition_validate`, and quarantine a
@@ -330,27 +337,32 @@ must be repeated in the experimental API documentation.
 5. RecoveryPackage encryption is a non-standard construction and makes no
    production authenticated-encryption claim. `recovery_issue` cannot check
    that the transition hash it is given belongs to a validated certificate.
-6. The initial DKG in protocol section 7 must not be implemented or used until
-   findings F-22, F-23, and F-31 are fixed and re-reviewed.
+6. An implementation of the initial DKG must never erase a share or its
+   recovery data once the role has acknowledged, must not treat another genesis
+   as superseding a pending one, and must derive a dealer's nonce and
+   coefficients from one single-use seed (findings F-31 and F-27). The
+   lifecycle rules of F-31 and the wording of F-33 must be written into the
+   protocol and confirmed before DKG code is written.
 7. Outer enrollment, outer rebuild, and general resharing in protocol sections
-   11 and 12 must not be implemented or used until findings F-26 and F-31 are
-   fixed and re-reviewed.
-8. A signing implementation must keep each secret nonce in volatile memory
+   11 and 12 must not be implemented or used until findings F-26, F-31, and
+   F-34 are fixed and re-reviewed.
+8. The reference vectors must not be used to test DKG, masking, or resharing
+   code until the models implement the revised sections (finding F-30).
+9. A signing implementation must keep each secret nonce in volatile memory
    only, sign at most one confirmation per nonce state, release a partial only
    under the hash it confirmed, and start every new attempt with a new session
    identifier and new nonces (finding F-24). Each admin must recompute `Q`
    from the installed key and the tweak sequence (finding F-25).
-9. Transport pads give confidentiality only. Every protocol that uses them
-   must authenticate senders and agree on the public data separately. Pads
-   depend on the recipient's long-term host key, so a role whose host secret
-   was exposed is exposed in every epoch in which that key was registered
-   (finding F-28).
-10. Group refresh, outer enrollment, and outer rebuild do not change the outer
+10. Transport pads give confidentiality only. Every protocol that uses them
+    must authenticate senders and agree on the public data separately. A role
+    whose host secret was exposed is exposed in every epoch in which that key
+    was registered (finding F-28).
+11. Group refresh, outer enrollment, and outer rebuild do not change the outer
     polynomial. A group share that was exposed stays exposed until a general
     reshare, and rebuild does not revoke a replaced roster (finding F-29).
-11. Signing security for the nested access structure has no proof, and no
+12. Signing security for the nested access structure has no proof, and no
     unforgeability claim is made.
-12. The decisions are a reading of the specification and code by an AI
+13. The decisions are a reading of the specification and code by an AI
     reviewer at one commit. No human cryptographer or second reviewer has
     confirmed them.
 

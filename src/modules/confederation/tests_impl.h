@@ -1602,7 +1602,7 @@ static void run_confederation_dkg_participant_test(void) {
         seed[31] = (unsigned char)(i + 1);
         len = record_len;
         ciphertexts_len = 9 * 32;
-        CHECK(secp256k1_confederation_dkg_participant_step1(CTX, records + i * record_len, &len, ciphertexts + i * 9 * 32, &ciphertexts_len, &rpd, role, hostsec, seed, confederation_vec_dkg_session_seed) == 1);
+        CHECK(secp256k1_confederation_dkg_participant_step1_internal(CTX, records + i * record_len, &len, ciphertexts + i * 9 * 32, &ciphertexts_len, &rpd, role, hostsec, seed, confederation_vec_dkg_session_seed) == 1);
         CHECK(len == record_len);
         CHECK(ciphertexts_len == 9 * 32);
         secp256k1_memclear_explicit(hostsec, sizeof(hostsec));
@@ -1610,11 +1610,11 @@ static void run_confederation_dkg_participant_test(void) {
     }
     CHECK(secp256k1_memcmp_var(ciphertexts, confederation_vec_dkg_fixed_ciphertexts, sizeof(ciphertexts)) == 0);
     len = sizeof(broadcast_bytes);
-    CHECK(secp256k1_confederation_dkg_coordinator_step1(CTX, broadcast_bytes, &len, &rpd, confederation_vec_dkg_session_seed, records, 9 * record_len, ciphertexts, sizeof(ciphertexts)) == 1);
+    CHECK(secp256k1_confederation_dkg_coordinator_step1_internal(CTX, broadcast_bytes, &len, &rpd, confederation_vec_dkg_session_seed, records, 9 * record_len, ciphertexts, sizeof(ciphertexts)) == 1);
     CHECK(len == sizeof(confederation_vec_dkg_fixed_broadcast));
     CHECK(secp256k1_memcmp_var(broadcast_bytes, confederation_vec_dkg_fixed_broadcast, len) == 0);
     CHECK(secp256k1_confederation_dkg_broadcast_parse(&broadcast, secp256k1_confederation_rpd_get(&rpd), broadcast_bytes, len) == 1);
-    CHECK(secp256k1_confederation_dkg_derive_ksd(CTX, &ksd, &rpd, &broadcast) == 1);
+    CHECK(secp256k1_confederation_dkg_derive_ksd_internal(CTX, &ksd, &rpd, &broadcast) == 1);
     len = sizeof(ksd_bytes);
     CHECK(secp256k1_confederation_ksd_serialize(CTX, ksd_bytes, &len, &ksd, &rpd) == 1);
     CHECK(len == sizeof(confederation_vec_dkg_fixed_ksd));
@@ -1673,13 +1673,13 @@ static void run_confederation_dkg_participant_test(void) {
         hostsec[31] = 2;
         len = record_len;
         ciphertexts_len = 9 * 32;
-        CHECK(secp256k1_confederation_dkg_participant_step1(CTX, records, &len, ciphertexts, &ciphertexts_len, &rpd, role0, hostsec, seed, confederation_vec_dkg_session_seed) == 0);
+        CHECK(secp256k1_confederation_dkg_participant_step1_internal(CTX, records, &len, ciphertexts, &ciphertexts_len, &rpd, role0, hostsec, seed, confederation_vec_dkg_session_seed) == 0);
         CHECK(secp256k1_is_zero_array(records, record_len) == 1);
         CHECK(secp256k1_is_zero_array(ciphertexts, 9 * 32) == 1);
         hostsec[31] = 1;
         len = record_len - 1;
         ciphertexts_len = 9 * 32;
-        CHECK(secp256k1_confederation_dkg_participant_step1(CTX, records, &len, ciphertexts, &ciphertexts_len, &rpd, role0, hostsec, seed, confederation_vec_dkg_session_seed) == 0);
+        CHECK(secp256k1_confederation_dkg_participant_step1_internal(CTX, records, &len, ciphertexts, &ciphertexts_len, &rpd, role0, hostsec, seed, confederation_vec_dkg_session_seed) == 0);
         CHECK(len == record_len);
         secp256k1_memclear_explicit(hostsec, sizeof(hostsec));
     }
@@ -1717,13 +1717,13 @@ static void run_confederation_dkg_ceremony_test(void) {
     CHECK(secp256k1_confederation_dkg_broadcast_parse(&broadcast, secp256k1_confederation_rpd_get(&rpd), confederation_vec_dkg_broadcast, sizeof(confederation_vec_dkg_broadcast)) == 1);
     record_len = secp256k1_confederation_dkg_record_size(secp256k1_confederation_rpd_get(&rpd));
     len = sizeof(encoded);
-    CHECK(secp256k1_confederation_dkg_coordinator_step1(CTX, encoded, &len, &rpd, confederation_vec_dkg_session_seed, confederation_vec_dkg_broadcast + 68, 9 * record_len, confederation_vec_dkg_ciphertexts, sizeof(confederation_vec_dkg_ciphertexts)) == 1);
+    CHECK(secp256k1_confederation_dkg_coordinator_step1_internal(CTX, encoded, &len, &rpd, confederation_vec_dkg_session_seed, confederation_vec_dkg_broadcast + 68, 9 * record_len, confederation_vec_dkg_ciphertexts, sizeof(confederation_vec_dkg_ciphertexts)) == 1);
     CHECK(len == sizeof(confederation_vec_dkg_broadcast));
     CHECK(secp256k1_memcmp_var(encoded, confederation_vec_dkg_broadcast, len) == 0);
     len = 0;
-    CHECK(secp256k1_confederation_dkg_coordinator_step1(CTX, encoded, &len, &rpd, confederation_vec_dkg_session_seed, confederation_vec_dkg_broadcast + 68, 9 * record_len, confederation_vec_dkg_ciphertexts, sizeof(confederation_vec_dkg_ciphertexts)) == 0);
+    CHECK(secp256k1_confederation_dkg_coordinator_step1_internal(CTX, encoded, &len, &rpd, confederation_vec_dkg_session_seed, confederation_vec_dkg_broadcast + 68, 9 * record_len, confederation_vec_dkg_ciphertexts, sizeof(confederation_vec_dkg_ciphertexts)) == 0);
     CHECK(len == sizeof(confederation_vec_dkg_broadcast));
-    CHECK(secp256k1_confederation_dkg_derive_ksd(CTX, &ksd, &rpd, &broadcast) == 1);
+    CHECK(secp256k1_confederation_dkg_derive_ksd_internal(CTX, &ksd, &rpd, &broadcast) == 1);
     len = sizeof(encoded);
     CHECK(secp256k1_confederation_ksd_serialize(CTX, encoded, &len, &ksd, &rpd) == 1);
     CHECK(len == sizeof(confederation_vec_ksd));
@@ -1762,17 +1762,17 @@ static void run_confederation_dkg_ceremony_test(void) {
         memcpy(altered, confederation_vec_dkg_broadcast, sizeof(altered));
         memcpy(altered + 68 + record_len, confederation_vec_dkg_broadcast + 68, record_len);
         CHECK(secp256k1_confederation_dkg_broadcast_parse(&altered_broadcast, secp256k1_confederation_rpd_get(&rpd), altered, sizeof(altered)) == 1);
-        CHECK(secp256k1_confederation_dkg_derive_ksd(CTX, &ksd, &rpd, &altered_broadcast) == 0);
+        CHECK(secp256k1_confederation_dkg_derive_ksd_internal(CTX, &ksd, &rpd, &altered_broadcast) == 0);
         len = sizeof(encoded);
-        CHECK(secp256k1_confederation_dkg_coordinator_step1(CTX, encoded, &len, &rpd, confederation_vec_dkg_session_seed, altered + 68, 9 * record_len, confederation_vec_dkg_ciphertexts, sizeof(confederation_vec_dkg_ciphertexts)) == 0);
+        CHECK(secp256k1_confederation_dkg_coordinator_step1_internal(CTX, encoded, &len, &rpd, confederation_vec_dkg_session_seed, altered + 68, 9 * record_len, confederation_vec_dkg_ciphertexts, sizeof(confederation_vec_dkg_ciphertexts)) == 0);
         memcpy(altered, confederation_vec_dkg_broadcast, sizeof(altered));
         altered[68 + record_len - 1] ^= 1;
         CHECK(secp256k1_confederation_dkg_broadcast_parse(&altered_broadcast, secp256k1_confederation_rpd_get(&rpd), altered, sizeof(altered)) == 1);
-        CHECK(secp256k1_confederation_dkg_derive_ksd(CTX, &ksd, &rpd, &altered_broadcast) == 0);
+        CHECK(secp256k1_confederation_dkg_derive_ksd_internal(CTX, &ksd, &rpd, &altered_broadcast) == 0);
         memcpy(altered_ciphertexts, confederation_vec_dkg_ciphertexts, sizeof(altered_ciphertexts));
         altered_ciphertexts[0] ^= 1;
         len = sizeof(encoded);
-        CHECK(secp256k1_confederation_dkg_coordinator_step1(CTX, encoded, &len, &rpd, confederation_vec_dkg_session_seed, confederation_vec_dkg_broadcast + 68, 9 * record_len, altered_ciphertexts, sizeof(altered_ciphertexts)) == 0);
+        CHECK(secp256k1_confederation_dkg_coordinator_step1_internal(CTX, encoded, &len, &rpd, confederation_vec_dkg_session_seed, confederation_vec_dkg_broadcast + 68, 9 * record_len, altered_ciphertexts, sizeof(altered_ciphertexts)) == 0);
     }
     {
         unsigned char altered[sizeof(confederation_vec_dkg_broadcast)];
@@ -1803,7 +1803,7 @@ static void run_confederation_dkg_finalization_test(void) {
     size_t i;
     CHECK(secp256k1_confederation_rpd_parse(CTX, &rpd, confederation_vec_rpd, sizeof(confederation_vec_rpd)) == 1);
     CHECK(secp256k1_confederation_ksd_parse(CTX, &ksd, confederation_vec_dkg_fixed_ksd, sizeof(confederation_vec_dkg_fixed_ksd), &rpd) == 1);
-    CHECK(secp256k1_confederation_dkg_genesis_prepare(CTX, &transition, transition_hash, &rpd, &ksd) == 1);
+    CHECK(secp256k1_confederation_dkg_genesis_prepare_internal(CTX, &transition, transition_hash, &rpd, &ksd) == 1);
     CHECK(secp256k1_memcmp_var(transition_hash, confederation_vec_dkg_fixed_transition_hash, 32) == 0);
     for (i = 0; i < 9; i++) {
         unsigned char hostsec[32] = {0};
@@ -1816,7 +1816,7 @@ static void run_confederation_dkg_finalization_test(void) {
     }
     CHECK(secp256k1_confederation_dkg_verify_authorizations(CTX, &transition, &rpd, authorizations, 9) == 1);
     CHECK(secp256k1_confederation_dkg_verify_authorizations(CTX, &transition, &rpd, authorizations, 8) == 0);
-    CHECK(secp256k1_confederation_dkg_coordinator_finalize(CTX, &transition, &rpd, &ksd, authorizations, 9, acknowledgments, 0) == 0);
+    CHECK(secp256k1_confederation_dkg_coordinator_finalize_internal(CTX, &transition, &rpd, &ksd, authorizations, 9, acknowledgments, 0) == 0);
     for (i = 0; i < 9; i++) {
         unsigned char hostsec[32] = {0};
         acknowledgments[i].role = authorizations[i].role;
@@ -1827,10 +1827,10 @@ static void run_confederation_dkg_finalization_test(void) {
     }
     authorizations[4].signature[0] ^= 1;
     CHECK(secp256k1_confederation_dkg_verify_authorizations(CTX, &transition, &rpd, authorizations, 9) == 0);
-    CHECK(secp256k1_confederation_dkg_coordinator_finalize(CTX, &transition, &rpd, &ksd, authorizations, 9, acknowledgments, 9) == 0);
+    CHECK(secp256k1_confederation_dkg_coordinator_finalize_internal(CTX, &transition, &rpd, &ksd, authorizations, 9, acknowledgments, 9) == 0);
     authorizations[4].signature[0] ^= 1;
     acknowledgments[7].signature[0] ^= 1;
-    CHECK(secp256k1_confederation_dkg_coordinator_finalize(CTX, &transition, &rpd, &ksd, authorizations, 9, acknowledgments, 9) == 0);
+    CHECK(secp256k1_confederation_dkg_coordinator_finalize_internal(CTX, &transition, &rpd, &ksd, authorizations, 9, acknowledgments, 9) == 0);
     acknowledgments[7].signature[0] ^= 1;
     {
         secp256k1_confederation_share share;
@@ -1839,12 +1839,12 @@ static void run_confederation_dkg_finalization_test(void) {
         unsigned char hostsec[32] = {0};
         hostsec[30] = 0x10;
         hostsec[31] = 1;
-        CHECK(secp256k1_confederation_dkg_participant_finalize(CTX, &share, &recovery, &transition, &rpd, &ksd, role, confederation_vec_dkg_fixed_shares, hostsec, confederation_vec_dkg_fixed_recovery_nonce) == 0);
+        CHECK(secp256k1_confederation_dkg_participant_finalize_internal(CTX, &share, &recovery, &transition, &rpd, &ksd, role, confederation_vec_dkg_fixed_shares, hostsec, confederation_vec_dkg_fixed_recovery_nonce) == 0);
         CHECK(secp256k1_is_zero_array(share.data, sizeof(share.data)) == 1);
         CHECK(secp256k1_is_zero_array(recovery.data, sizeof(recovery.data)) == 1);
         secp256k1_memclear_explicit(hostsec, sizeof(hostsec));
     }
-    CHECK(secp256k1_confederation_dkg_coordinator_finalize(CTX, &transition, &rpd, &ksd, authorizations, 9, acknowledgments, 9) == 1);
+    CHECK(secp256k1_confederation_dkg_coordinator_finalize_internal(CTX, &transition, &rpd, &ksd, authorizations, 9, acknowledgments, 9) == 1);
     CHECK(secp256k1_confederation_transition_validate(CTX, &transition, NULL, NULL, &rpd, &ksd) == 1);
     len = sizeof(encoded);
     CHECK(secp256k1_confederation_transition_serialize(CTX, encoded, &len, &transition, NULL, NULL, &rpd, &ksd) == 1);
@@ -1863,7 +1863,7 @@ static void run_confederation_dkg_finalization_test(void) {
         hostsec[31] = (unsigned char)(i + 1);
         nonce[0] = 0x42;
         nonce[31] = (unsigned char)(i + 1);
-        CHECK(secp256k1_confederation_dkg_participant_finalize(CTX, &share, &recovery, &parsed_transition, &rpd, &ksd, role, confederation_vec_dkg_fixed_shares + i * 32, hostsec, nonce) == 1);
+        CHECK(secp256k1_confederation_dkg_participant_finalize_internal(CTX, &share, &recovery, &parsed_transition, &rpd, &ksd, role, confederation_vec_dkg_fixed_shares + i * 32, hostsec, nonce) == 1);
         CHECK(secp256k1_confederation_share_validate(CTX, &share, &ksd, &rpd) == 1);
         CHECK(secp256k1_confederation_recovery_open(CTX, &recovered, &recovery, hostsec, &ksd, &rpd) == 1);
         CHECK(secp256k1_memcmp_var(secp256k1_confederation_share_get(&share)->scalar, confederation_vec_dkg_fixed_shares + i * 32, 32) == 0);
@@ -1889,7 +1889,7 @@ static void run_confederation_dkg_finalization_test(void) {
         bad_share[0] ^= 1;
         hostsec[30] = 0x10;
         hostsec[31] = 1;
-        CHECK(secp256k1_confederation_dkg_participant_finalize(CTX, &share, &recovery, &parsed_transition, &rpd, &ksd, role, bad_share, hostsec, confederation_vec_dkg_fixed_recovery_nonce) == 0);
+        CHECK(secp256k1_confederation_dkg_participant_finalize_internal(CTX, &share, &recovery, &parsed_transition, &rpd, &ksd, role, bad_share, hostsec, confederation_vec_dkg_fixed_recovery_nonce) == 0);
         CHECK(secp256k1_is_zero_array(share.data, sizeof(share.data)) == 1);
         CHECK(secp256k1_is_zero_array(recovery.data, sizeof(recovery.data)) == 1);
         secp256k1_memclear_explicit(bad_share, sizeof(bad_share));
@@ -1915,17 +1915,17 @@ static void run_confederation_dkg_investigation_test(void) {
         size_t len = response_len;
         dealer.group_id = (uint32_t)(i / 3);
         dealer.admin_id = (uint32_t)(i % 3);
-        CHECK(secp256k1_confederation_dkg_investigation_response(CTX, responses + i * response_len, &len, &rpd, confederation_vec_dkg_session_seed, dealer, confederation_vec_dkg_ciphertexts + i * 9 * 32, 9 * 32) == 1);
+        CHECK(secp256k1_confederation_dkg_investigation_response_internal(CTX, responses + i * response_len, &len, &rpd, confederation_vec_dkg_session_seed, dealer, confederation_vec_dkg_ciphertexts + i * 9 * 32, 9 * 32) == 1);
         CHECK(len == response_len);
     }
     CHECK(secp256k1_memcmp_var(responses + 3 * response_len, confederation_vec_dkg_investigation_response, response_len) == 0);
     hostsec[30] = 0x10;
     hostsec[31] = 1;
-    CHECK(secp256k1_confederation_dkg_investigate(CTX, &fault, &fault_index, &rpd, &broadcast, recipient, hostsec, responses, sizeof(responses)) == 1);
+    CHECK(secp256k1_confederation_dkg_investigate_internal(CTX, &fault, &fault_index, &rpd, &broadcast, recipient, hostsec, responses, sizeof(responses)) == 1);
     CHECK(fault == SECP256K1_CONFEDERATION_FAULT_NONE);
     CHECK(fault_index == SECP256K1_CONFEDERATION_NO_SPECIFIC_ROLE);
     responses[0] ^= 1;
-    CHECK(secp256k1_confederation_dkg_investigate(CTX, &fault, &fault_index, &rpd, &broadcast, recipient, hostsec, responses, sizeof(responses)) == 0);
+    CHECK(secp256k1_confederation_dkg_investigate_internal(CTX, &fault, &fault_index, &rpd, &broadcast, recipient, hostsec, responses, sizeof(responses)) == 0);
     CHECK(fault == SECP256K1_CONFEDERATION_FAULT_UNKNOWN);
     responses[0] ^= 1;
     {
@@ -1936,8 +1936,8 @@ static void run_confederation_dkg_investigation_test(void) {
         memcpy(altered_responses, responses, sizeof(altered_responses));
         memcpy(altered_ciphertexts, confederation_vec_dkg_ciphertexts, sizeof(altered_ciphertexts));
         altered_ciphertexts[3 * 9 * 32] ^= 1;
-        CHECK(secp256k1_confederation_dkg_investigation_response(CTX, altered_responses + 3 * response_len, &len, &rpd, confederation_vec_dkg_session_seed, dealer, altered_ciphertexts + 3 * 9 * 32, 9 * 32) == 1);
-        CHECK(secp256k1_confederation_dkg_investigate(CTX, &fault, &fault_index, &rpd, &broadcast, recipient, hostsec, altered_responses, sizeof(altered_responses)) == 1);
+        CHECK(secp256k1_confederation_dkg_investigation_response_internal(CTX, altered_responses + 3 * response_len, &len, &rpd, confederation_vec_dkg_session_seed, dealer, altered_ciphertexts + 3 * 9 * 32, 9 * 32) == 1);
+        CHECK(secp256k1_confederation_dkg_investigate_internal(CTX, &fault, &fault_index, &rpd, &broadcast, recipient, hostsec, altered_responses, sizeof(altered_responses)) == 1);
         CHECK(fault == SECP256K1_CONFEDERATION_FAULT_COORDINATOR);
         CHECK(fault_index == SECP256K1_CONFEDERATION_NO_SPECIFIC_ROLE);
         {
@@ -1955,7 +1955,7 @@ static void run_confederation_dkg_investigation_test(void) {
             len = record_len;
             CHECK(secp256k1_confederation_dkg_record_serialize(CTX, altered_broadcast + 68 + 3 * record_len, &len, secp256k1_confederation_rpd_get(&rpd), &record, 1) == 1);
             CHECK(secp256k1_confederation_dkg_broadcast_parse(&altered, secp256k1_confederation_rpd_get(&rpd), altered_broadcast, sizeof(altered_broadcast)) == 1);
-            CHECK(secp256k1_confederation_dkg_investigate(CTX, &fault, &fault_index, &rpd, &altered, recipient, hostsec, altered_responses, sizeof(altered_responses)) == 1);
+            CHECK(secp256k1_confederation_dkg_investigate_internal(CTX, &fault, &fault_index, &rpd, &altered, recipient, hostsec, altered_responses, sizeof(altered_responses)) == 1);
             CHECK(fault == SECP256K1_CONFEDERATION_FAULT_ROLE);
             CHECK(fault_index == 3);
             secp256k1_memclear_explicit(dealer_host, sizeof(dealer_host));
@@ -1967,7 +1967,7 @@ static void run_confederation_dkg_investigation_test(void) {
         memcpy(altered_broadcast, confederation_vec_dkg_broadcast, sizeof(altered_broadcast));
         altered_broadcast[68 + 9 * record_len + 4 + 31] ^= 1;
         CHECK(secp256k1_confederation_dkg_broadcast_parse(&altered, secp256k1_confederation_rpd_get(&rpd), altered_broadcast, sizeof(altered_broadcast)) == 1);
-        CHECK(secp256k1_confederation_dkg_investigate(CTX, &fault, &fault_index, &rpd, &altered, recipient, hostsec, responses, sizeof(responses)) == 1);
+        CHECK(secp256k1_confederation_dkg_investigate_internal(CTX, &fault, &fault_index, &rpd, &altered, recipient, hostsec, responses, sizeof(responses)) == 1);
         CHECK(fault == SECP256K1_CONFEDERATION_FAULT_COORDINATOR);
     }
     secp256k1_memclear_explicit(hostsec, sizeof(hostsec));
@@ -2837,7 +2837,7 @@ static void run_confederation_mask_test(void) {
     {
         unsigned char encoded[SECP256K1_CONFEDERATION_MASK_DEALING_MAX_SIZE];
         secp256k1_confederation_mask_dealing parsed;
-        secp256k1_confederation_writer writer;
+        secp256k1_confederation_writer writer = {NULL, NULL, NULL, NULL};
         writer.p = encoded;
         writer.end = encoded + sizeof(encoded);
         CHECK(secp256k1_confederation_mask_dealing_write(&dealings[0], &writer, 1) == 1);
@@ -3273,6 +3273,249 @@ static void run_confederation_api_test(void) {
     secp256k1_memclear_explicit(recovery_nonces, sizeof(recovery_nonces));
 }
 
+/* The distributed DKG step interface (implementation plan section 3.8): every
+ * role driven separately through byte buffers, against the fixed-seed vectors,
+ * with restarts and every fault a step reports. */
+#define CONF_API_ROLES 9
+#define CONF_API_RECORD_LEN 382
+#define CONF_API_CIPHERTEXTS_LEN (CONF_API_ROLES * 32)
+#define CONF_API_EVIDENCE_LEN (4 + 72 * CONF_API_ROLES)
+
+static void confederation_api_fixed_inputs(unsigned char *hostsec, unsigned char *dealer_seeds, unsigned char *recovery_nonces) {
+    size_t i;
+    memset(hostsec, 0, 32 * CONF_API_ROLES);
+    memset(dealer_seeds, 0, 32 * CONF_API_ROLES);
+    memset(recovery_nonces, 0, 32 * CONF_API_ROLES);
+    for (i = 0; i < CONF_API_ROLES; i++) {
+        hostsec[32 * i + 30] = 0x10;
+        hostsec[32 * i + 31] = (unsigned char)(i + 1);
+        dealer_seeds[32 * i] = 0xD0;
+        dealer_seeds[32 * i + 31] = (unsigned char)(i + 1);
+        recovery_nonces[32 * i] = 0x42;
+        recovery_nonces[32 * i + 31] = (unsigned char)(i + 1);
+    }
+}
+
+static void run_confederation_dkg_api_test(void) {
+    secp256k1_confederation_rpd rpd;
+    secp256k1_confederation_ksd ksd, role_ksd, coordinator_ksd;
+    secp256k1_confederation_transition transition;
+    secp256k1_confederation_fault_code fault;
+    uint32_t fault_index;
+    unsigned char hostsec[CONF_API_ROLES * 32], dealer_seeds[CONF_API_ROLES * 32], recovery_nonces[CONF_API_ROLES * 32];
+    unsigned char records[CONF_API_ROLES * CONF_API_RECORD_LEN], ciphertexts[CONF_API_ROLES * CONF_API_CIPHERTEXTS_LEN];
+    unsigned char broadcast[sizeof(confederation_vec_dkg_fixed_broadcast)], tampered[sizeof(confederation_vec_dkg_fixed_broadcast)];
+    unsigned char authorizations[CONF_API_ROLES * 64], acknowledgments[CONF_API_ROLES * 64];
+    unsigned char authorization_list[CONF_API_EVIDENCE_LEN], acknowledgment_list[CONF_API_EVIDENCE_LEN], bad_list[CONF_API_EVIDENCE_LEN];
+    unsigned char transition_hash[32], role_hash[32], authorization[64], acknowledgment[64];
+    unsigned char scratch_record[CONF_API_RECORD_LEN], scratch_ciphertexts[CONF_API_CIPHERTEXTS_LEN];
+    unsigned char responses[CONF_API_ROLES * (32 + CONF_API_CIPHERTEXTS_LEN)];
+    size_t record_len, ciphertexts_len, broadcast_len, evidence_len, response_len, len, len2;
+    size_t i;
+
+    confederation_api_fixed_inputs(hostsec, dealer_seeds, recovery_nonces);
+    CHECK(secp256k1_confederation_rpd_parse(CTX, &rpd, confederation_vec_rpd, sizeof(confederation_vec_rpd)) == 1);
+
+    /* Sizes. */
+    CHECK(secp256k1_confederation_dkg_message_sizes(CTX, &rpd, &record_len, &ciphertexts_len, &broadcast_len, &evidence_len, &response_len) == 1);
+    CHECK(record_len == CONF_API_RECORD_LEN && record_len == sizeof(confederation_vec_dkg_fixed_record_0));
+    CHECK(ciphertexts_len == CONF_API_CIPHERTEXTS_LEN);
+    CHECK(broadcast_len == sizeof(confederation_vec_dkg_fixed_broadcast));
+    CHECK(evidence_len == CONF_API_EVIDENCE_LEN && evidence_len == sizeof(confederation_vec_dkg_fixed_authorizations));
+    CHECK(response_len == 32 + CONF_API_CIPHERTEXTS_LEN);
+
+    /* Step 1, every role, against the vectors; a restart reproduces it; a short
+     * buffer reports its length. */
+    for (i = 0; i < CONF_API_ROLES; i++) {
+        len = record_len;
+        len2 = ciphertexts_len;
+        CHECK(secp256k1_confederation_dkg_participant_step1(CTX, records + i * record_len, &len, ciphertexts + i * ciphertexts_len, &len2, &rpd, i / 3, i % 3, hostsec + 32 * i, dealer_seeds + 32 * i, confederation_vec_dkg_session_seed) == 1);
+        CHECK(len == record_len && len2 == ciphertexts_len);
+    }
+    CHECK(secp256k1_memcmp_var(records, confederation_vec_dkg_fixed_record_0, record_len) == 0);
+    CHECK(secp256k1_memcmp_var(ciphertexts, confederation_vec_dkg_fixed_ciphertexts, sizeof(confederation_vec_dkg_fixed_ciphertexts)) == 0);
+    len = record_len;
+    len2 = ciphertexts_len;
+    CHECK(secp256k1_confederation_dkg_participant_step1(CTX, scratch_record, &len, scratch_ciphertexts, &len2, &rpd, 0, 0, hostsec, dealer_seeds, confederation_vec_dkg_session_seed) == 1);
+    CHECK(secp256k1_memcmp_var(scratch_record, records, record_len) == 0);
+    CHECK(secp256k1_memcmp_var(scratch_ciphertexts, ciphertexts, ciphertexts_len) == 0);
+    len = 1;
+    len2 = ciphertexts_len;
+    CHECK(secp256k1_confederation_dkg_participant_step1(CTX, scratch_record, &len, scratch_ciphertexts, &len2, &rpd, 0, 0, hostsec, dealer_seeds, confederation_vec_dkg_session_seed) == 0);
+    CHECK(len == record_len);
+    /* Another role's host key is refused. */
+    len = record_len;
+    len2 = ciphertexts_len;
+    CHECK(secp256k1_confederation_dkg_participant_step1(CTX, scratch_record, &len, scratch_ciphertexts, &len2, &rpd, 0, 0, hostsec + 32, dealer_seeds, confederation_vec_dkg_session_seed) == 0);
+
+    /* Step 2, coordinator: the broadcast, and a refused dealer named. */
+    len = broadcast_len;
+    CHECK(secp256k1_confederation_dkg_coordinator_step1(CTX, &fault, &fault_index, broadcast, &len, &rpd, confederation_vec_dkg_session_seed, records, sizeof(records), ciphertexts, sizeof(ciphertexts)) == 1);
+    CHECK(fault == SECP256K1_CONFEDERATION_FAULT_NONE && fault_index == SECP256K1_CONFEDERATION_NO_SPECIFIC_ROLE);
+    CHECK(len == broadcast_len);
+    CHECK(secp256k1_memcmp_var(broadcast, confederation_vec_dkg_fixed_broadcast, broadcast_len) == 0);
+    {
+        unsigned char bad_records[sizeof(records)];
+        unsigned char bad_ciphertexts[sizeof(ciphertexts)];
+        unsigned char out[sizeof(broadcast)];
+        memcpy(bad_records, records, sizeof(records));
+        bad_records[3 * record_len + record_len - 1] ^= 1;
+        len = sizeof(out);
+        CHECK(secp256k1_confederation_dkg_coordinator_step1(CTX, &fault, &fault_index, out, &len, &rpd, confederation_vec_dkg_session_seed, bad_records, sizeof(bad_records), ciphertexts, sizeof(ciphertexts)) == 0);
+        CHECK(fault == SECP256K1_CONFEDERATION_FAULT_ROLE && fault_index == 3);
+        memcpy(bad_ciphertexts, ciphertexts, sizeof(ciphertexts));
+        bad_ciphertexts[5 * ciphertexts_len + 40] ^= 1;
+        len = sizeof(out);
+        CHECK(secp256k1_confederation_dkg_coordinator_step1(CTX, &fault, &fault_index, out, &len, &rpd, confederation_vec_dkg_session_seed, records, sizeof(records), bad_ciphertexts, sizeof(bad_ciphertexts)) == 0);
+        CHECK(fault == SECP256K1_CONFEDERATION_FAULT_ROLE && fault_index == 5);
+        len = sizeof(out);
+        CHECK(secp256k1_confederation_dkg_coordinator_step1(CTX, &fault, &fault_index, out, &len, &rpd, confederation_vec_dkg_session_seed, records, sizeof(records) - 1, ciphertexts, sizeof(ciphertexts)) == 0);
+        CHECK(fault == SECP256K1_CONFEDERATION_FAULT_INVALID_INPUT);
+    }
+
+    /* Step 3, every role: the role derives the KSD and the genesis itself. */
+    for (i = 0; i < CONF_API_ROLES; i++) {
+        CHECK(secp256k1_confederation_dkg_participant_step2(CTX, &fault, &fault_index, &role_ksd, role_hash, authorizations + 64 * i, &rpd, i / 3, i % 3, hostsec + 32 * i, confederation_vec_dkg_session_seed, records + i * record_len, record_len, broadcast, broadcast_len) == 1);
+        CHECK(fault == SECP256K1_CONFEDERATION_FAULT_NONE);
+        CHECK(secp256k1_memcmp_var(role_hash, confederation_vec_dkg_fixed_transition_hash, 32) == 0);
+    }
+    memcpy(transition_hash, role_hash, 32);
+    {
+        unsigned char encoded[sizeof(confederation_vec_dkg_fixed_ksd)];
+        len = sizeof(encoded);
+        CHECK(secp256k1_confederation_ksd_serialize(CTX, encoded, &len, &role_ksd, &rpd) == 1);
+        CHECK(len == sizeof(encoded) && secp256k1_memcmp_var(encoded, confederation_vec_dkg_fixed_ksd, len) == 0);
+    }
+    /* A restart reproduces role 0's step 2. */
+    CHECK(secp256k1_confederation_dkg_participant_step2(CTX, &fault, &fault_index, &ksd, role_hash, authorization, &rpd, 0, 0, hostsec, confederation_vec_dkg_session_seed, records, record_len, broadcast, broadcast_len) == 1);
+    CHECK(secp256k1_memcmp_var(authorization, authorizations, 64) == 0);
+    CHECK(secp256k1_memcmp_var(authorization, confederation_vec_dkg_fixed_authorizations + 4 + 8, 64) == 0);
+    /* Rejections, each with the fault section 7.4 assigns. */
+    CHECK(secp256k1_confederation_dkg_participant_step2(CTX, &fault, &fault_index, &ksd, role_hash, authorization, &rpd, 0, 0, hostsec, confederation_vec_dkg_session_seed, records, record_len, confederation_vec_dkg_fixed_broadcast_bad_record, sizeof(confederation_vec_dkg_fixed_broadcast_bad_record)) == 0);
+    CHECK(fault == SECP256K1_CONFEDERATION_FAULT_COORDINATOR);
+    CHECK(secp256k1_confederation_dkg_participant_step2(CTX, &fault, &fault_index, &ksd, role_hash, authorization, &rpd, 0, 1, hostsec + 32, confederation_vec_dkg_session_seed, records + record_len, record_len, confederation_vec_dkg_fixed_broadcast_bad_record, sizeof(confederation_vec_dkg_fixed_broadcast_bad_record)) == 0);
+    CHECK(fault == SECP256K1_CONFEDERATION_FAULT_UNKNOWN && fault_index == 0);
+    CHECK(secp256k1_confederation_dkg_participant_step2(CTX, &fault, &fault_index, &ksd, role_hash, authorization, &rpd, 0, 0, hostsec, confederation_vec_dkg_session_seed, records, record_len, confederation_vec_dkg_fixed_broadcast_replaced_own_record, sizeof(confederation_vec_dkg_fixed_broadcast_replaced_own_record)) == 0);
+    CHECK(fault == SECP256K1_CONFEDERATION_FAULT_COORDINATOR);
+    CHECK(secp256k1_confederation_dkg_participant_step2(CTX, &fault, &fault_index, &ksd, role_hash, authorization, &rpd, 0, 1, hostsec + 32, confederation_vec_dkg_session_seed, records + record_len, record_len, confederation_vec_dkg_fixed_broadcast_replaced_own_record, sizeof(confederation_vec_dkg_fixed_broadcast_replaced_own_record)) == 0);
+    CHECK(fault == SECP256K1_CONFEDERATION_FAULT_ROLE_OR_COORDINATOR);
+    {
+        unsigned char other_seed[32];
+        memcpy(other_seed, confederation_vec_dkg_session_seed, 32);
+        other_seed[0] ^= 1;
+        CHECK(secp256k1_confederation_dkg_participant_step2(CTX, &fault, &fault_index, &ksd, role_hash, authorization, &rpd, 0, 0, hostsec, other_seed, records, record_len, broadcast, broadcast_len) == 0);
+        CHECK(fault == SECP256K1_CONFEDERATION_FAULT_COORDINATOR);
+    }
+    CHECK(secp256k1_confederation_dkg_participant_step2(CTX, &fault, &fault_index, &ksd, role_hash, authorization, &rpd, 0, 0, hostsec, confederation_vec_dkg_session_seed, records + record_len, record_len, broadcast, broadcast_len) == 0);
+    CHECK(fault == SECP256K1_CONFEDERATION_FAULT_COORDINATOR);
+    {
+        unsigned char zero[64] = {0};
+        CHECK(secp256k1_memcmp_var(authorization, zero, 64) == 0);
+    }
+    memcpy(tampered, broadcast, broadcast_len);
+    tampered[broadcast_len - CONF_API_ROLES * 32 + 31] ^= 1;
+    CHECK(secp256k1_confederation_dkg_participant_step2(CTX, &fault, &fault_index, &ksd, role_hash, authorization, &rpd, 0, 0, hostsec, confederation_vec_dkg_session_seed, records, record_len, tampered, broadcast_len) == 0);
+    CHECK(fault == SECP256K1_CONFEDERATION_FAULT_ROLE_OR_COORDINATOR);
+
+    /* Investigation of that tampered sum names the coordinator; of the honest
+     * broadcast, nobody. */
+    for (i = 0; i < CONF_API_ROLES; i++) {
+        len = response_len;
+        CHECK(secp256k1_confederation_dkg_investigation_response(CTX, responses + i * response_len, &len, &rpd, confederation_vec_dkg_session_seed, i / 3, i % 3, ciphertexts + i * ciphertexts_len, ciphertexts_len) == 1);
+    }
+    CHECK(secp256k1_confederation_dkg_investigate(CTX, &fault, &fault_index, &rpd, 0, 0, hostsec, tampered, broadcast_len, responses, sizeof(responses)) == 1);
+    CHECK(fault == SECP256K1_CONFEDERATION_FAULT_COORDINATOR);
+    CHECK(secp256k1_confederation_dkg_investigate(CTX, &fault, &fault_index, &rpd, 0, 0, hostsec, broadcast, broadcast_len, responses, sizeof(responses)) == 1);
+    CHECK(fault == SECP256K1_CONFEDERATION_FAULT_NONE);
+
+    /* Step 4: the authorization list, and checking one. */
+    len = 1;
+    CHECK(secp256k1_confederation_dkg_evidence_list_write(CTX, authorization_list, &len, &rpd, authorizations) == 0);
+    CHECK(len == evidence_len);
+    CHECK(secp256k1_confederation_dkg_evidence_list_write(CTX, authorization_list, &len, &rpd, authorizations) == 1);
+    CHECK(secp256k1_memcmp_var(authorization_list, confederation_vec_dkg_fixed_authorizations, evidence_len) == 0);
+    CHECK(secp256k1_confederation_dkg_verify_evidence(CTX, &fault, &fault_index, &rpd, transition_hash, SECP256K1_CONFEDERATION_EVIDENCE_AUTHORIZE, authorization_list, evidence_len) == 1);
+    CHECK(fault == SECP256K1_CONFEDERATION_FAULT_NONE);
+    CHECK(secp256k1_confederation_dkg_verify_evidence(CTX, &fault, &fault_index, &rpd, transition_hash, SECP256K1_CONFEDERATION_EVIDENCE_ACKNOWLEDGE, authorization_list, evidence_len) == 0);
+    CHECK(fault == SECP256K1_CONFEDERATION_FAULT_ROLE_OR_COORDINATOR && fault_index == 0);
+    memcpy(bad_list, authorization_list, evidence_len);
+    bad_list[4 + 72 * 2 + 8 + 10] ^= 1;
+    CHECK(secp256k1_confederation_dkg_verify_evidence(CTX, &fault, &fault_index, &rpd, transition_hash, SECP256K1_CONFEDERATION_EVIDENCE_AUTHORIZE, bad_list, evidence_len) == 0);
+    CHECK(fault == SECP256K1_CONFEDERATION_FAULT_ROLE_OR_COORDINATOR && fault_index == 2);
+    CHECK(secp256k1_confederation_dkg_verify_evidence(CTX, &fault, &fault_index, &rpd, transition_hash, SECP256K1_CONFEDERATION_EVIDENCE_AUTHORIZE, authorization_list, evidence_len - 72) == 0);
+    CHECK(fault == SECP256K1_CONFEDERATION_FAULT_COORDINATOR);
+    memcpy(bad_list, authorization_list, evidence_len);
+    memcpy(bad_list + 4, authorization_list + 4 + 72, 72);
+    memcpy(bad_list + 4 + 72, authorization_list + 4, 72);
+    CHECK(secp256k1_confederation_dkg_verify_evidence(CTX, &fault, &fault_index, &rpd, transition_hash, SECP256K1_CONFEDERATION_EVIDENCE_AUTHORIZE, bad_list, evidence_len) == 0);
+    CHECK(fault == SECP256K1_CONFEDERATION_FAULT_COORDINATOR);
+
+    /* Step 5: acknowledgment only over a complete, valid authorization list. */
+    for (i = 0; i < CONF_API_ROLES; i++) {
+        CHECK(secp256k1_confederation_dkg_participant_acknowledge(CTX, &fault, &fault_index, acknowledgments + 64 * i, &rpd, i / 3, i % 3, hostsec + 32 * i, transition_hash, authorization_list, evidence_len) == 1);
+    }
+    CHECK(secp256k1_confederation_dkg_participant_acknowledge(CTX, &fault, &fault_index, acknowledgment, &rpd, 0, 0, hostsec, transition_hash, authorization_list, evidence_len - 72) == 0);
+    {
+        unsigned char zero[64] = {0};
+        CHECK(secp256k1_memcmp_var(acknowledgment, zero, 64) == 0);
+    }
+    memcpy(bad_list, authorization_list, evidence_len);
+    bad_list[4 + 72 * 7 + 8 + 3] ^= 1;
+    CHECK(secp256k1_confederation_dkg_participant_acknowledge(CTX, &fault, &fault_index, acknowledgment, &rpd, 0, 0, hostsec, transition_hash, bad_list, evidence_len) == 0);
+    CHECK(fault == SECP256K1_CONFEDERATION_FAULT_ROLE_OR_COORDINATOR && fault_index == 7);
+    len = evidence_len;
+    CHECK(secp256k1_confederation_dkg_evidence_list_write(CTX, acknowledgment_list, &len, &rpd, acknowledgments) == 1);
+    CHECK(secp256k1_memcmp_var(acknowledgment_list, confederation_vec_dkg_fixed_acknowledgments, evidence_len) == 0);
+
+    /* Step 6, coordinator: its own KSD, and the certified genesis. */
+    CHECK(secp256k1_confederation_dkg_derive_ksd(CTX, &coordinator_ksd, &rpd, broadcast, broadcast_len) == 1);
+    {
+        unsigned char a[sizeof(confederation_vec_dkg_fixed_ksd)], b[sizeof(confederation_vec_dkg_fixed_ksd)];
+        size_t la = sizeof(a), lb = sizeof(b);
+        CHECK(secp256k1_confederation_ksd_serialize(CTX, a, &la, &coordinator_ksd, &rpd) == 1);
+        CHECK(secp256k1_confederation_ksd_serialize(CTX, b, &lb, &role_ksd, &rpd) == 1);
+        CHECK(la == lb && secp256k1_memcmp_var(a, b, la) == 0);
+    }
+    memcpy(bad_list, acknowledgment_list, evidence_len);
+    bad_list[4 + 72 * 4 + 8 + 20] ^= 1;
+    CHECK(secp256k1_confederation_dkg_coordinator_finalize(CTX, &fault, &fault_index, &transition, &rpd, &coordinator_ksd, authorization_list, evidence_len, bad_list, evidence_len) == 0);
+    CHECK(fault == SECP256K1_CONFEDERATION_FAULT_ROLE && fault_index == 4);
+    CHECK(secp256k1_confederation_dkg_coordinator_finalize(CTX, &fault, &fault_index, &transition, &rpd, &coordinator_ksd, authorization_list, evidence_len, acknowledgment_list, evidence_len) == 1);
+    CHECK(fault == SECP256K1_CONFEDERATION_FAULT_NONE);
+    {
+        unsigned char encoded[sizeof(confederation_vec_dkg_fixed_transition)];
+        len = sizeof(encoded);
+        CHECK(secp256k1_confederation_transition_serialize(CTX, encoded, &len, &transition, NULL, NULL, &rpd, &coordinator_ksd) == 1);
+        CHECK(len == sizeof(encoded) && secp256k1_memcmp_var(encoded, confederation_vec_dkg_fixed_transition, len) == 0);
+    }
+
+    /* Step 7, every role: the share is recomputed, never handed in. */
+    for (i = 0; i < CONF_API_ROLES; i++) {
+        secp256k1_confederation_share share;
+        secp256k1_confederation_recovery recovery;
+        CHECK(secp256k1_confederation_dkg_participant_finalize(CTX, &share, &recovery, &transition, &rpd, &role_ksd, i / 3, i % 3, hostsec + 32 * i, records + i * record_len, record_len, broadcast, broadcast_len, recovery_nonces + 32 * i) == 1);
+        CHECK(secp256k1_memcmp_var(secp256k1_confederation_share_get(&share)->scalar, confederation_vec_dkg_fixed_shares + 32 * i, 32) == 0);
+        if (i == 0) {
+            unsigned char encoded[SECP256K1_CONFEDERATION_RECOVERY_SIZE];
+            len = sizeof(encoded);
+            CHECK(secp256k1_confederation_recovery_serialize(CTX, encoded, &len, &recovery) == 1);
+            CHECK(len == sizeof(confederation_vec_dkg_fixed_recovery) && secp256k1_memcmp_var(encoded, confederation_vec_dkg_fixed_recovery, len) == 0);
+        }
+        secp256k1_memclear_explicit(&share, sizeof(share));
+        secp256k1_memclear_explicit(&recovery, sizeof(recovery));
+    }
+    {
+        secp256k1_confederation_share share;
+        secp256k1_confederation_recovery recovery;
+        /* Another role's record, or a broadcast that is not the one certified. */
+        CHECK(secp256k1_confederation_dkg_participant_finalize(CTX, &share, &recovery, &transition, &rpd, &role_ksd, 0, 0, hostsec, records + record_len, record_len, broadcast, broadcast_len, recovery_nonces) == 0);
+        CHECK(secp256k1_confederation_dkg_participant_finalize(CTX, &share, &recovery, &transition, &rpd, &role_ksd, 0, 0, hostsec, records, record_len, tampered, broadcast_len, recovery_nonces) == 0);
+    }
+    secp256k1_memclear_explicit(hostsec, sizeof(hostsec));
+    secp256k1_memclear_explicit(dealer_seeds, sizeof(dealer_seeds));
+    secp256k1_memclear_explicit(recovery_nonces, sizeof(recovery_nonces));
+}
+
 static void run_confederation_primitives_test(void) {
     secp256k1_scalar coeffs[3], x, value, expected_int;
     secp256k1_ge commitments[3], evaluated, expected;
@@ -3348,6 +3591,7 @@ static const struct tf_test_entry tests_confederation[] = {
     CASE1(run_confederation_mask_test),
     CASE1(run_confederation_reshare_test),
     CASE1(run_confederation_api_test),
+    CASE1(run_confederation_dkg_api_test),
     CASE1(run_confederation_primitives_test),
     CASE1(run_confederation_descriptor_vector_test),
     CASE1(run_confederation_transition_reference_test),

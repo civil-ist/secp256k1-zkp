@@ -19,24 +19,33 @@ size_t secp256k1_confederation_dkg_work_size(const secp256k1_context *ctx, const
         return 0;
     }
     roles = secp256k1_confederation_rpd_role_count(internal);
+    /* records | ciphertext matrix | broadcast | authorizations | acknowledgments
+     * | authorization list | acknowledgment list */
     return roles * secp256k1_confederation_dkg_record_size(internal)
         + roles * roles * 32
         + secp256k1_confederation_dkg_broadcast_size(internal)
-        + roles * 32;
+        + roles * 128
+        + 2 * secp256k1_confederation_dkg_evidence_list_size(internal);
 }
 
+/* The one-process DKG, driven through the public distributed steps in protocol
+ * order (implementation plan section 3.8): every role derives the KSD and the
+ * genesis itself, authorizes, verifies every authorization, and only then
+ * acknowledges. */
 int secp256k1_confederation_dkg(const secp256k1_context *ctx, secp256k1_confederation_ksd *out_ksd, secp256k1_confederation_transition *out_transition, const secp256k1_confederation_rpd *rpd, const unsigned char *session_seed32, const unsigned char *hostseckeys32, const unsigned char *dealer_seeds32, const unsigned char *recovery_nonces32, secp256k1_confederation_share *out_shares, secp256k1_confederation_recovery *out_recoveries, unsigned char *work, size_t *worklen) {
     const secp256k1_confederation_rpd_internal *internal = secp256k1_confederation_rpd_get(rpd);
-    secp256k1_confederation_signature authorizations[SECP256K1_CONFEDERATION_MAX_ROLES];
-    secp256k1_confederation_signature acknowledgments[SECP256K1_CONFEDERATION_MAX_ROLES];
-    secp256k1_confederation_dkg_broadcast broadcast;
-    unsigned char transition_hash[32];
+    secp256k1_confederation_ksd role_ksd;
+    secp256k1_confederation_fault_code fault;
+    uint32_t fault_index;
+    unsigned char transition_hash[32], role_hash[32];
     size_t roles = secp256k1_confederation_rpd_role_count(internal);
     size_t record_len = secp256k1_confederation_dkg_record_size(internal);
     size_t records_len = roles * record_len;
     size_t ciphertexts_len = roles * roles * 32;
     size_t broadcast_len = secp256k1_confederation_dkg_broadcast_size(internal);
-    size_t required = records_len + ciphertexts_len + broadcast_len + roles * 32;
+    size_t evidence_len = secp256k1_confederation_dkg_evidence_list_size(internal);
+    size_t required = records_len + ciphertexts_len + broadcast_len + roles * 128 + 2 * evidence_len;
+    unsigned char *records, *ciphertexts, *broadcast, *authorizations, *acknowledgments, *authorization_list, *acknowledgment_list;
     size_t i;
     int ret = 0;
     VERIFY_CHECK(ctx != NULL);
@@ -50,6 +59,7 @@ int secp256k1_confederation_dkg(const secp256k1_context *ctx, secp256k1_confeder
     ARG_CHECK(worklen != NULL);
     memset(out_ksd, 0, sizeof(*out_ksd));
     memset(out_transition, 0, sizeof(*out_transition));
+    memset(&role_ksd, 0, sizeof(role_ksd));
     if (out_shares != NULL) {
         memset(out_shares, 0, roles * sizeof(*out_shares));
     }
@@ -63,50 +73,60 @@ int secp256k1_confederation_dkg(const secp256k1_context *ctx, secp256k1_confeder
     if (!secp256k1_confederation_rpd_validate(ctx, rpd)) {
         return 0;
     }
+    records = work;
+    ciphertexts = records + records_len;
+    broadcast = ciphertexts + ciphertexts_len;
+    authorizations = broadcast + broadcast_len;
+    acknowledgments = authorizations + roles * 64;
+    authorization_list = acknowledgments + roles * 64;
+    acknowledgment_list = authorization_list + evidence_len;
     for (i = 0; i < roles; i++) {
-        secp256k1_confederation_role_id role;
         size_t record_outlen = record_len;
         size_t ciphertext_outlen = roles * 32;
-        role.group_id = internal->roles[i].group_id;
-        role.admin_id = internal->roles[i].admin_id;
-        if (!secp256k1_confederation_dkg_participant_step1(ctx, work + i * record_len, &record_outlen, work + records_len + i * roles * 32, &ciphertext_outlen, rpd, role, hostseckeys32 + 32 * i, dealer_seeds32 + 32 * i, session_seed32)) {
+        if (!secp256k1_confederation_dkg_participant_step1(ctx, records + i * record_len, &record_outlen, ciphertexts + i * roles * 32, &ciphertext_outlen, rpd, internal->roles[i].group_id, internal->roles[i].admin_id, hostseckeys32 + 32 * i, dealer_seeds32 + 32 * i, session_seed32)) {
             goto cleanup;
         }
     }
     {
         size_t outlen = broadcast_len;
-        if (!secp256k1_confederation_dkg_coordinator_step1(ctx, work + records_len + ciphertexts_len, &outlen, rpd, session_seed32, work, records_len, work + records_len, ciphertexts_len)
-                || outlen != broadcast_len
-                || !secp256k1_confederation_dkg_broadcast_parse(&broadcast, internal, work + records_len + ciphertexts_len, outlen)
-                || !secp256k1_confederation_dkg_derive_ksd(ctx, out_ksd, rpd, &broadcast)
-                || !secp256k1_confederation_dkg_genesis_prepare(ctx, out_transition, transition_hash, rpd, out_ksd)) {
+        if (!secp256k1_confederation_dkg_coordinator_step1(ctx, &fault, &fault_index, broadcast, &outlen, rpd, session_seed32, records, records_len, ciphertexts, ciphertexts_len)
+                || outlen != broadcast_len) {
             goto cleanup;
         }
     }
     for (i = 0; i < roles; i++) {
-        secp256k1_confederation_role_id role;
-        role.group_id = internal->roles[i].group_id;
-        role.admin_id = internal->roles[i].admin_id;
-        if (!secp256k1_confederation_dkg_recipient_verify(ctx, work + records_len + ciphertexts_len + broadcast_len + 32 * i, rpd, &broadcast, role, work + i * record_len, hostseckeys32 + 32 * i)) {
+        if (!secp256k1_confederation_dkg_participant_step2(ctx, &fault, &fault_index, &role_ksd, role_hash, authorizations + 64 * i, rpd, internal->roles[i].group_id, internal->roles[i].admin_id, hostseckeys32 + 32 * i, session_seed32, records + i * record_len, record_len, broadcast, broadcast_len)) {
             goto cleanup;
         }
-        authorizations[i].role = role;
-        acknowledgments[i].role = role;
-        if (!secp256k1_confederation_transition_evidence_sign(ctx, authorizations[i].signature, rpd, role, hostseckeys32 + 32 * i, transition_hash, "Confederation/transition/authorize")
-                || !secp256k1_confederation_transition_evidence_sign(ctx, acknowledgments[i].signature, rpd, role, hostseckeys32 + 32 * i, transition_hash, "Confederation/transition/acknowledge")) {
+        if (i == 0) {
+            memcpy(transition_hash, role_hash, 32);
+        } else if (secp256k1_memcmp_var(transition_hash, role_hash, 32) != 0) {
             goto cleanup;
         }
     }
-    if (!secp256k1_confederation_dkg_coordinator_finalize(ctx, out_transition, rpd, out_ksd, authorizations, roles, acknowledgments, roles)) {
-        goto cleanup;
+    {
+        size_t outlen = evidence_len;
+        if (!secp256k1_confederation_dkg_evidence_list_write(ctx, authorization_list, &outlen, rpd, authorizations)) {
+            goto cleanup;
+        }
     }
     for (i = 0; i < roles; i++) {
-        secp256k1_confederation_role_id role;
+        if (!secp256k1_confederation_dkg_participant_acknowledge(ctx, &fault, &fault_index, acknowledgments + 64 * i, rpd, internal->roles[i].group_id, internal->roles[i].admin_id, hostseckeys32 + 32 * i, transition_hash, authorization_list, evidence_len)) {
+            goto cleanup;
+        }
+    }
+    {
+        size_t outlen = evidence_len;
+        if (!secp256k1_confederation_dkg_evidence_list_write(ctx, acknowledgment_list, &outlen, rpd, acknowledgments)
+                || !secp256k1_confederation_dkg_derive_ksd(ctx, out_ksd, rpd, broadcast, broadcast_len)
+                || !secp256k1_confederation_dkg_coordinator_finalize(ctx, &fault, &fault_index, out_transition, rpd, out_ksd, authorization_list, evidence_len, acknowledgment_list, evidence_len)) {
+            goto cleanup;
+        }
+    }
+    for (i = 0; i < roles; i++) {
         secp256k1_confederation_share share;
         secp256k1_confederation_recovery recovery;
-        role.group_id = internal->roles[i].group_id;
-        role.admin_id = internal->roles[i].admin_id;
-        if (!secp256k1_confederation_dkg_participant_finalize(ctx, &share, &recovery, out_transition, rpd, out_ksd, role, work + records_len + ciphertexts_len + broadcast_len + 32 * i, hostseckeys32 + 32 * i, recovery_nonces32 + 32 * i)) {
+        if (!secp256k1_confederation_dkg_participant_finalize(ctx, &share, &recovery, out_transition, rpd, out_ksd, internal->roles[i].group_id, internal->roles[i].admin_id, hostseckeys32 + 32 * i, records + i * record_len, record_len, broadcast, broadcast_len, recovery_nonces32 + 32 * i)) {
             secp256k1_memclear_explicit(&share, sizeof(share));
             secp256k1_memclear_explicit(&recovery, sizeof(recovery));
             goto cleanup;
@@ -123,6 +143,7 @@ int secp256k1_confederation_dkg(const secp256k1_context *ctx, secp256k1_confeder
     ret = 1;
 cleanup:
     secp256k1_memclear_explicit(work, required);
+    secp256k1_memclear_explicit(&role_ksd, sizeof(role_ksd));
     if (!ret) {
         memset(out_ksd, 0, sizeof(*out_ksd));
         memset(out_transition, 0, sizeof(*out_transition));

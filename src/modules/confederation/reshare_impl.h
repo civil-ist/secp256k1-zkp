@@ -103,7 +103,7 @@ static int secp256k1_confederation_reshare_dealing_parse(secp256k1_confederation
 
 static void secp256k1_confederation_reshare_dealing_hash(const secp256k1_context *ctx, unsigned char *out32, const secp256k1_confederation_reshare_dealing *record, const secp256k1_confederation_rpd_internal *new_rpd, const unsigned char *params_hash32) {
     unsigned char encoded[SECP256K1_CONFEDERATION_RESHARE_DEALING_MAX_SIZE];
-    secp256k1_confederation_writer writer;
+    secp256k1_confederation_writer writer = {NULL, NULL, NULL, NULL};
     secp256k1_sha256 sha;
     writer.p = encoded;
     writer.end = encoded + sizeof(encoded);

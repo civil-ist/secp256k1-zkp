@@ -35,7 +35,7 @@ static size_t secp256k1_confederation_dkg_inner_label(unsigned char *out, uint32
     return offset + secp256k1_confederation_dkg_decimal(out + offset, coefficient);
 }
 
-static int secp256k1_confederation_dkg_participant_step1(const secp256k1_context *ctx, unsigned char *record_out, size_t *record_outlen, unsigned char *ciphertexts_out, size_t *ciphertexts_outlen, const secp256k1_confederation_rpd *rpd_pub, secp256k1_confederation_role_id dealer_role, const unsigned char *hostseckey32, const unsigned char *dealer_seed32, const unsigned char *session_seed32) {
+static int secp256k1_confederation_dkg_participant_step1_internal(const secp256k1_context *ctx, unsigned char *record_out, size_t *record_outlen, unsigned char *ciphertexts_out, size_t *ciphertexts_outlen, const secp256k1_confederation_rpd *rpd_pub, secp256k1_confederation_role_id dealer_role, const unsigned char *hostseckey32, const unsigned char *dealer_seed32, const unsigned char *session_seed32) {
     const secp256k1_confederation_rpd_internal *rpd = secp256k1_confederation_rpd_get(rpd_pub);
     secp256k1_confederation_dkg_record record;
     secp256k1_scalar outer[SECP256K1_CONFEDERATION_MAX_OUTER_COEFFICIENTS];

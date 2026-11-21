@@ -31,7 +31,7 @@ typedef struct {
 
 static void secp256k1_confederation_enroll_request_hash(const secp256k1_context *ctx, unsigned char *out32, const secp256k1_confederation_enroll_request *request) {
     unsigned char encoded[SECP256K1_CONFEDERATION_PARAMS_MAX_SIZE];
-    secp256k1_confederation_writer writer;
+    secp256k1_confederation_writer writer = {NULL, NULL, NULL, NULL};
     uint32_t i;
     int write_ok;
     writer.p = encoded;

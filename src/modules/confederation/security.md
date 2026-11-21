@@ -280,7 +280,12 @@ The following candidate evidence has been generated:
   paths for shares and recovery plus end-to-end public DKG and signing calls.
   Only protocol-public data and validity results are declassified;
 - the default build exports no confederation symbols; the experimental build
-  exports the 30 declared functions;
+  exports the 43 declared functions: the original 30, and 13 of the
+  distributed DKG step interface (implementation plan section 3.8). Those 13
+  wrap the internal steps above and add no cryptography, but as an API they have
+  had no independent review: in particular the fault each step assigns, the
+  rule that a role derives its own KSD before authorizing, and the rule that
+  acknowledgment follows verification of every authorization;
 - the Phase 2 DKG tests generate nine dealers and drive coordinator aggregation,
   all nine recipients, threshold reconstruction, genesis certification,
   recovery issuance, and investigation. Fixed-seed dealer ciphertexts, signed

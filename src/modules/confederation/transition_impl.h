@@ -168,8 +168,8 @@ static size_t secp256k1_confederation_transition_size(const secp256k1_confederat
 
 int secp256k1_confederation_transition_hash(const secp256k1_context *ctx, unsigned char *out32, const secp256k1_confederation_transition *transition_pub) {
     const secp256k1_confederation_transition_internal *transition = secp256k1_confederation_transition_get(transition_pub);
-    unsigned char buf[SECP256K1_CONFEDERATION_TRANSITION_UNSIGNED_SIZE];
-    secp256k1_confederation_writer writer;
+    secp256k1_confederation_writer writer = {NULL, NULL, NULL, NULL};
+    secp256k1_sha256 sha;
     VERIFY_CHECK(ctx != NULL);
     ARG_CHECK(out32 != NULL);
     ARG_CHECK(transition_pub != NULL);
@@ -184,12 +184,15 @@ int secp256k1_confederation_transition_hash(const secp256k1_context *ctx, unsign
         return 0;
     }
     STATIC_ASSERT(SECP256K1_CONFEDERATION_TRANSITION_UNSIGNED_SIZE == 43976);
-    writer.p = buf;
-    writer.end = buf + sizeof(buf);
+    /* Streamed: the unsigned encoding is up to 43,976 bytes, too much stack for
+     * an application thread (review F-38). */
+    secp256k1_sha256_initialize_tagged(secp256k1_get_hash_context(ctx), &sha, (const unsigned char *)"Confederation/transition", sizeof("Confederation/transition") - 1);
+    writer.sha = &sha;
+    writer.hash_ctx = secp256k1_get_hash_context(ctx);
     if (!secp256k1_confederation_transition_write(transition, &writer, 0)) {
         return 0;
     }
-    secp256k1_confederation_hash_tagged(ctx, "Confederation/transition", buf, (size_t)(writer.p - buf), out32);
+    secp256k1_sha256_finalize(secp256k1_get_hash_context(ctx), &sha, out32);
     return 1;
 }
 
@@ -578,15 +581,18 @@ static int secp256k1_confederation_transition_sequence_valid(const secp256k1_con
 }
 
 static int secp256k1_confederation_params_hash(const secp256k1_context *ctx, unsigned char *out32, const secp256k1_confederation_transition_internal *t) {
-    unsigned char buf[SECP256K1_CONFEDERATION_PARAMS_MAX_SIZE];
-    secp256k1_confederation_writer writer;
+    secp256k1_confederation_writer writer = {NULL, NULL, NULL, NULL};
+    secp256k1_sha256 sha;
     uint32_t i;
     const char *tag = t->operation == 6 ? "Confederation/reshare/params" : "Confederation/outer-enroll/params";
     if (t->recipient_count == 0) {
         return 0;
     }
-    writer.p = buf;
-    writer.end = buf + sizeof(buf);
+    /* Streamed rather than buffered: the old 32,020-byte buffer was 4 bytes short
+     * of the largest reshare preimage, and too much stack (review F-38). */
+    secp256k1_sha256_initialize_tagged(secp256k1_get_hash_context(ctx), &sha, (const unsigned char *)tag, strlen(tag));
+    writer.sha = &sha;
+    writer.hash_ctx = secp256k1_get_hash_context(ctx);
     if (!secp256k1_confederation_write_u32(&writer, SECP256K1_CONFEDERATION_DESCRIPTOR_VERSION)
             || !secp256k1_confederation_write_u32(&writer, t->operation)
             || !secp256k1_confederation_write(&writer, t->old_rpd_hash, 32)
@@ -610,7 +616,7 @@ static int secp256k1_confederation_params_hash(const secp256k1_context *ctx, uns
             || !secp256k1_confederation_write(&writer, t->proposal_session_id, 32)) {
         return 0;
     }
-    secp256k1_confederation_hash_tagged(ctx, tag, buf, (size_t)(writer.p - buf), out32);
+    secp256k1_sha256_finalize(secp256k1_get_hash_context(ctx), &sha, out32);
     return 1;
 }
 
@@ -998,7 +1004,7 @@ fail:
 }
 
 int secp256k1_confederation_transition_serialize(const secp256k1_context *ctx, unsigned char *out, size_t *outlen, const secp256k1_confederation_transition *transition, const secp256k1_confederation_rpd *old_rpd, const secp256k1_confederation_ksd *old_ksd, const secp256k1_confederation_rpd *new_rpd, const secp256k1_confederation_ksd *new_ksd) {
-    secp256k1_confederation_writer writer;
+    secp256k1_confederation_writer writer = {NULL, NULL, NULL, NULL};
     size_t required;
     VERIFY_CHECK(ctx != NULL);
     ARG_CHECK(out != NULL);

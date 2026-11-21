@@ -50,6 +50,7 @@ endif()
 
 if(SECP256K1_ENABLE_MODULE_CONFEDERATION)
   add_example(confederation)
+  add_example(confederation_distributed)
 
   add_executable(confederation_lifecycle_example confederation_lifecycle.c)
   target_include_directories(confederation_lifecycle_example PRIVATE

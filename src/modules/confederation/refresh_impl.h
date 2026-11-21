@@ -127,7 +127,7 @@ static int secp256k1_confederation_refresh_record_parse(secp256k1_confederation_
 
 static void secp256k1_confederation_refresh_record_hash(const secp256k1_context *ctx, unsigned char *out32, const secp256k1_confederation_refresh_record *record, const unsigned char *old_rpd_hash, const unsigned char *old_ksd_hash, const unsigned char *new_rpd_hash, const unsigned char *session_id32) {
     unsigned char encoded[141 + 33 * SECP256K1_CONFEDERATION_MAX_ROLES];
-    secp256k1_confederation_writer writer;
+    secp256k1_confederation_writer writer = {NULL, NULL, NULL, NULL};
     secp256k1_sha256 sha;
     int write_ok;
     writer.p = encoded;
@@ -280,7 +280,7 @@ static int secp256k1_confederation_refresh_dealer_step(const secp256k1_context *
         goto cleanup;
     }
     {
-        secp256k1_confederation_writer writer;
+        secp256k1_confederation_writer writer = {NULL, NULL, NULL, NULL};
         writer.p = record_out;
         writer.end = record_out + *record_outlen;
         if (!secp256k1_confederation_refresh_record_write(&record, &writer, 1)) {
@@ -302,7 +302,7 @@ cleanup:
 
 static int secp256k1_confederation_refresh_coordinator_step(const secp256k1_context *ctx, unsigned char *out, size_t *outlen, const secp256k1_confederation_rpd *old_rpd, const secp256k1_confederation_ksd *old_ksd, const secp256k1_confederation_rpd *new_rpd, uint32_t target, const secp256k1_confederation_role_id *helpers, uint32_t helper_count, const unsigned char *session_id32, const unsigned char *records, const unsigned char *ciphertexts32) {
     const secp256k1_confederation_rpd_internal *old_internal = secp256k1_confederation_rpd_get(old_rpd);
-    secp256k1_confederation_writer writer;
+    secp256k1_confederation_writer writer = {NULL, NULL, NULL, NULL};
     unsigned char old_rpd_hash[32], old_ksd_hash[32], new_rpd_hash[32], digest[32];
     size_t record_len = secp256k1_confederation_refresh_record_size(old_internal, target);
     size_t recipient_count = old_internal->groups[target].n_roles;

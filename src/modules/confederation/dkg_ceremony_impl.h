@@ -57,9 +57,9 @@ static void secp256k1_confederation_dkg_transcript_hash(const secp256k1_context 
     secp256k1_confederation_hash_tagged(ctx, "Confederation/dkg/transcript", broadcast->data, broadcast->len, out32);
 }
 
-static int secp256k1_confederation_dkg_coordinator_step1(const secp256k1_context *ctx, unsigned char *out, size_t *outlen, const secp256k1_confederation_rpd *rpd_pub, const unsigned char *session_seed32, const unsigned char *dealer_records, size_t dealer_records_len, const unsigned char *ciphertexts32, size_t ciphertexts_len) {
+static int secp256k1_confederation_dkg_coordinator_step1_internal(const secp256k1_context *ctx, unsigned char *out, size_t *outlen, const secp256k1_confederation_rpd *rpd_pub, const unsigned char *session_seed32, const unsigned char *dealer_records, size_t dealer_records_len, const unsigned char *ciphertexts32, size_t ciphertexts_len) {
     const secp256k1_confederation_rpd_internal *rpd = secp256k1_confederation_rpd_get(rpd_pub);
-    secp256k1_confederation_writer writer;
+    secp256k1_confederation_writer writer = {NULL, NULL, NULL, NULL};
     unsigned char rpd_hash[32], digest[32];
     size_t record_len = secp256k1_confederation_dkg_record_size(rpd);
     size_t role_count = secp256k1_confederation_rpd_role_count(rpd);
@@ -127,7 +127,7 @@ static int secp256k1_confederation_dkg_coordinator_step1(const secp256k1_context
     return *outlen == required;
 }
 
-static int secp256k1_confederation_dkg_derive_ksd(const secp256k1_context *ctx, secp256k1_confederation_ksd *out, const secp256k1_confederation_rpd *rpd_pub, const secp256k1_confederation_dkg_broadcast *broadcast) {
+static int secp256k1_confederation_dkg_derive_ksd_internal(const secp256k1_context *ctx, secp256k1_confederation_ksd *out, const secp256k1_confederation_rpd *rpd_pub, const secp256k1_confederation_dkg_broadcast *broadcast) {
     const secp256k1_confederation_rpd_internal *rpd = secp256k1_confederation_rpd_get(rpd_pub);
     secp256k1_confederation_ksd_internal *ksd = secp256k1_confederation_ksd_mut(out);
     secp256k1_gej outer_acc[SECP256K1_CONFEDERATION_MAX_OUTER_COEFFICIENTS];

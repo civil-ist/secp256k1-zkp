@@ -265,6 +265,15 @@ if BUILD_WINDOWS
 confederation_example_LDFLAGS += -lbcrypt
 endif
 TESTS += confederation_example
+noinst_PROGRAMS += confederation_distributed_example
+confederation_distributed_example_SOURCES = examples/confederation_distributed.c
+confederation_distributed_example_CPPFLAGS = -I$(top_srcdir)/include -DSECP256K1_STATIC
+confederation_distributed_example_LDADD = libsecp256k1.la
+confederation_distributed_example_LDFLAGS = -static
+if BUILD_WINDOWS
+confederation_distributed_example_LDFLAGS += -lbcrypt
+endif
+TESTS += confederation_distributed_example
 noinst_PROGRAMS += confederation_lifecycle_example
 confederation_lifecycle_example_SOURCES = examples/confederation_lifecycle.c
 confederation_lifecycle_example_CPPFLAGS = $(SECP_CONFIG_DEFINES) $(TEST_DEFINES) -DVERIFY

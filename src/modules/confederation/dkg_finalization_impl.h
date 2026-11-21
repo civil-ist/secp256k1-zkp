@@ -9,7 +9,7 @@
 #include "dkg.h"
 #include "recovery.h"
 
-static int secp256k1_confederation_dkg_genesis_prepare(const secp256k1_context *ctx, secp256k1_confederation_transition *out, unsigned char *transition_hash32, const secp256k1_confederation_rpd *rpd, const secp256k1_confederation_ksd *ksd) {
+static int secp256k1_confederation_dkg_genesis_prepare_internal(const secp256k1_context *ctx, secp256k1_confederation_transition *out, unsigned char *transition_hash32, const secp256k1_confederation_rpd *rpd, const secp256k1_confederation_ksd *ksd) {
     const secp256k1_confederation_rpd_internal *rpd_internal = secp256k1_confederation_rpd_get(rpd);
     const secp256k1_confederation_ksd_internal *ksd_internal = secp256k1_confederation_ksd_get(ksd);
     secp256k1_confederation_transition_internal *t = secp256k1_confederation_transition_mut(out);
@@ -83,7 +83,7 @@ static int secp256k1_confederation_dkg_verify_authorizations(const secp256k1_con
     return 1;
 }
 
-static int secp256k1_confederation_dkg_coordinator_finalize(const secp256k1_context *ctx, secp256k1_confederation_transition *transition, const secp256k1_confederation_rpd *rpd, const secp256k1_confederation_ksd *ksd, const secp256k1_confederation_signature *authorizations, uint32_t authorization_count, const secp256k1_confederation_signature *acknowledgments, uint32_t acknowledgment_count) {
+static int secp256k1_confederation_dkg_coordinator_finalize_internal(const secp256k1_context *ctx, secp256k1_confederation_transition *transition, const secp256k1_confederation_rpd *rpd, const secp256k1_confederation_ksd *ksd, const secp256k1_confederation_signature *authorizations, uint32_t authorization_count, const secp256k1_confederation_signature *acknowledgments, uint32_t acknowledgment_count) {
     secp256k1_confederation_transition_internal *t = secp256k1_confederation_transition_mut(transition);
     const secp256k1_confederation_rpd_internal *rpd_internal = secp256k1_confederation_rpd_get(rpd);
     uint32_t role_count = secp256k1_confederation_rpd_role_count(rpd_internal);
@@ -112,7 +112,7 @@ static int secp256k1_confederation_dkg_coordinator_finalize(const secp256k1_cont
     return 1;
 }
 
-static int secp256k1_confederation_dkg_participant_finalize(const secp256k1_context *ctx, secp256k1_confederation_share *out_share, secp256k1_confederation_recovery *out_recovery, const secp256k1_confederation_transition *transition, const secp256k1_confederation_rpd *rpd, const secp256k1_confederation_ksd *ksd, secp256k1_confederation_role_id role, const unsigned char *secshare32, const unsigned char *hostseckey32, const unsigned char *recovery_nonce32) {
+static int secp256k1_confederation_dkg_participant_finalize_internal(const secp256k1_context *ctx, secp256k1_confederation_share *out_share, secp256k1_confederation_recovery *out_recovery, const secp256k1_confederation_transition *transition, const secp256k1_confederation_rpd *rpd, const secp256k1_confederation_ksd *ksd, secp256k1_confederation_role_id role, const unsigned char *secshare32, const unsigned char *hostseckey32, const unsigned char *recovery_nonce32) {
     secp256k1_confederation_share share;
     secp256k1_confederation_recovery recovery;
     unsigned char transition_hash[32];
@@ -154,7 +154,7 @@ static void secp256k1_confederation_dkg_investigation_hash(const secp256k1_conte
     secp256k1_sha256_finalize(secp256k1_get_hash_context(ctx), &sha, out32);
 }
 
-static int secp256k1_confederation_dkg_investigation_response(const secp256k1_context *ctx, unsigned char *out, size_t *outlen, const secp256k1_confederation_rpd *rpd_pub, const unsigned char *session_seed32, secp256k1_confederation_role_id dealer_role, const unsigned char *ciphertexts32, size_t ciphertexts_len) {
+static int secp256k1_confederation_dkg_investigation_response_internal(const secp256k1_context *ctx, unsigned char *out, size_t *outlen, const secp256k1_confederation_rpd *rpd_pub, const unsigned char *session_seed32, secp256k1_confederation_role_id dealer_role, const unsigned char *ciphertexts32, size_t ciphertexts_len) {
     const secp256k1_confederation_rpd_internal *rpd = secp256k1_confederation_rpd_get(rpd_pub);
     unsigned char rpd_hash[32];
     uint32_t dealer_index;
@@ -202,7 +202,7 @@ static int secp256k1_confederation_dkg_partial_pubshare(secp256k1_ge *out, const
     return !secp256k1_ge_is_infinity(out);
 }
 
-static int secp256k1_confederation_dkg_investigate(const secp256k1_context *ctx, secp256k1_confederation_fault_code *fault_code, uint32_t *fault_index, const secp256k1_confederation_rpd *rpd_pub, const secp256k1_confederation_dkg_broadcast *broadcast, secp256k1_confederation_role_id recipient, const unsigned char *recipient_seckey32, const unsigned char *responses, size_t responses_len) {
+static int secp256k1_confederation_dkg_investigate_internal(const secp256k1_context *ctx, secp256k1_confederation_fault_code *fault_code, uint32_t *fault_index, const secp256k1_confederation_rpd *rpd_pub, const secp256k1_confederation_dkg_broadcast *broadcast, secp256k1_confederation_role_id recipient, const unsigned char *recipient_seckey32, const unsigned char *responses, size_t responses_len) {
     const secp256k1_confederation_rpd_internal *rpd = secp256k1_confederation_rpd_get(rpd_pub);
     unsigned char rpd_hash[32], expected_hash[32];
     const unsigned char *session_seed = broadcast->data + 32;

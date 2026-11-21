@@ -35,6 +35,17 @@ They do not provide network transport, timers, persistent attempt ledgers, or
 consensus. Applications must implement those concerns and must not treat a
 one-process call as a distributed-protocol deployment.
 
+The initial DKG is also exposed step by step, one role per device
+(`secp256k1_confederation_dkg_participant_step1` and the functions beside it in
+the public header; implementation plan section 3.8). The steps are stateless: a
+role recomputes a step from what it stored. Every role derives the KSD and the
+genesis transition itself before authorizing, and acknowledges only after
+verifying every authorization; the application must durably store what
+protocol section 7.6 step 3 lists before that acknowledgment. The one-process
+`secp256k1_confederation_dkg` is these steps called in order, and
+`examples/confederation_distributed.c` runs them with nothing but bytes between
+roles.
+
 The lower-level round-step state machines for enrollment, refresh, masking, and
 resharing are internal at present. There is no public lifecycle orchestration
 API. The high-level signing API accepts only an already installed RPD/KSD pair

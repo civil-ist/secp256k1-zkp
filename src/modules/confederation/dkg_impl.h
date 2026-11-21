@@ -36,7 +36,7 @@ static int secp256k1_confederation_dkg_dealer_scalar(const secp256k1_context *ct
 
 static int secp256k1_confederation_dkg_pad_context(const secp256k1_confederation_rpd_internal *rpd, const unsigned char *rpd_hash32, secp256k1_confederation_role_id sender, secp256k1_confederation_role_id recipient, const secp256k1_ge *ephemeral_pub, const unsigned char *session_seed32, uint32_t message_index, unsigned char *out, size_t *outlen) {
     static const unsigned char zeros[32] = {0};
-    secp256k1_confederation_writer writer;
+    secp256k1_confederation_writer writer = {NULL, NULL, NULL, NULL};
     secp256k1_ge nonce_copy = *ephemeral_pub;
     unsigned char nonce33[33];
     uint32_t sender_index, recipient_index;
@@ -210,7 +210,7 @@ static int secp256k1_confederation_dkg_record_write(const secp256k1_confederatio
 }
 
 static int secp256k1_confederation_dkg_record_serialize(const secp256k1_context *ctx, unsigned char *out, size_t *outlen, const secp256k1_confederation_rpd_internal *rpd, const secp256k1_confederation_dkg_record *record, int include_signature) {
-    secp256k1_confederation_writer writer;
+    secp256k1_confederation_writer writer = {NULL, NULL, NULL, NULL};
     (void)ctx;
     writer.p = out;
     writer.end = out + *outlen;

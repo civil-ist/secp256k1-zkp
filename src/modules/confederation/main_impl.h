@@ -15,6 +15,7 @@
 #include "dkg_ceremony_impl.h"
 #include "recovery_impl.h"
 #include "dkg_finalization_impl.h"
+#include "dkg_api_impl.h"
 #include "sign_impl.h"
 #include "sign_partial_impl.h"
 #include "enroll_impl.h"

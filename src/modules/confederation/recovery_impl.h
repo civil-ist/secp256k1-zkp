@@ -36,7 +36,7 @@ static int secp256k1_confederation_recovery_write(const secp256k1_confederation_
 
 static void secp256k1_confederation_recovery_mac(const secp256k1_context *ctx, unsigned char *out32, const secp256k1_confederation_recovery_internal *recovery, const unsigned char *mac_key) {
     secp256k1_confederation_recovery_internal copy = *recovery;
-    secp256k1_confederation_writer writer;
+    secp256k1_confederation_writer writer = {NULL, NULL, NULL, NULL};
     unsigned char encoded[SECP256K1_CONFEDERATION_RECOVERY_SIZE];
     secp256k1_hmac_sha256 hmac;
     int ret;
@@ -218,7 +218,7 @@ int secp256k1_confederation_recovery_open(const secp256k1_context *ctx, secp256k
 }
 
 int secp256k1_confederation_recovery_serialize(const secp256k1_context *ctx, unsigned char *out, size_t *outlen, const secp256k1_confederation_recovery *recovery) {
-    secp256k1_confederation_writer writer;
+    secp256k1_confederation_writer writer = {NULL, NULL, NULL, NULL};
     VERIFY_CHECK(ctx != NULL);
     ARG_CHECK(out != NULL);
     ARG_CHECK(outlen != NULL);

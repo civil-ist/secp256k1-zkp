@@ -21,7 +21,7 @@ static void secp256k1_confederation_sign_sha256(const secp256k1_context *ctx, un
 }
 
 static int secp256k1_confederation_d_sign_write(const secp256k1_confederation_sign_session *session, unsigned char *out, size_t *outlen) {
-    secp256k1_confederation_writer writer;
+    secp256k1_confederation_writer writer = {NULL, NULL, NULL, NULL};
     uint32_t i, j;
     uint32_t offset = 0;
     writer.p = out;
@@ -257,7 +257,7 @@ static int secp256k1_confederation_d_sign_check(const secp256k1_context *ctx, co
 }
 
 static int secp256k1_confederation_nonce_transcript_write(const secp256k1_context *ctx, unsigned char *out, size_t *outlen, const secp256k1_confederation_sign_session *session, const secp256k1_frost_pubnonce *const *pubnonces) {
-    secp256k1_confederation_writer writer;
+    secp256k1_confederation_writer writer = {NULL, NULL, NULL, NULL};
     size_t required = 12 + 74 * (size_t)session->signer_count;
     uint32_t i;
     if (*outlen < required) {
@@ -465,7 +465,7 @@ static int secp256k1_confederation_signer_confirm(const secp256k1_context *ctx, 
 }
 
 static int secp256k1_confederation_confirmation_certificate_write(const secp256k1_context *ctx, unsigned char *out, size_t *outlen, const secp256k1_confederation_sign_session *session, const unsigned char *d_sign, size_t d_sign_len, const unsigned char *nonce_transcript, size_t nonce_transcript_len, const unsigned char *message32, const unsigned char *const *signatures64) {
-    secp256k1_confederation_writer writer;
+    secp256k1_confederation_writer writer = {NULL, NULL, NULL, NULL};
     unsigned char confirmation_hash[32];
     size_t required = 44 + 72 * (size_t)session->signer_count;
     uint32_t offset = 0;

@@ -15,7 +15,7 @@
 #define SECP256K1_CONFEDERATION_CHANNEL_CONTEXT_MAX_SIZE 2048
 
 static int secp256k1_confederation_channel_write_context(const secp256k1_confederation_rpd_internal *sender_rpd, const secp256k1_confederation_rpd_internal *recipient_rpd, const secp256k1_confederation_channel_context *context, unsigned char *out, size_t *outlen) {
-    secp256k1_confederation_writer writer;
+    secp256k1_confederation_writer writer = {NULL, NULL, NULL, NULL};
     uint32_t sender_index;
     uint32_t i;
     writer.p = out;

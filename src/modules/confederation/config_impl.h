@@ -19,9 +19,15 @@ typedef struct {
     const unsigned char *end;
 } secp256k1_confederation_reader;
 
+/* A writer either fills [p, end) or, when sha is set, feeds everything to that
+ * hash and keeps nothing: the transition and params hashes stream their
+ * preimages rather than holding them on the stack (review F-38). Every writer
+ * is declared with an initializer so sha starts NULL. */
 typedef struct {
     unsigned char *p;
     unsigned char *end;
+    secp256k1_sha256 *sha;
+    const secp256k1_hash_ctx *hash_ctx;
 } secp256k1_confederation_writer;
 
 static int secp256k1_confederation_read(secp256k1_confederation_reader *reader, unsigned char *out, size_t len) {
@@ -63,6 +69,10 @@ static int secp256k1_confederation_read_point(secp256k1_confederation_reader *re
 }
 
 static int secp256k1_confederation_write(secp256k1_confederation_writer *writer, const unsigned char *in, size_t len) {
+    if (writer->sha != NULL) {
+        secp256k1_sha256_write(writer->hash_ctx, writer->sha, in, len);
+        return 1;
+    }
     if ((size_t)(writer->end - writer->p) < len) {
         return 0;
     }
@@ -290,7 +300,7 @@ fail:
 }
 
 int secp256k1_confederation_rpd_serialize(const secp256k1_context *ctx, unsigned char *out, size_t *outlen, const secp256k1_confederation_rpd *rpd) {
-    secp256k1_confederation_writer writer;
+    secp256k1_confederation_writer writer = {NULL, NULL, NULL, NULL};
     size_t required;
     VERIFY_CHECK(ctx != NULL);
     ARG_CHECK(out != NULL);
@@ -521,7 +531,7 @@ fail:
 }
 
 int secp256k1_confederation_ksd_serialize(const secp256k1_context *ctx, unsigned char *out, size_t *outlen, const secp256k1_confederation_ksd *ksd, const secp256k1_confederation_rpd *rpd) {
-    secp256k1_confederation_writer writer;
+    secp256k1_confederation_writer writer = {NULL, NULL, NULL, NULL};
     size_t required;
     VERIFY_CHECK(ctx != NULL);
     ARG_CHECK(out != NULL);

@@ -464,12 +464,24 @@ ephemeral secret nonce and every polynomial coefficient from that seed using
 `Confederation/<operation>/dealer_seed`. The layout is `seed || label`, where
 `label` is `"nonce"`, `"outer/" || u32(k)`, `"inner/" || u32(group_id) ||
 u32(coefficient_index)`, `"delta/" || role_id(source) || role_id(destination)`,
-or `"deal/" || u32(group_id) || u32(coefficient_index)`. The same nonce is used
+or `"deal/" || u32(group_id) || u32(coefficient_index)`.
+
+The initial DKG (operation `dkg`) spells its outer and inner labels as ASCII
+text instead, and only it does: `"outer-" || dec(k)` and `"inner-" ||
+dec(group_id) || "-" || dec(coefficient_index)`, where `dec` is the shortest
+decimal representation without leading zeros (`0` for zero). Its nonce label is
+`"nonce"`. Changing these labels changes every DKG output and vector, so this
+text follows the implementation rather than the reverse. The same nonce is used
 for the delta and deal channels and is included in the signed row and dealing
 records. Reusing a seed therefore always produces the same polynomial, never a
-different polynomial under the same context. Dealer seeds are erased after
-record submission and are included in the post-install and abandoned-attempt
-erasure lists. Transport pads provide confidentiality only; they do not
+different polynomial under the same context. Dealer seeds are erased once the
+signed record and evaluation vector are durably stored for retransmission, and
+no later than when the dealer accepts a coordinator broadcast containing that
+record. They are included in the post-install and abandoned-attempt erasure
+lists. Because the record and vector are a deterministic function of the seed,
+the host key, the RPD, and the session seed, recomputing them from a retained
+seed before erasure reproduces the same bytes; it never produces a second
+record. After erasure a dealer retransmits only its stored bytes. Transport pads provide confidentiality only; they do not
 authenticate the sender or approve the public parameters.
 
 A self-recipient exists only within one RPD when sender and recipient have the
@@ -588,7 +600,9 @@ fresh polynomial randomness:
 5. Send the complete `DealerRecord` and evaluation vector to the coordinator.
    Evaluations use the channel in section 6 with `session_seed` and bind sender
    and recipient roles. Then erase the dealer's secret polynomial coefficients
-   and ephemeral secret nonce. Recipients retain only public ephemeral nonces.
+   and ephemeral secret nonce, and erase the dealer seed as section 6.2 states.
+   Recipients retain only public ephemeral nonces. A dealer keeps its own signed
+   record: it is the reference for the byte-for-byte check in section 7.4.
 
 ### 7.3 Coordinator broadcast, transcript, and aggregates
 
@@ -712,10 +726,12 @@ RPD/KSD pair and the transcript-derived operation session identifier. It then:
 1. Computes the transition hash and produces its **authorization** signature as
    defined in section 4.2. The coordinator broadcasts every authorization.
 2. Verifies every role's authorization for the identical transition hash.
-3. Stores its own opaque share, the public ephemeral nonces needed to reproduce
-   its pads, the summed ciphertext, the complete CoordinatorBroadcast and
-   investigation messages needed to recompute the KSD, their hashes, and the
-   recovery pre-commitment data. That pre-commitment data is the RPD, session
+3. Stores its own opaque share, or the inputs that recompute it: its own signed
+   record and the complete CoordinatorBroadcast, decrypted again with its host
+   secret key as in section 7.4. It also stores the public ephemeral nonces
+   needed to reproduce its pads, the summed ciphertext, the complete
+   CoordinatorBroadcast and investigation messages needed to recompute the KSD,
+   their hashes, and the recovery pre-commitment data. That pre-commitment data is the RPD, session
    seed, signed dealer records, aggregate commitments, and public nonces. No
    RecoveryPackage is issued before a validated transition hash exists.
 4. Marks the signed session **pending**, then produces its **acknowledgment**

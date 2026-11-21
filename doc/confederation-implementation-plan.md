@@ -474,6 +474,8 @@ polynomial state:
 - **Signing:** nonce aggregation, confirmation sign/verify, member sign/verify,
   group aggregate/verify, outer aggregate, tweak handling, and final
   verification.
+
+Section 3.8 fixes the DKG and signing families for the initial DKG and Option A.
 - **Inner enrollment:** request generation/verification, helper steps, target
   finalization, and certified descriptor update.
 - **Outer enrollment:** old-helper masking, masked dealing, new-member
@@ -484,6 +486,59 @@ polynomial state:
 The signing function must require a valid confirmation certificate and an opaque
 share with matching current metadata. Callers must not be able to skip either
 check.
+
+### 3.8 Distributed step interface for the initial DKG and Option A
+
+The one-process `secp256k1_confederation_dkg` and `secp256k1_confederation_sign`
+are test harnesses. Running one role per device needs the steps they call,
+public, with these rules:
+
+- **Stateless DKG steps.** Every DKG step is a deterministic function of its
+  explicit inputs; no internal randomness is drawn. No participant-state type
+  crosses the API. A role that restarts recomputes a step from what it stored.
+- **The recipient derives everything it signs.** The participant's second step
+  parses the broadcast, compares its own record (section 7.4 step 3), verifies
+  every record, derives the KSD and the genesis transition itself, decrypts and
+  checks its own share, discards it, and only then authorizes. It never accepts
+  a KSD from the coordinator.
+- **Acknowledgment is separate.** It verifies every authorization and is called
+  only after the caller has durably stored what section 7.6 step 3 lists.
+- **Finalization recomputes the share** from the role's own record, the
+  broadcast and the host key, so no public function returns a bare scalar.
+- **Faults are values**: `secp256k1_confederation_fault_code` with a flattened
+  role index or `UINT32_MAX`.
+- **Signing state is volatile and guarded.** `secp256k1_confederation_signer`
+  is opaque, carries the issued/confirmed/consumed state of section 8, and must
+  not be copied, serialized or restored. Nonce generation takes fresh caller
+  randomness and wipes it.
+- **Every signer derives `D_sign` itself** and compares the coordinator's bytes
+  with it before revealing a nonce.
+
+| function | role | protocol |
+|---|---|---|
+| `dkg_participant_step1` | every role | 7.1, 7.2 |
+| `dkg_coordinator_step1` | coordinator | 7.3 |
+| `dkg_derive_ksd`, `dkg_genesis_prepare` | any | 7.3, 7.6 |
+| `dkg_participant_step2` | every role | 7.4, 7.6 step 1 |
+| `dkg_verify_evidence` | any | 7.6 step 2, 4.2 |
+| `dkg_participant_acknowledge` | every role | 7.6 steps 2 to 4 |
+| `dkg_coordinator_finalize` | coordinator | 7.6 |
+| `dkg_participant_finalize` | every role | 7.6, 13 |
+| `dkg_investigation_response`, `dkg_investigate` | coordinator, recipient | 7.5 |
+| `sign_session_init`, `sign_session_check` | every signer | 8.1 |
+| `signer_nonce_gen`, `nonce_transcript_write` | signer, outer coordinator | 8.2 |
+| `signer_confirm`, `confirmation_certificate_write`, `confirmation_verify` | signer, outer coordinator, any | 8.3 |
+| `signer_partial`, `member_partial_verify`, `group_partial_aggregate`, `group_partial_verify` | signer, group coordinator, outer coordinator | 8.5 |
+| `outer_aggregate` | outer coordinator | 8.6 |
+
+New encodings: an evidence list (`u32 count` and `count` entries of `role_id ||
+sig64`, the certificate's own entries, in role order) for authorizations and
+acknowledgments, and a 36-byte group partial (`u32 group_id || scalar32`).
+
+The one-process functions are re-expressed over these steps in protocol order,
+so the steps carry every existing test and vector. `secp256k1_confederation_sign`
+then takes one fresh secret per signer from its caller rather than deriving
+nonce randomness from the session identifier.
 
 ## 4. Phased implementation
 

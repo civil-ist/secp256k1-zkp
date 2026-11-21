@@ -17,7 +17,7 @@ static int secp256k1_confederation_dkg_dealer_scalar(const secp256k1_context *ct
     unsigned char buf[SECP256K1_CONFEDERATION_DKG_EVALUATION_DIGEST_SIZE];
     unsigned char hash[32];
     int overflow;
-    if (label_len > sizeof(buf)) {
+    if (label_len > sizeof(buf) - 32) {
         return 0;
     }
     memcpy(buf, seed32, 32);
@@ -143,7 +143,9 @@ static int secp256k1_confederation_dkg_recipient_pad(const secp256k1_context *ct
         return 0;
     }
     if (sender.group_id == recipient.group_id && sender.admin_id == recipient.admin_id) {
-        return secp256k1_confederation_dkg_self_pad(ctx, out, rpd, rpd_hash32, sender, recipient, recipient_seckey32, ephemeral_pub, session_seed32, message_index);
+        int ret = secp256k1_confederation_dkg_self_pad(ctx, out, rpd, rpd_hash32, sender, recipient, recipient_seckey32, ephemeral_pub, session_seed32, message_index);
+        secp256k1_scalar_clear(&recipient_sec);
+        return ret;
     }
     secp256k1_gej_set_ge(&shared_j, ephemeral_pub);
     secp256k1_ecmult(&shared_j, &shared_j, &recipient_sec, NULL);
@@ -276,10 +278,13 @@ static void secp256k1_confederation_dkg_record_hash(const secp256k1_context *ctx
 static int secp256k1_confederation_dkg_record_verify(const secp256k1_context *ctx, const secp256k1_confederation_rpd_internal *rpd, const unsigned char *rpd_hash32, const secp256k1_confederation_dkg_record *record, const unsigned char *session_seed32) {
     unsigned char record_hash[32], pop_hash[32];
     secp256k1_ge a0 = record->outer[0];
+    secp256k1_ge ephemeral_pub;
     unsigned char a0_bytes[33];
     secp256k1_xonly_pubkey a0_xonly;
     uint32_t index;
-    if (!secp256k1_confederation_role_index(rpd, record->role, &index)) {
+    if (record->outer_count != rpd->threshold
+            || !secp256k1_confederation_role_index(rpd, record->role, &index)
+            || !secp256k1_eckey_pubkey_parse(&ephemeral_pub, record->ephemeral_pubnonce, 33)) {
         return 0;
     }
     secp256k1_confederation_dkg_record_hash(ctx, record_hash, rpd, rpd_hash32, record, session_seed32);

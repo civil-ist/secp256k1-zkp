@@ -1505,6 +1505,8 @@ def main():
         "recovery_tag": recovery["tag"].hex(),
         "dkg_session_seed": dkg["session_seed"].hex(),
         "dkg_broadcast": dkg["broadcast"].hex(),
+        "dkg_ciphertexts": b"".join(dealer["evaluations"][role][2].to_bytes(32, "big")
+                                    for dealer in dkg["dealers"] for role in roles(rpd)).hex(),
         "dkg_substitution_rejected": dkg["substitution_rejected"],
         "small_dkg_substitution_rejected": small_dkg["substitution_rejected"],
         "investigation_fault_type": dkg["investigation_fault_type"],
@@ -1550,6 +1552,7 @@ def main():
                             ("recovery_tag", output["recovery_tag"]),
                             ("dkg_session_seed", output["dkg_session_seed"]),
                             ("dkg_broadcast", output["dkg_broadcast"]),
+                            ("dkg_ciphertexts", output["dkg_ciphertexts"]),
                             ("masking_params_hash", output["masking_params_hash"]),
                             ("masking_matrix_hash", output["masking_matrix_hash"])):
         header.append(c_array(f"confederation_vec_{name}", bytes.fromhex(hex_value)))

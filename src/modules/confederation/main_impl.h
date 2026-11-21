@@ -11,6 +11,7 @@
 #include "share_impl.h"
 #include "transition_impl.h"
 #include "dkg_impl.h"
+#include "dkg_ceremony_impl.h"
 #include "recovery_impl.h"
 #include "access_impl.h"
 

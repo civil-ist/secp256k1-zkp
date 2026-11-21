@@ -25,8 +25,9 @@ extern "C" {
  *  The version 1 candidate protocol is specified in
  *  doc/confederation-protocol.md. M0 and the remediated M1 implementation were
  *  accepted with limitations; full masking as changed has no independent
- *  review, and the Phase 2 DKG implementation has not been independently
- *  reviewed. See src/modules/confederation/security.md.
+ *  review, and the DKG, signing, and lifecycle implementations require
+ *  independent implementation review before experimental release. See
+ *  src/modules/confederation/security.md.
  */
 #define SECP256K1_CONFEDERATION_VERSION 1
 #define SECP256K1_CONFEDERATION_MAX_GROUPS 64

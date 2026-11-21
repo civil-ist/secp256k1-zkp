@@ -123,6 +123,7 @@ static int secp256k1_confederation_dkg_coordinator_step1(const secp256k1_context
         }
     }
     *outlen = (size_t)(writer.p - out);
+    secp256k1_declassify(ctx, out, *outlen);
     return *outlen == required;
 }
 
@@ -203,6 +204,7 @@ static int secp256k1_confederation_dkg_derive_ksd(const secp256k1_context *ctx, 
     if (!secp256k1_confederation_ksd_validate(ctx, out, rpd_pub)) {
         goto fail;
     }
+    secp256k1_declassify(ctx, out, sizeof(*out));
     return 1;
 fail:
     memset(out, 0, sizeof(*out));
@@ -273,8 +275,12 @@ static int secp256k1_confederation_dkg_recipient_verify(const secp256k1_context 
     }
     secp256k1_scalar_negate(&pad_sum, &pad_sum);
     secp256k1_scalar_add(&share, &share, &pad_sum);
-    if (secp256k1_scalar_is_zero(&share)) {
-        goto fail;
+    {
+        int valid = !secp256k1_scalar_is_zero(&share);
+        secp256k1_declassify(ctx, &valid, sizeof(valid));
+        if (!valid) {
+            goto fail;
+        }
     }
     {
         secp256k1_gej actualj;

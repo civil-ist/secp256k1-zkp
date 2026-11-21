@@ -120,6 +120,7 @@ static int secp256k1_confederation_sign_session_init(const secp256k1_context *ct
     uint32_t i, j;
     uint32_t tweak_count;
     memset(out, 0, sizeof(*out));
+    secp256k1_declassify(ctx, session_id32, 32);
     if (!secp256k1_confederation_ksd_validate(ctx, ksd_pub, rpd_pub)
             || secp256k1_is_zero_array(session_id32, 32)
             || outer_count == 0 || outer_count > rpd->n_groups || signer_count > SECP256K1_CONFEDERATION_MAX_ROLES
@@ -190,6 +191,7 @@ static int secp256k1_confederation_sign_session_init(const secp256k1_context *ct
         secp256k1_sha256_write(secp256k1_get_hash_context(ctx), &sha, tweak_sequence, tweak_sequence_len);
         secp256k1_sha256_finalize(secp256k1_get_hash_context(ctx), &sha, out->tweak_cache_hash);
     }
+    secp256k1_declassify(ctx, out, sizeof(*out));
     if (!secp256k1_confederation_d_sign_write(out, encoded, &encoded_len)) {
         goto fail;
     }
@@ -205,6 +207,8 @@ static int secp256k1_confederation_sign_session_init(const secp256k1_context *ct
     *d_sign_outlen = required;
     out->d_sign_len = required;
     secp256k1_confederation_sign_sha256(ctx, out->d_sign_hash, encoded, required);
+    secp256k1_declassify(ctx, out, sizeof(*out));
+    secp256k1_declassify(ctx, d_sign_out, required);
     return 1;
 fail:
     memset(out, 0, sizeof(*out));
@@ -397,6 +401,7 @@ static int secp256k1_confederation_signer_nonce_gen(const secp256k1_context *ctx
         secp256k1_confederation_signer_abort(out);
         return 0;
     }
+    secp256k1_declassify(ctx, &out->pubnonce, sizeof(out->pubnonce));
     return 1;
 }
 
@@ -407,10 +412,15 @@ static int secp256k1_confederation_sign_raw_host(const secp256k1_context *ctx, u
         return 0;
     }
     ret = secp256k1_keypair_create(ctx, &keypair, hostseckey32);
+    secp256k1_declassify(ctx, &ret, sizeof(ret));
     if (ret) {
         ret = secp256k1_schnorrsig_sign32(ctx, signature64, hash32, &keypair, NULL);
+        secp256k1_declassify(ctx, &ret, sizeof(ret));
     }
     secp256k1_memclear_explicit(&keypair, sizeof(keypair));
+    if (ret) {
+        secp256k1_declassify(ctx, signature64, 64);
+    }
     return ret;
 }
 

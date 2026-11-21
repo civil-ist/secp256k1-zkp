@@ -10,11 +10,12 @@ independent review.** The
 protocol candidate in
 `doc/confederation-protocol.md` and this claims document are research artifacts.
 The C implementation contains build scaffolding, descriptors, transitions,
-access analysis, opaque shares, recovery envelopes, the initial DKG ceremony,
-and Option A signing with session tweaks. The Phase 2 DKG and Phase 3 signing
-code has not been independently reviewed. Enrollment, refresh, and resharing
-remain unimplemented; there is no audited security proof and no production
-readiness claim.
+access analysis, opaque shares and recovery envelopes, the initial DKG
+ceremony, Option A signing with session tweaks, inner enrollment and repair,
+group refresh, full-masked outer enrollment, general nested resharing, and a
+high-level DKG/signing orchestration API with an example, benchmark, and parser
+fuzz harness. All of this new protocol code requires independent implementation
+review; there is no audited security proof and no production readiness claim.
 
 An implementation review of the M1 code at commit `c0a54e3b` is recorded in
 `doc/confederation-review.md` section 8. Its decision was **changes required**.
@@ -276,9 +277,10 @@ The following candidate evidence has been generated:
   confederation runs;
 - AddressSanitizer/UBSan, MemorySanitizer, and Valgrind memcheck confederation
   targets passed. The Valgrind constant-time harness covers success and failure
-  paths for shares and recovery, with context-gated declassification only;
+  paths for shares and recovery plus end-to-end public DKG and signing calls.
+  Only protocol-public data and validity results are declassified;
 - the default build exports no confederation symbols; the experimental build
-  exports the 26 declared functions;
+  exports the 30 declared functions;
 - the Phase 2 DKG tests generate nine dealers and drive coordinator aggregation,
   all nine recipients, threshold reconstruction, genesis certification,
   recovery issuance, and investigation. Fixed-seed dealer ciphertexts, signed
@@ -286,8 +288,8 @@ The following candidate evidence has been generated:
   responses, and RecoveryPackages match the independent Python model
   byte-for-byte. Negative tests cover duplicate and malformed records,
   inconsistent aggregates, invalid certificates, coordinator faults, and signed
-  dealer faults. These entry points are internal while the experimental API and
-  example integration remain pending;
+  dealer faults. A later high-level public orchestration API exposes these
+  operations without providing network transport or durable attempt records;
 - all 486 CMake tests and all 10 Autotools test groups passed on the Phase 2
   tree, including both verified and no-verify confederation runs;
 - the Phase 3 tests cover canonical D_sign and tweak derivation, live FROST
@@ -297,6 +299,16 @@ The following candidate evidence has been generated:
   final keys, consumed nonces, malformed sessions, and insufficient coalitions;
 - all 492 CMake tests and all 10 Autotools test groups passed on the Phase 3
   tree, including ASan/UBSan and MemorySanitizer confederation runs;
+- lifecycle tests cover signed inner enrollment and repair, group-local refresh,
+  full-masked A/B-to-D enrollment, fixed-roster rotation with an inner threshold
+  change, group removal, fresh host rotation, every recipient acknowledgment,
+  and tampered row, matrix, evaluation, and certificate rejection. Public API
+  tests reproduce exact DKG artifacts and verify a final BIP340 signature with
+  group C offline. The parser fuzz harness and DKG/signing benchmark are wired
+  into CMake, Autotools, and CI;
+- all 504 CMake tests and all 12 Autotools test groups passed on the final
+  implementation tree, including verified and no-verify runs, ASan/UBSan,
+  MemorySanitizer, and Valgrind checks;
 - the reviewer reproduced these results on commit `6c75cf33` (470 CMake tests
   and 10 Autotools test groups) and confirmed the F-06 and F-17 through F-21
   remediation closed in review-package section 13;
@@ -311,11 +323,11 @@ The following candidate evidence has been generated:
 - the reviewer reproduced the test results on commit `26beb309` in
   review-package section 19.2. The two C rotation tests do not reach the
   rotation check (finding F-38);
-- malformed-message, coordinator-fault, and secret-erasure tests for signing,
-  enrollment, refresh, and resharing remain pending later phases.
+- malformed-message and coordinator-fault tests now cover the initial DKG,
+  signing, enrollment, refresh, outer enrollment, and resharing. Secret-erasure
+  review remains part of the required independent implementation review.
 
-These results are M1 and Phase 2 implementation evidence, not final
-release-gate evidence.
+These results are implementation evidence, not final release-gate evidence.
 
 These tests can establish implementation correctness and regressions. They do
 not establish unforgeability, general malicious security, canonical consensus,
@@ -429,11 +441,13 @@ Work that may proceed at risk of rework while review is pending:
 - Python reference and coalition models;
 - build scaffolding and descriptor parsing/validation.
 
-C implementations of signing, enrollment, refresh, and resharing must wait for
-the corresponding protocol sign-off and resolution of their implementation
-prerequisites. The initial DKG proceeded under its accepted-with-limitations
-protocol decision; its new C implementation still requires independent review.
-Passing a build or test suite is not a substitute for those reviews.
+The C implementations of signing, enrollment, refresh, and resharing are
+at-risk experimental work and do not satisfy the corresponding protocol
+sign-off or implementation-prerequisite gates. They must not be activated or
+released as reviewed experimental features until those gates are resolved. The
+initial DKG proceeded under its accepted-with-limitations protocol decision;
+its new C implementation still requires independent review. Passing a build or
+test suite is not a substitute for those reviews.
 
 ## 7. Review checklist before experimental release
 

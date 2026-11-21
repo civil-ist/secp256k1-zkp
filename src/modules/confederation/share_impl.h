@@ -6,6 +6,7 @@
 #ifndef SECP256K1_MODULE_CONFEDERATION_SHARE_IMPL_H
 #define SECP256K1_MODULE_CONFEDERATION_SHARE_IMPL_H
 
+#include <stddef.h>
 #include <string.h>
 
 #include "transition.h"
@@ -74,6 +75,11 @@ static int secp256k1_confederation_scalar_matches_pubshare(const secp256k1_conte
     return secp256k1_ge_eq_var(&actual, &ksd->pubshares[role_index]);
 }
 
+static void secp256k1_confederation_share_declassify_metadata(const secp256k1_context *ctx, const secp256k1_confederation_share *share) {
+    const secp256k1_confederation_share_internal *internal = secp256k1_confederation_share_get(share);
+    secp256k1_declassify(ctx, internal, offsetof(secp256k1_confederation_share_internal, scalar));
+}
+
 int secp256k1_confederation_share_validate(const secp256k1_context *ctx, const secp256k1_confederation_share *share, const secp256k1_confederation_ksd *current_ksd, const secp256k1_confederation_rpd *current_rpd) {
     const secp256k1_confederation_share_internal *internal = secp256k1_confederation_share_get(share);
     const secp256k1_confederation_ksd_internal *ksd = secp256k1_confederation_ksd_get(current_ksd);
@@ -86,6 +92,7 @@ int secp256k1_confederation_share_validate(const secp256k1_context *ctx, const s
     ARG_CHECK(current_ksd != NULL);
     ARG_CHECK(current_rpd != NULL);
     ARG_CHECK(secp256k1_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx));
+    secp256k1_confederation_share_declassify_metadata(ctx, share);
     if (!secp256k1_confederation_ksd_validate(ctx, current_ksd, current_rpd)
             || internal->magic != SECP256K1_CONFEDERATION_SHARE_STRUCT_MAGIC
             || !secp256k1_confederation_role_index(rpd, internal->role, &index)
@@ -154,6 +161,7 @@ int secp256k1_confederation_share_rebind(const secp256k1_context *ctx, secp256k1
     ARG_CHECK(current_ksd != NULL);
     ARG_CHECK(current_rpd != NULL);
     ARG_CHECK(secp256k1_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx));
+    secp256k1_confederation_share_declassify_metadata(ctx, share);
     if (internal->magic != SECP256K1_CONFEDERATION_SHARE_STRUCT_MAGIC
             || !secp256k1_confederation_ksd_validate(ctx, current_ksd, current_rpd)
             || !secp256k1_confederation_role_index(rpd, internal->role, &index)

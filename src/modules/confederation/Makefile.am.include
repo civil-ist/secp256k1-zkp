@@ -30,3 +30,4 @@ noinst_HEADERS += src/modules/confederation/access_impl.h
 noinst_HEADERS += src/modules/confederation/tests_impl.h
 noinst_HEADERS += src/modules/confederation/vectors.h
 noinst_HEADERS += src/modules/confederation/security.md
+noinst_HEADERS += src/modules/confederation/confederation.md

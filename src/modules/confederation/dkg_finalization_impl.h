@@ -53,6 +53,8 @@ static int secp256k1_confederation_dkg_genesis_prepare(const secp256k1_context *
         return 0;
     }
     memcpy(t->transcript_hash, transition_hash32, 32);
+    secp256k1_declassify(ctx, out, sizeof(*out));
+    secp256k1_declassify(ctx, transition_hash32, 32);
     return 1;
 }
 
@@ -106,6 +108,7 @@ static int secp256k1_confederation_dkg_coordinator_finalize(const secp256k1_cont
         t->signature_count = 0;
         return 0;
     }
+    secp256k1_declassify(ctx, transition, sizeof(*transition));
     return 1;
 }
 

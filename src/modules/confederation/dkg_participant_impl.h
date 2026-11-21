@@ -74,6 +74,7 @@ static int secp256k1_confederation_dkg_participant_step1(const secp256k1_context
         }
         secp256k1_ecmult_gen_gej(&ctx->ecmult_gen_ctx, &ephemeral_pubj, &ephemeral_sec);
         secp256k1_ge_set_gej(&ephemeral_pub, &ephemeral_pubj);
+        secp256k1_declassify(ctx, &ephemeral_pub, sizeof(ephemeral_pub));
         secp256k1_eckey_pubkey_serialize33(&ephemeral_pub, record.ephemeral_pubnonce);
         secp256k1_gej_clear(&ephemeral_pubj);
     }
@@ -95,15 +96,20 @@ static int secp256k1_confederation_dkg_participant_step1(const secp256k1_context
         unsigned char pop_hash[32];
         int sign_ret;
         secp256k1_scalar_get_b32(outer0, &outer[0]);
+        secp256k1_declassify(ctx, &a0, sizeof(a0));
         secp256k1_eckey_pubkey_serialize33(&a0, a0_bytes);
         secp256k1_confederation_dkg_pop_hash(ctx, pop_hash, rpd_hash, session_seed32, dealer_role, a0_bytes);
         sign_ret = secp256k1_keypair_create(ctx, &pop_keypair, outer0);
+        secp256k1_declassify(ctx, &sign_ret, sizeof(sign_ret));
         if (sign_ret) {
             sign_ret = secp256k1_schnorrsig_sign32(ctx, record.pop, pop_hash, &pop_keypair, NULL);
+            secp256k1_declassify(ctx, &sign_ret, sizeof(sign_ret));
         }
         secp256k1_memclear_explicit(&pop_keypair, sizeof(pop_keypair));
         secp256k1_memclear_explicit(outer0, sizeof(outer0));
-        if (!sign_ret) {
+        if (sign_ret) {
+            secp256k1_declassify(ctx, record.pop, sizeof(record.pop));
+        } else {
             goto cleanup;
         }
     }
@@ -151,8 +157,12 @@ static int secp256k1_confederation_dkg_participant_step1(const secp256k1_context
         goto cleanup;
     }
     secp256k1_confederation_dkg_evaluation_digest(ctx, record.evaluation_digest, rpd_hash, session_seed32, dealer_role, ciphertexts_out, role_count);
-    if (!secp256k1_confederation_dkg_record_sign(ctx, &record, rpd, rpd_hash, hostseckey32, session_seed32)
-            || !secp256k1_confederation_dkg_record_verify(ctx, rpd, rpd_hash, &record, session_seed32)
+    if (!secp256k1_confederation_dkg_record_sign(ctx, &record, rpd, rpd_hash, hostseckey32, session_seed32)) {
+        goto cleanup;
+    }
+    secp256k1_declassify(ctx, &record, sizeof(record));
+    secp256k1_declassify(ctx, ciphertexts_out, role_count * 32);
+    if (!secp256k1_confederation_dkg_record_verify(ctx, rpd, rpd_hash, &record, session_seed32)
             || !secp256k1_confederation_dkg_record_serialize(ctx, record_out, &record_capacity, rpd, &record, 1)
             || record_capacity != required_record) {
         goto cleanup;
@@ -190,10 +200,15 @@ static int secp256k1_confederation_transition_evidence_sign(const secp256k1_cont
     }
     secp256k1_confederation_transition_evidence_hash(ctx, evidence_hash, purpose_tag, role, transition_hash32);
     ret = secp256k1_keypair_create(ctx, &keypair, hostseckey32);
+    secp256k1_declassify(ctx, &ret, sizeof(ret));
     if (ret) {
         ret = secp256k1_schnorrsig_sign32(ctx, signature64, evidence_hash, &keypair, NULL);
+        secp256k1_declassify(ctx, &ret, sizeof(ret));
     }
     secp256k1_memclear_explicit(&keypair, sizeof(keypair));
+    if (ret) {
+        secp256k1_declassify(ctx, signature64, 64);
+    }
     return ret;
 }
 

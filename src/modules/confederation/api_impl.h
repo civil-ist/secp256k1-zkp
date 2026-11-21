@@ -240,10 +240,12 @@ int secp256k1_confederation_ksd_pubkey_get(const secp256k1_context *ctx, secp256
         return 0;
     }
     point = secp256k1_confederation_ksd_get(ksd)->x;
+    secp256k1_declassify(ctx, &point, sizeof(point));
     secp256k1_fe_normalize_var(&point.x);
     secp256k1_fe_normalize_var(&point.y);
     secp256k1_extrakeys_ge_even_y(&point);
     secp256k1_xonly_pubkey_save(out, &point);
+    secp256k1_declassify(ctx, out, sizeof(*out));
     return 1;
 }
 

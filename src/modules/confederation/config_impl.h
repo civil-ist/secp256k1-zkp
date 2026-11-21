@@ -369,6 +369,7 @@ int secp256k1_confederation_ksd_validate(const secp256k1_context *ctx, const sec
     ARG_CHECK(ksd_pub != NULL);
     ARG_CHECK(rpd_pub != NULL);
     VERIFY_CHECK(sizeof(secp256k1_confederation_ksd_internal) <= sizeof(secp256k1_confederation_ksd));
+    secp256k1_declassify(ctx, ksd_pub, sizeof(*ksd_pub));
     if (!secp256k1_confederation_rpd_validate(ctx, rpd_pub)
             || ksd->magic != SECP256K1_CONFEDERATION_KSD_STRUCT_MAGIC
             || ksd->outer_count != rpd->threshold

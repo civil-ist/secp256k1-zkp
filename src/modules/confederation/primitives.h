@@ -30,6 +30,7 @@ static int secp256k1_confederation_commit_coefficients(const secp256k1_context *
         secp256k1_gej point;
         secp256k1_ecmult_gen_gej(&ctx->ecmult_gen_ctx, &point, &coeffs[i]);
         secp256k1_ge_set_gej(&out[i], &point);
+        secp256k1_declassify(ctx, &out[i], sizeof(out[i]));
         if (secp256k1_ge_is_infinity(&out[i])) {
             return 0;
         }

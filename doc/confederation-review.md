@@ -264,6 +264,25 @@ paths, and the final test evidence.
 Until those records exist, the module remains experimental, unreviewed, and
 unsuitable for protecting value.
 
+### 7.1 Implementation status through M8
+
+The implementation now includes the initial nested DKG, Option A signing and
+tweaks, inner enrollment and repair, group-local refresh, full-masked outer
+enrollment, general nested resharing, and a high-level DKG/signing orchestration
+API with an example, benchmark, and parser fuzz harness. Public DKG artifacts
+match the independent Python model byte-for-byte, lifecycle tests exercise
+threshold changes and group removal, and all 504 CMake tests and 12 Autotools
+test groups pass, together with sanitizer and Valgrind checks.
+
+These are implementation results, not review decisions. No independent
+implementation review of this new code has been recorded in this section.
+Independent implementation review of secret handling, constant-time behavior,
+malformed inputs, failure paths, and the high-level API remains required before
+experimental release. The protocol-review limitations above remain in force:
+full masking as changed has no independent protocol review, F-24 and F-25 are
+not independently closed, and the F-30 model and F-35 wording findings remain
+open.
+
 ## 8. Implementation review of the M1 module, 2026-11-20
 
 The decisions, answers, and sign-off records in this section are superseded by

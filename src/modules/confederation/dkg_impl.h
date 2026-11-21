@@ -27,7 +27,11 @@ static int secp256k1_confederation_dkg_dealer_scalar(const secp256k1_context *ct
     secp256k1_scalar_set_b32(out, hash, &overflow);
     secp256k1_memclear_explicit(buf, sizeof(buf));
     secp256k1_memclear_explicit(hash, sizeof(hash));
-    return !secp256k1_scalar_is_zero(out);
+    {
+        int valid = !secp256k1_scalar_is_zero(out);
+        secp256k1_declassify(ctx, &valid, sizeof(valid));
+        return valid;
+    }
 }
 
 static int secp256k1_confederation_dkg_pad_context(const secp256k1_confederation_rpd_internal *rpd, const unsigned char *rpd_hash32, secp256k1_confederation_role_id sender, secp256k1_confederation_role_id recipient, const secp256k1_ge *ephemeral_pub, const unsigned char *session_seed32, uint32_t message_index, unsigned char *out, size_t *outlen) {
@@ -324,12 +328,19 @@ static int secp256k1_confederation_dkg_record_sign(const secp256k1_context *ctx,
     unsigned char record_hash[32];
     secp256k1_keypair keypair;
     int ret;
-    if (!secp256k1_keypair_create(ctx, &keypair, hostseckey32)) {
+    secp256k1_declassify(ctx, record, sizeof(*record));
+    ret = secp256k1_keypair_create(ctx, &keypair, hostseckey32);
+    secp256k1_declassify(ctx, &ret, sizeof(ret));
+    if (!ret) {
         return 0;
     }
     secp256k1_confederation_dkg_record_hash(ctx, record_hash, rpd, rpd_hash32, record, session_seed32);
     ret = secp256k1_schnorrsig_sign32(ctx, record->record_signature, record_hash, &keypair, NULL);
     secp256k1_memclear_explicit(&keypair, sizeof(keypair));
+    secp256k1_declassify(ctx, &ret, sizeof(ret));
+    if (ret) {
+        secp256k1_declassify(ctx, record->record_signature, sizeof(record->record_signature));
+    }
     return ret;
 }
 

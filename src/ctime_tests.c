@@ -908,6 +908,61 @@ static void run_tests(secp256k1_context *ctx, unsigned char *key) {
         secp256k1_memclear_explicit(secshare, sizeof(secshare));
         secp256k1_memclear_explicit(bad_scalar, sizeof(bad_scalar));
     }
+    {
+        secp256k1_confederation_rpd rpd;
+        secp256k1_confederation_ksd ksd;
+        secp256k1_confederation_transition transition;
+        secp256k1_confederation_share shares[9];
+        secp256k1_confederation_recovery recoveries[9];
+        unsigned char hostsec[9 * 32] = {0};
+        unsigned char dealer_seeds[9 * 32] = {0};
+        unsigned char recovery_nonces[9 * 32] = {0};
+        unsigned char work[16384];
+        size_t worklen = sizeof(work);
+        size_t role_index;
+        CHECK(secp256k1_confederation_rpd_parse(ctx, &rpd, confederation_vec_rpd, sizeof(confederation_vec_rpd)) == 1);
+        for (role_index = 0; role_index < 9; role_index++) {
+            hostsec[32 * role_index + 30] = 0x10;
+            hostsec[32 * role_index + 31] = (unsigned char)(role_index + 1);
+            dealer_seeds[32 * role_index] = 0xD0;
+            dealer_seeds[32 * role_index + 31] = (unsigned char)(role_index + 1);
+            recovery_nonces[32 * role_index] = 0x42;
+            recovery_nonces[32 * role_index + 31] = (unsigned char)(role_index + 1);
+        }
+        SECP256K1_CHECKMEM_UNDEFINE(hostsec, sizeof(hostsec));
+        SECP256K1_CHECKMEM_UNDEFINE(dealer_seeds, sizeof(dealer_seeds));
+        SECP256K1_CHECKMEM_UNDEFINE(recovery_nonces, sizeof(recovery_nonces));
+        ret = secp256k1_confederation_dkg(ctx, &ksd, &transition, &rpd, confederation_vec_dkg_session_seed, hostsec, dealer_seeds, recovery_nonces, shares, recoveries, work, &worklen);
+        SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+        CHECK(ret == 1);
+        {
+            static const uint32_t groups[2] = {0, 1};
+            static const uint32_t inner_counts[2] = {2, 2};
+            static const uint32_t admins[4] = {0, 1, 0, 1};
+            unsigned char signing_session[32] = {0};
+            unsigned char message[32] = {0};
+            unsigned char tweak_sequence[4] = {0};
+            unsigned char sig64[64];
+            secp256k1_xonly_pubkey supergroup;
+            signing_session[0] = 0xB1;
+            message[0] = 0xB2;
+            SECP256K1_CHECKMEM_UNDEFINE(shares, sizeof(shares));
+            SECP256K1_CHECKMEM_UNDEFINE(hostsec, sizeof(hostsec));
+            SECP256K1_CHECKMEM_UNDEFINE(signing_session, sizeof(signing_session));
+            ret = secp256k1_confederation_sign(ctx, sig64, &rpd, &ksd, shares, hostsec, signing_session, groups, 2, inner_counts, admins, 4, tweak_sequence, sizeof(tweak_sequence), message);
+            SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+            CHECK(ret == 1);
+            SECP256K1_CHECKMEM_DEFINE(sig64, sizeof(sig64));
+            CHECK(secp256k1_confederation_ksd_pubkey_get(ctx, &supergroup, &ksd, &rpd) == 1);
+            SECP256K1_CHECKMEM_DEFINE(&supergroup, sizeof(supergroup));
+            CHECK(secp256k1_schnorrsig_verify(ctx, sig64, message, sizeof(message), &supergroup) == 1);
+        }
+        secp256k1_memclear_explicit(shares, sizeof(shares));
+        secp256k1_memclear_explicit(recoveries, sizeof(recoveries));
+        secp256k1_memclear_explicit(hostsec, sizeof(hostsec));
+        secp256k1_memclear_explicit(dealer_seeds, sizeof(dealer_seeds));
+        secp256k1_memclear_explicit(recovery_nonces, sizeof(recovery_nonces));
+    }
 #endif
 
 #ifdef ENABLE_MODULE_ICEBERG

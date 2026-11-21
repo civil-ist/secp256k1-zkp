@@ -98,7 +98,6 @@ Host-key rotation does not heal an already exposed key.
 - Robust Byzantine dealer exclusion, guaranteed termination, canonical
   consensus, and real-world identity verification are out of scope.
 - Standalone signing under a group's `Y_g` is outside the protocol.
-- The separate all-of-three Prefractal compatibility path is not implemented.
 
 ## Verification
 
@@ -106,6 +105,12 @@ CMake and Autotools builds cover verified and no-verify tests, the public
 example, parser fuzzing, ASan/UBSan, MemorySanitizer, and Valgrind checks. CI
 also runs the DKG/signing benchmark. The current implementation has 504 CMake
 tests and 12 Autotools test groups passing.
+
+A dedicated configuration with ChillDKG and Prefractal enabled tests three
+independent 2-of-3 ChillDKG groups in one MuSig2 session. It produces and
+verifies one Prefractal partial per group, then verifies the all-of-three BIP340
+signature without a plain cosigner. Confederation remains disabled in that
+configuration and does not acquire a dependency on either module.
 
 `tools/test_vectors_confederation_generate.py` provides an independent stdlib
 algebraic model and fixed DKG/signing vectors. The C tests compare complete DKG

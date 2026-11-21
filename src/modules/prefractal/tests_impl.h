@@ -7,6 +7,9 @@
 #define SECP256K1_MODULE_PREFRACTAL_TESTS_IMPL_H
 
 #include "../../../include/secp256k1_prefractal.h"
+#ifdef ENABLE_MODULE_CHILLDKG
+#include "../../../include/secp256k1_chilldkg.h"
+#endif
 
 /* Two FIXED threshold secret keys, one of each Y parity of the resulting
  * threshold public key.
@@ -513,6 +516,158 @@ static void run_prefractal_api_test(void) {
                                                             &s.tweak_cache));
 }
 
+#ifdef ENABLE_MODULE_CHILLDKG
+#define PREFRACTAL_TEST_GROUP_SIZE 3
+#define PREFRACTAL_TEST_GROUP_THRESHOLD 2
+#define PREFRACTAL_TEST_GROUP_COUNT 3
+#define PREFRACTAL_TEST_PMSG1_SIZE (33 * PREFRACTAL_TEST_GROUP_THRESHOLD + 32 * PREFRACTAL_TEST_GROUP_SIZE + 97)
+#define PREFRACTAL_TEST_CMSG1_SIZE (162 * PREFRACTAL_TEST_GROUP_SIZE + 33 * (PREFRACTAL_TEST_GROUP_THRESHOLD - 1))
+#define PREFRACTAL_TEST_RECOVERY_SIZE (4 + 33 * PREFRACTAL_TEST_GROUP_THRESHOLD + 162 * PREFRACTAL_TEST_GROUP_SIZE)
+
+typedef struct {
+    secp256k1_chilldkg_participant_state1 state1;
+    secp256k1_chilldkg_participant_state2 state2;
+    unsigned char hostseckey[32];
+    unsigned char secshare[32];
+    unsigned char pmsg1[PREFRACTAL_TEST_PMSG1_SIZE];
+    unsigned char pmsg2[64];
+} prefractal_multigroup_participant;
+
+typedef struct {
+    prefractal_multigroup_participant participants[PREFRACTAL_TEST_GROUP_SIZE];
+    secp256k1_chilldkg_coordinator_state coordinator;
+    unsigned char hostpubkeys[33 * PREFRACTAL_TEST_GROUP_SIZE];
+    unsigned char thresh_pk33[33];
+    unsigned char pubshares33[33 * PREFRACTAL_TEST_GROUP_SIZE];
+    secp256k1_pubkey thresh_pk;
+    secp256k1_pubkey pubshares[PREFRACTAL_TEST_GROUP_SIZE];
+    secp256k1_frost_tweak_cache tweak_cache;
+    uint32_t ids[PREFRACTAL_TEST_GROUP_THRESHOLD];
+    secp256k1_frost_secnonce secnonces[PREFRACTAL_TEST_GROUP_THRESHOLD];
+    secp256k1_frost_pubnonce pubnonces[PREFRACTAL_TEST_GROUP_THRESHOLD];
+    const secp256k1_frost_pubnonce *pubnonce_ptrs[PREFRACTAL_TEST_GROUP_THRESHOLD];
+    secp256k1_frost_aggnonce aggnonce;
+    secp256k1_musig_pubnonce group_pubnonce;
+} prefractal_multigroup_group;
+
+static void prefractal_multigroup_chilldkg(prefractal_multigroup_group *group, unsigned int group_id) {
+    const unsigned char *pmsg1_ptrs[PREFRACTAL_TEST_GROUP_SIZE];
+    const unsigned char *pmsg2_ptrs[PREFRACTAL_TEST_GROUP_SIZE];
+    unsigned char cmsg1[PREFRACTAL_TEST_CMSG1_SIZE];
+    unsigned char cmsg2[64 * PREFRACTAL_TEST_GROUP_SIZE];
+    unsigned char params_hash[32];
+    unsigned char recovery[PREFRACTAL_TEST_RECOVERY_SIZE];
+    unsigned char random32[32];
+    secp256k1_xonly_pubkey thresh_xonly;
+    unsigned char thresh_pk32[32];
+    secp256k1_chilldkg_fault fault;
+    uint32_t fault_index;
+    unsigned int i;
+
+    memset(group, 0, sizeof(*group));
+    for (i = 0; i < PREFRACTAL_TEST_GROUP_SIZE; i++) {
+        group->participants[i].hostseckey[30] = (unsigned char)(0x20 + group_id);
+        group->participants[i].hostseckey[31] = (unsigned char)(i + 1);
+        CHECK(secp256k1_chilldkg_hostpubkey_gen(CTX, group->hostpubkeys + 33 * i, group->participants[i].hostseckey) == 1);
+    }
+    CHECK(secp256k1_chilldkg_params_hash(CTX, params_hash, group->hostpubkeys, PREFRACTAL_TEST_GROUP_SIZE, PREFRACTAL_TEST_GROUP_THRESHOLD) == 1);
+    for (i = 0; i < PREFRACTAL_TEST_GROUP_SIZE; i++) {
+        testrand256(random32);
+        CHECK(secp256k1_chilldkg_participant_step1(CTX, &group->participants[i].state1, group->participants[i].pmsg1, group->participants[i].hostseckey, group->hostpubkeys, PREFRACTAL_TEST_GROUP_SIZE, PREFRACTAL_TEST_GROUP_THRESHOLD, random32) == 1);
+        pmsg1_ptrs[i] = group->participants[i].pmsg1;
+    }
+    fault = secp256k1_chilldkg_coordinator_step1(CTX, &group->coordinator, cmsg1, &fault_index, pmsg1_ptrs, group->hostpubkeys, PREFRACTAL_TEST_GROUP_SIZE, PREFRACTAL_TEST_GROUP_THRESHOLD);
+    CHECK(fault == SECP256K1_CHILLDKG_OK);
+    for (i = 0; i < PREFRACTAL_TEST_GROUP_SIZE; i++) {
+        testrand256(random32);
+        fault = secp256k1_chilldkg_participant_step2(CTX, &group->participants[i].state2, group->participants[i].pmsg2, &fault_index, NULL, &group->participants[i].state1, group->participants[i].hostseckey, cmsg1, random32);
+        CHECK(fault == SECP256K1_CHILLDKG_OK);
+        pmsg2_ptrs[i] = group->participants[i].pmsg2;
+    }
+    fault = secp256k1_chilldkg_coordinator_finalize(CTX, cmsg2, group->thresh_pk33, group->pubshares33, recovery, &fault_index, &group->coordinator, pmsg2_ptrs);
+    CHECK(fault == SECP256K1_CHILLDKG_OK);
+    for (i = 0; i < PREFRACTAL_TEST_GROUP_SIZE; i++) {
+        unsigned char participant_thresh_pk[33];
+        unsigned char participant_pubshares[33 * PREFRACTAL_TEST_GROUP_SIZE];
+        fault = secp256k1_chilldkg_participant_finalize(CTX, group->participants[i].secshare, participant_thresh_pk, participant_pubshares, recovery, &fault_index, &group->participants[i].state2, cmsg2);
+        CHECK(fault == SECP256K1_CHILLDKG_OK);
+        CHECK(secp256k1_memcmp_var(participant_thresh_pk, group->thresh_pk33, 33) == 0);
+        CHECK(secp256k1_memcmp_var(participant_pubshares, group->pubshares33, sizeof(participant_pubshares)) == 0);
+        CHECK(secp256k1_ec_pubkey_parse(CTX, &group->pubshares[i], group->pubshares33 + 33 * i, 33) == 1);
+    }
+    CHECK(secp256k1_ec_pubkey_parse(CTX, &group->thresh_pk, group->thresh_pk33, 33) == 1);
+    CHECK(secp256k1_frost_tweak_cache_init(CTX, &group->tweak_cache, &group->thresh_pk) == 1);
+    CHECK(secp256k1_xonly_pubkey_from_pubkey(CTX, &thresh_xonly, NULL, &group->thresh_pk) == 1);
+    CHECK(secp256k1_xonly_pubkey_serialize(CTX, thresh_pk32, &thresh_xonly) == 1);
+    for (i = 0; i < PREFRACTAL_TEST_GROUP_THRESHOLD; i++) {
+        group->ids[i] = i;
+        testrand256(random32);
+        CHECK(secp256k1_frost_nonce_gen(CTX, &group->secnonces[i], &group->pubnonces[i], random32, group->participants[i].secshare, &group->pubshares[i], thresh_pk32, NULL, 0, NULL, 0) == 1);
+        group->pubnonce_ptrs[i] = &group->pubnonces[i];
+    }
+    CHECK(secp256k1_prefractal_nonce_agg(CTX, &group->group_pubnonce, &group->aggnonce, group->pubnonce_ptrs, group->ids, PREFRACTAL_TEST_GROUP_THRESHOLD, &group->thresh_pk) == 1);
+    secp256k1_memclear_explicit(random32, sizeof(random32));
+    secp256k1_memclear_explicit(recovery, sizeof(recovery));
+}
+
+static void run_prefractal_multigroup_chilldkg_test(void) {
+    prefractal_multigroup_group groups[PREFRACTAL_TEST_GROUP_COUNT];
+    const secp256k1_pubkey *pubkeys[PREFRACTAL_TEST_GROUP_COUNT];
+    const secp256k1_musig_pubnonce *group_pubnonces[PREFRACTAL_TEST_GROUP_COUNT];
+    const secp256k1_musig_partial_sig *outer_partials[PREFRACTAL_TEST_GROUP_COUNT];
+    secp256k1_musig_partial_sig group_partials[PREFRACTAL_TEST_GROUP_COUNT];
+    secp256k1_musig_keyagg_cache keyagg_cache;
+    secp256k1_musig_aggnonce full_aggnonce;
+    secp256k1_musig_session session;
+    secp256k1_xonly_pubkey aggregate_key;
+    unsigned char msg[32];
+    unsigned char sig64[64];
+    unsigned int g, i;
+
+    for (g = 0; g < PREFRACTAL_TEST_GROUP_COUNT; g++) {
+        prefractal_multigroup_chilldkg(&groups[g], g);
+        pubkeys[g] = &groups[g].thresh_pk;
+        group_pubnonces[g] = &groups[g].group_pubnonce;
+    }
+    CHECK(secp256k1_musig_pubkey_agg(CTX, &aggregate_key, &keyagg_cache, pubkeys, PREFRACTAL_TEST_GROUP_COUNT) == 1);
+    CHECK(secp256k1_musig_nonce_agg(CTX, &full_aggnonce, group_pubnonces, PREFRACTAL_TEST_GROUP_COUNT) == 1);
+    testrand256(msg);
+    CHECK(secp256k1_musig_nonce_process(CTX, &session, &full_aggnonce, msg, &keyagg_cache, NULL) == 1);
+    for (g = 0; g < PREFRACTAL_TEST_GROUP_COUNT; g++) {
+        const secp256k1_musig_pubnonce *other_pubnonces[PREFRACTAL_TEST_GROUP_COUNT - 1];
+        secp256k1_musig_aggnonce other_aggnonce;
+        secp256k1_frost_partial_sig partials[PREFRACTAL_TEST_GROUP_THRESHOLD];
+        const secp256k1_frost_partial_sig *partial_ptrs[PREFRACTAL_TEST_GROUP_THRESHOLD];
+        unsigned int other = 0;
+
+        for (i = 0; i < PREFRACTAL_TEST_GROUP_COUNT; i++) {
+            if (i != g) {
+                other_pubnonces[other++] = &groups[i].group_pubnonce;
+            }
+        }
+        CHECK(other == PREFRACTAL_TEST_GROUP_COUNT - 1);
+        CHECK(secp256k1_musig_nonce_agg(CTX, &other_aggnonce, other_pubnonces, other) == 1);
+        for (i = 0; i < PREFRACTAL_TEST_GROUP_THRESHOLD; i++) {
+            CHECK(secp256k1_prefractal_sign(CTX, &partials[i], &groups[g].secnonces[i], groups[g].participants[i].secshare, groups[g].ids[i], groups[g].ids, groups[g].pubshares, PREFRACTAL_TEST_GROUP_THRESHOLD, &groups[g].aggnonce, &groups[g].thresh_pk, &groups[g].tweak_cache, &keyagg_cache, &other_aggnonce, msg) == 1);
+            CHECK(secp256k1_prefractal_partial_sig_verify(CTX, &partials[i], &groups[g].pubnonces[i], &groups[g].pubshares[i], groups[g].ids[i], groups[g].ids, PREFRACTAL_TEST_GROUP_THRESHOLD, &groups[g].aggnonce, &groups[g].thresh_pk, &groups[g].tweak_cache, &keyagg_cache, &other_aggnonce, msg) == 1);
+            partial_ptrs[i] = &partials[i];
+        }
+        CHECK(secp256k1_prefractal_partial_sig_agg(CTX, &group_partials[g], NULL, partial_ptrs, PREFRACTAL_TEST_GROUP_THRESHOLD, &groups[g].tweak_cache) == 1);
+        outer_partials[g] = &group_partials[g];
+    }
+    CHECK(secp256k1_musig_partial_sig_agg(CTX, sig64, &session, outer_partials, PREFRACTAL_TEST_GROUP_COUNT) == 1);
+    CHECK(secp256k1_schnorrsig_verify(CTX, sig64, msg, sizeof(msg), &aggregate_key) == 1);
+    secp256k1_memclear_explicit(groups, sizeof(groups));
+}
+
+#undef PREFRACTAL_TEST_GROUP_SIZE
+#undef PREFRACTAL_TEST_GROUP_THRESHOLD
+#undef PREFRACTAL_TEST_GROUP_COUNT
+#undef PREFRACTAL_TEST_PMSG1_SIZE
+#undef PREFRACTAL_TEST_CMSG1_SIZE
+#undef PREFRACTAL_TEST_RECOVERY_SIZE
+#endif
+
 /* The tagged hash this module defines. Pinning the midstate here is what keeps
  * a rewrite of the constant honest: nothing else in the tree would notice a
  * changed b_frost, it would just produce signatures that do not verify. */
@@ -529,6 +684,9 @@ static void run_prefractal_midstate_test(void) {
 }
 
 static const struct tf_test_entry tests_prefractal[] = {
+#ifdef ENABLE_MODULE_CHILLDKG
+    CASE1(run_prefractal_multigroup_chilldkg_test),
+#endif
     CASE1(run_prefractal_midstate_test),
     CASE1(run_prefractal_e2e_test),
     CASE1(run_prefractal_odd_y_group_key_test),

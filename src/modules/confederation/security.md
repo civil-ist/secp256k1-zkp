@@ -306,6 +306,10 @@ The following candidate evidence has been generated:
   tests reproduce exact DKG artifacts and verify a final BIP340 signature with
   group C offline. The parser fuzz harness and DKG/signing benchmark are wired
   into CMake, Autotools, and CI;
+- the dedicated ChillDKG/Prefractal test configuration creates three independent
+  2-of-3 ChillDKG groups, produces one Prefractal partial per group, and verifies
+  the all-of-three BIP340 signature without a plain cosigner. This configuration
+  and the combined confederation configuration pass with both toolchains;
 - all 504 CMake tests and all 12 Autotools test groups passed on the final
   implementation tree, including verified and no-verify runs, ASan/UBSan,
   MemorySanitizer, and Valgrind checks;

@@ -17,6 +17,7 @@ Added features:
 * Experimental module for [Prefractal](doc/prefractal.md), a nested FROST+MuSig2 signer that lets a FROST group occupy one participant slot of an ordinary MuSig2 (BIP 327) session.
 * Experimental module for [FROST enrollment](src/modules/frost_enrollment/frost_enrollment.md), which grows a (t, n) FROST group into a (t, n+1) one, and repairs a lost share, without re-running key generation.
 * Experimental module for [Confederation](src/modules/confederation/confederation.md), nested threshold key generation and signing with group enrollment, refresh, and resharing.
+* Experimental module for [FROST share refresh](src/modules/frost_refresh/frost_refresh.md), which gives every member of a ChillDKG group a new share of the same threshold key, so that shares from before the refresh stop combining with shares after it.
 
 Experimental features are made available for testing and review by the community. The APIs of these features should not be considered stable.
 

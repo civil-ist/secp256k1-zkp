@@ -69,6 +69,10 @@
 #include "../include/secp256k1_frost_enrollment.h"
 #endif
 
+#ifdef ENABLE_MODULE_FROST_REFRESH
+#include "../include/secp256k1_frost_refresh.h"
+#endif
+
 #ifdef ENABLE_MODULE_ICEBERG
 #include "../include/secp256k1_iceberg.h"
 #include "../include/secp256k1_iceberg_dealer.h"
@@ -962,6 +966,90 @@ static void run_tests(secp256k1_context *ctx, unsigned char *key) {
         secp256k1_memclear_explicit(hostsec, sizeof(hostsec));
         secp256k1_memclear_explicit(dealer_seeds, sizeof(dealer_seeds));
         secp256k1_memclear_explicit(recovery_nonces, sizeof(recovery_nonces));
+    }
+#endif
+
+#ifdef ENABLE_MODULE_FROST_REFRESH
+    {
+        /* A 2-of-3 group refreshing its shares, every participant a
+         * recipient. Secret: the host secret keys, the secret shares, the
+         * round-1 randomness, the auxiliary randomness and the new shares.
+         * Public: the parameters, every message on the wire (the dealt values
+         * travel encrypted) and the new public-share table. */
+        unsigned char rf_hostseckeys[3][32];
+        unsigned char rf_hostpubkeys[3 * 33];
+        unsigned char rf_thresh_seckey[32];
+        unsigned char rf_secshares[3 * 32];
+        unsigned char rf_thresh_pk33[33];
+        unsigned char rf_pubshares33[3 * 33];
+        unsigned char rf_random[3][32];
+        unsigned char rf_aux[3][32];
+        unsigned char rf_refresh_id[32];
+        unsigned char rf_pmsgs1[3][33 + 33 + 3 * 32];
+        const unsigned char *rf_ptrs[3];
+        unsigned char rf_cmsg1[33 + 65 * 3];
+        unsigned char rf_new_secshare[32];
+        unsigned char rf_new_pubshares[3 * 33];
+        unsigned char rf_sig[64];
+        uint32_t rf_ids[3] = { 0, 1, 2 };
+        uint32_t rf_fault_index;
+        secp256k1_pubkey rf_thresh_pk, rf_pubshares[3];
+        secp256k1_frost_refresh_params rf_params;
+        size_t rf_len;
+
+        SECP256K1_CHECKMEM_DEFINE(key, 32);
+        memcpy(rf_thresh_seckey, key, 32);
+        rf_thresh_seckey[0] = rf_thresh_seckey[0] + 21;
+        for (i = 0; i < 3; i++) {
+            memcpy(rf_hostseckeys[i], key, 32);
+            rf_hostseckeys[i][0] = rf_hostseckeys[i][0] + 22 + i;
+            memcpy(rf_random[i], key, 32);
+            rf_random[i][0] = rf_random[i][0] + 25 + i;
+            memcpy(rf_aux[i], key, 32);
+            rf_aux[i][0] = rf_aux[i][0] + 28 + i;
+            SECP256K1_CHECKMEM_UNDEFINE(rf_hostseckeys[i], 32);
+            ret = secp256k1_chilldkg_hostpubkey_gen(ctx, &rf_hostpubkeys[33 * i], rf_hostseckeys[i]);
+            SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+            CHECK(ret == 1);
+            SECP256K1_CHECKMEM_DEFINE(&rf_hostpubkeys[33 * i], 33);
+        }
+        memcpy(rf_refresh_id, key, 32);
+        rf_refresh_id[0] = rf_refresh_id[0] + 31;
+        SECP256K1_CHECKMEM_DEFINE(rf_refresh_id, 32);
+
+        SECP256K1_CHECKMEM_UNDEFINE(rf_thresh_seckey, 32);
+        ret = secp256k1_frost_trusted_dealer_keygen(ctx, rf_secshares, &rf_thresh_pk, rf_pubshares, 3, 2, rf_thresh_seckey);
+        SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+        CHECK(ret == 1);
+        SECP256K1_CHECKMEM_DEFINE(&rf_thresh_pk, sizeof(rf_thresh_pk));
+        SECP256K1_CHECKMEM_DEFINE(rf_pubshares, sizeof(rf_pubshares));
+        rf_len = 33;
+        CHECK(secp256k1_ec_pubkey_serialize(ctx, rf_thresh_pk33, &rf_len, &rf_thresh_pk, SECP256K1_EC_COMPRESSED) == 1);
+        for (i = 0; i < 3; i++) {
+            rf_len = 33;
+            CHECK(secp256k1_ec_pubkey_serialize(ctx, &rf_pubshares33[33 * i], &rf_len, &rf_pubshares[i], SECP256K1_EC_COMPRESSED) == 1);
+        }
+        CHECK(secp256k1_frost_refresh_params_init(ctx, &rf_params, rf_thresh_pk33, rf_hostpubkeys, rf_pubshares33, 3, 2, 0, rf_ids, 3, rf_refresh_id) == 1);
+
+        for (i = 0; i < 3; i++) {
+            SECP256K1_CHECKMEM_UNDEFINE(rf_hostseckeys[i], 32);
+            SECP256K1_CHECKMEM_UNDEFINE(rf_random[i], 32);
+            ret = secp256k1_frost_refresh_participant_step1(ctx, rf_pmsgs1[i], rf_hostseckeys[i], &rf_params, rf_ids[i], rf_random[i]);
+            SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+            CHECK(ret == 1);
+            SECP256K1_CHECKMEM_DEFINE(rf_pmsgs1[i], sizeof(rf_pmsgs1[i]));
+            rf_ptrs[i] = rf_pmsgs1[i];
+        }
+        CHECK(secp256k1_frost_refresh_coordinator_step1(ctx, rf_cmsg1, &rf_fault_index, rf_ptrs, &rf_params) == SECP256K1_CHILLDKG_OK);
+
+        for (i = 0; i < 3; i++) {
+            SECP256K1_CHECKMEM_UNDEFINE(rf_hostseckeys[i], 32);
+            SECP256K1_CHECKMEM_UNDEFINE(&rf_secshares[32 * i], 32);
+            SECP256K1_CHECKMEM_UNDEFINE(rf_aux[i], 32);
+            ret = secp256k1_frost_refresh_participant_step2(ctx, rf_new_secshare, rf_new_pubshares, rf_sig, &rf_fault_index, rf_hostseckeys[i], &rf_secshares[32 * i], &rf_params, rf_ids[i], rf_cmsg1, rf_aux[i]);
+            SECP256K1_CHECKMEM_DEFINE(&ret, sizeof(ret));
+            CHECK(ret == SECP256K1_CHILLDKG_OK);
+        }
     }
 #endif
 

@@ -469,7 +469,7 @@ def masked_recipient_pad(rpd, old_ksd, new_rpd, operation, params_hash, target_g
     return int.from_bytes(th(f"Confederation/{name}/pad", xonly(shared) + context), "big") % Q
 
 
-def run_dkg(rpd):
+def run_dkg(rpd, dealer_seeds=None, deterministic_signatures=False):
     session_id = hashlib.sha256(b"confederation-dkg-session").digest()
     all_roles = roles(rpd)
     dealers = []
@@ -477,7 +477,7 @@ def run_dkg(rpd):
     plaintext_sums = {role: 0 for role in all_roles}
     pad_sums = {role: 0 for role in all_roles}
     for sender in all_roles:
-        dealer_seed = rnd32()
+        dealer_seed = rnd32() if dealer_seeds is None else dealer_seeds[sender]
         ephemeral_sec = dealer_scalar(dealer_seed, b"nonce")
         outer = [dealer_scalar(dealer_seed, f"outer-{k}".encode()) for k in range(2)]
         inners = {}
@@ -491,7 +491,7 @@ def run_dkg(rpd):
         pop_message = th("Confederation/dkg/pop",
                          rpd["hash"] + session_id + ser32(sender[0]) + ser32(sender[1])
                          + cbytes(dealer["outer_commitments"][0]))
-        dealer["pop"] = bip340_sign(outer[0], pop_message, rnd32())
+        dealer["pop"] = bip340_sign(outer[0], pop_message, ZERO32 if deterministic_signatures else rnd32())
         ephemeral_pub = point_mul(G, ephemeral_sec)
         dealer["ephemeral_sec"] = ephemeral_sec
         dealer["ephemeral_pub"] = ephemeral_pub
@@ -513,7 +513,7 @@ def run_dkg(rpd):
         unsigned = encode_dealer_record(rpd, dealer, False)
         record_hash = th("Confederation/dkg/record", rpd["hash"] + session_seed + unsigned)
         hostsec = role_record(rpd, dealer["role"])["hostsec"]
-        dealer["record_signature"] = bip340_sign(hostsec, record_hash, rnd32())
+        dealer["record_signature"] = bip340_sign(hostsec, record_hash, ZERO32 if deterministic_signatures else rnd32())
         dealer["record"] = encode_dealer_record(rpd, dealer)
         assert verify_dealer_record(rpd, session_seed, dealer)
 
@@ -1526,6 +1526,16 @@ def main():
         "reshare_shares": {str(role): share.to_bytes(32, "big").hex()
                            for role, share in masking["reshare"]["new_shares"].items()},
     }
+    fixed_seeds = {role: bytes([0xD0]) + bytes(30) + bytes([index + 1])
+                   for index, role in enumerate(roles(rpd))}
+    fixed_dkg = run_dkg(rpd, fixed_seeds, True)
+    output["dkg_fixed_broadcast"] = fixed_dkg["broadcast"].hex()
+    output["dkg_fixed_ciphertexts"] = b"".join(
+        dealer["evaluations"][role][2].to_bytes(32, "big")
+        for dealer in fixed_dkg["dealers"] for role in roles(rpd)).hex()
+    output["dkg_fixed_ksd"] = encode_ksd(fixed_dkg["ksd"]).hex()
+    output["dkg_fixed_shares"] = b"".join(
+        fixed_dkg["shares"][role].to_bytes(32, "big") for role in roles(rpd)).hex()
     root = Path(__file__).resolve().parents[1]
     (root / "doc/confederation-vectors.json").write_text(json.dumps(output, indent=2) + "\n")
 
@@ -1553,6 +1563,10 @@ def main():
                             ("dkg_session_seed", output["dkg_session_seed"]),
                             ("dkg_broadcast", output["dkg_broadcast"]),
                             ("dkg_ciphertexts", output["dkg_ciphertexts"]),
+                            ("dkg_fixed_broadcast", output["dkg_fixed_broadcast"]),
+                            ("dkg_fixed_ciphertexts", output["dkg_fixed_ciphertexts"]),
+                            ("dkg_fixed_ksd", output["dkg_fixed_ksd"]),
+                            ("dkg_fixed_shares", output["dkg_fixed_shares"]),
                             ("masking_params_hash", output["masking_params_hash"]),
                             ("masking_matrix_hash", output["masking_matrix_hash"])):
         header.append(c_array(f"confederation_vec_{name}", bytes.fromhex(hex_value)))

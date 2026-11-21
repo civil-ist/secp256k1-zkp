@@ -8,6 +8,7 @@
 
 #include "dkg.h"
 #include "../../eckey.h"
+#include "../../ecmult_const.h"
 #include "../../hash.h"
 #include "../../util.h"
 #include "../../../include/secp256k1_extrakeys.h"
@@ -92,6 +93,7 @@ static int secp256k1_confederation_dkg_pad_from_shared(const secp256k1_context *
     }
     secp256k1_scalar_set_b32(out, hash, &overflow);
     secp256k1_memclear_explicit(context, sizeof(context));
+    secp256k1_memclear_explicit(x32, sizeof(x32));
     secp256k1_memclear_explicit(hash, sizeof(hash));
     return 1;
 }
@@ -127,10 +129,14 @@ static int secp256k1_confederation_dkg_pad(const secp256k1_context *ctx, secp256
             || !secp256k1_eckey_pubkey_parse(&recipient_pub, rpd->roles[recipient_index].host_pubkey, 33)) {
         return 0;
     }
-    secp256k1_gej_set_ge(&shared_j, &recipient_pub);
-    secp256k1_ecmult(&shared_j, &shared_j, ephemeral_sec, NULL);
+    secp256k1_ecmult_const(&shared_j, &recipient_pub, ephemeral_sec);
     secp256k1_ge_set_gej(&shared, &shared_j);
-    return secp256k1_confederation_dkg_pad_from_shared(ctx, out, rpd, rpd_hash32, sender, recipient, &shared, ephemeral_pub, session_seed32, message_index);
+    {
+        int ret = secp256k1_confederation_dkg_pad_from_shared(ctx, out, rpd, rpd_hash32, sender, recipient, &shared, ephemeral_pub, session_seed32, message_index);
+        secp256k1_gej_clear(&shared_j);
+        secp256k1_ge_clear(&shared);
+        return ret;
+    }
 }
 
 static int secp256k1_confederation_dkg_recipient_pad(const secp256k1_context *ctx, secp256k1_scalar *out, const secp256k1_confederation_rpd_internal *rpd, const unsigned char *rpd_hash32, secp256k1_confederation_role_id sender, secp256k1_confederation_role_id recipient, const secp256k1_ge *ephemeral_pub, const unsigned char *recipient_seckey32, const unsigned char *session_seed32, uint32_t message_index) {
@@ -138,6 +144,7 @@ static int secp256k1_confederation_dkg_recipient_pad(const secp256k1_context *ct
     secp256k1_gej shared_j;
     secp256k1_ge shared;
     int valid = secp256k1_scalar_set_b32_seckey(&recipient_sec, recipient_seckey32);
+    secp256k1_declassify(ctx, &valid, sizeof(valid));
     if (!valid) {
         secp256k1_scalar_clear(&recipient_sec);
         return 0;
@@ -147,11 +154,15 @@ static int secp256k1_confederation_dkg_recipient_pad(const secp256k1_context *ct
         secp256k1_scalar_clear(&recipient_sec);
         return ret;
     }
-    secp256k1_gej_set_ge(&shared_j, ephemeral_pub);
-    secp256k1_ecmult(&shared_j, &shared_j, &recipient_sec, NULL);
+    secp256k1_ecmult_const(&shared_j, ephemeral_pub, &recipient_sec);
     secp256k1_ge_set_gej(&shared, &shared_j);
-    secp256k1_scalar_clear(&recipient_sec);
-    return secp256k1_confederation_dkg_pad_from_shared(ctx, out, rpd, rpd_hash32, sender, recipient, &shared, ephemeral_pub, session_seed32, message_index);
+    {
+        int ret = secp256k1_confederation_dkg_pad_from_shared(ctx, out, rpd, rpd_hash32, sender, recipient, &shared, ephemeral_pub, session_seed32, message_index);
+        secp256k1_scalar_clear(&recipient_sec);
+        secp256k1_gej_clear(&shared_j);
+        secp256k1_ge_clear(&shared);
+        return ret;
+    }
 }
 
 static size_t secp256k1_confederation_dkg_record_size(const secp256k1_confederation_rpd_internal *rpd) {
@@ -275,6 +286,16 @@ static void secp256k1_confederation_dkg_record_hash(const secp256k1_context *ctx
     }
 }
 
+static void secp256k1_confederation_dkg_pop_hash(const secp256k1_context *ctx, unsigned char *out32, const unsigned char *rpd_hash32, const unsigned char *session_seed32, secp256k1_confederation_role_id role, const unsigned char *a0_bytes33) {
+    unsigned char preimage[105];
+    memcpy(preimage, rpd_hash32, 32);
+    memcpy(preimage + 32, session_seed32, 32);
+    secp256k1_write_be32(preimage + 64, role.group_id);
+    secp256k1_write_be32(preimage + 68, role.admin_id);
+    memcpy(preimage + 72, a0_bytes33, 33);
+    secp256k1_confederation_hash_tagged(ctx, "Confederation/dkg/pop", preimage, sizeof(preimage), out32);
+}
+
 static int secp256k1_confederation_dkg_record_verify(const secp256k1_context *ctx, const secp256k1_confederation_rpd_internal *rpd, const unsigned char *rpd_hash32, const secp256k1_confederation_dkg_record *record, const unsigned char *session_seed32) {
     unsigned char record_hash[32], pop_hash[32];
     secp256k1_ge a0 = record->outer[0];
@@ -295,20 +316,7 @@ static int secp256k1_confederation_dkg_record_verify(const secp256k1_context *ct
     if (!secp256k1_xonly_pubkey_parse(ctx, &a0_xonly, a0_bytes + 1)) {
         return 0;
     }
-    {
-        secp256k1_sha256 sha;
-        secp256k1_sha256_initialize_tagged(secp256k1_get_hash_context(ctx), &sha, (const unsigned char *)"Confederation/dkg/pop", sizeof("Confederation/dkg/pop") - 1);
-        secp256k1_sha256_write(secp256k1_get_hash_context(ctx), &sha, rpd_hash32, 32);
-        secp256k1_sha256_write(secp256k1_get_hash_context(ctx), &sha, session_seed32, 32);
-        {
-            unsigned char role_bytes[8];
-            secp256k1_write_be32(role_bytes, record->role.group_id);
-            secp256k1_write_be32(role_bytes + 4, record->role.admin_id);
-            secp256k1_sha256_write(secp256k1_get_hash_context(ctx), &sha, role_bytes, 8);
-        }
-        secp256k1_sha256_write(secp256k1_get_hash_context(ctx), &sha, a0_bytes, 33);
-        secp256k1_sha256_finalize(secp256k1_get_hash_context(ctx), &sha, pop_hash);
-    }
+    secp256k1_confederation_dkg_pop_hash(ctx, pop_hash, rpd_hash32, session_seed32, record->role, a0_bytes);
     return secp256k1_schnorrsig_verify(ctx, record->pop, pop_hash, 32, &a0_xonly);
 }
 

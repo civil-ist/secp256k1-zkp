@@ -732,6 +732,13 @@ def encode_nonce_transcript(nonces):
     return out
 
 
+def encode_confirmation_certificate(confirmation_hash, confirmations):
+    out = b"CCFM" + ser32(1) + confirmation_hash + ser32(len(confirmations))
+    for (group_id, admin_id), signature in confirmations.items():
+        out += ser32(group_id) + ser32(admin_id) + signature
+    return out
+
+
 def run_signing(rpd, ksd, shares):
     session_id = hashlib.sha256(b"confederation-signing-session").digest()
     signer_groups = [0, 1]
@@ -804,6 +811,7 @@ def run_signing(rpd, ksd, shares):
     assert bip340_verify(cache["Q"], signature, message)
     return {"session_id": session_id, "tweak": tweak, "cache": cache,
             "d_sign": d_sign, "message": message, "nonces": nonces,
+            "nonce_scalars": nonce_scalars,
             "nonce_transcript": nonce_transcript, "confirmation_hash": confirmation_hash,
             "confirmations": confirmations, "b": b, "effective": effective, "rho": rho,
             "e": e, "partials": partials, "group_partials": group_partials,
@@ -1486,6 +1494,9 @@ def main():
         "tweaked_Q": cbytes(signing["cache"]["Q"]).hex(),
         "d_sign": signing["d_sign"].hex(),
         "nonce_transcript": signing["nonce_transcript"].hex(),
+        "signing_nonce_scalars": b"".join(k.to_bytes(32, "big") for pair in signing["nonce_scalars"].values() for k in pair).hex(),
+        "signing_tweak_sequence": signing["cache"]["sequence"].hex(),
+        "confirmation_certificate": encode_confirmation_certificate(signing["confirmation_hash"], signing["confirmations"]).hex(),
         "confirmation_hash": signing["confirmation_hash"].hex(),
         "b": signing["b"].to_bytes(32, "big").hex(),
         "effective_nonce": cbytes(signing["effective"]).hex(),
@@ -1557,6 +1568,9 @@ def main():
                             ("message", output["message"]), ("tweak", output["tweak"]),
                             ("tweaked_q", output["tweaked_Q"]), ("d_sign", output["d_sign"]),
                             ("nonce_transcript", output["nonce_transcript"]),
+                            ("signing_nonce_scalars", output["signing_nonce_scalars"]),
+                            ("signing_tweak_sequence", output["signing_tweak_sequence"]),
+                            ("confirmation_certificate", output["confirmation_certificate"]),
                             ("confirmation_hash", output["confirmation_hash"]),
                             ("b", output["b"]), ("effective_nonce", output["effective_nonce"]),
                             ("e", output["e"]), ("signature", output["signature"]),

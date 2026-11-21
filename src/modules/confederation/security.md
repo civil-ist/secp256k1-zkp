@@ -9,10 +9,11 @@ changes for findings F-31 and F-36, so that scope as changed has no
 independent review.** The
 protocol candidate in
 `doc/confederation-protocol.md` and this claims document are research artifacts.
-The C implementation is limited to build scaffolding, descriptors, transitions,
-access analysis, opaque shares, and recovery envelopes. It contains no DKG,
-signing, enrollment, refresh, or resharing implementation, no audited security
-proof, and no production readiness claim.
+The C implementation contains build scaffolding, descriptors, transitions,
+access analysis, opaque shares, recovery envelopes, and the initial DKG
+ceremony. The Phase 2 DKG code has not been independently reviewed. Signing,
+enrollment, refresh, and resharing remain unimplemented; there is no audited
+security proof and no production readiness claim.
 
 An implementation review of the M1 code at commit `c0a54e3b` is recorded in
 `doc/confederation-review.md` section 8. Its decision was **changes required**.
@@ -277,6 +278,17 @@ The following candidate evidence has been generated:
   paths for shares and recovery, with context-gated declassification only;
 - the default build exports no confederation symbols; the experimental build
   exports the 26 declared functions;
+- the Phase 2 DKG tests generate nine dealers and drive coordinator aggregation,
+  all nine recipients, threshold reconstruction, genesis certification,
+  recovery issuance, and investigation. Fixed-seed dealer ciphertexts, signed
+  records, broadcasts, KSDs, leaf shares, genesis certificates, investigation
+  responses, and RecoveryPackages match the independent Python model
+  byte-for-byte. Negative tests cover duplicate and malformed records,
+  inconsistent aggregates, invalid certificates, coordinator faults, and signed
+  dealer faults. These entry points are internal while the experimental API and
+  example integration remain pending;
+- all 486 CMake tests and all 10 Autotools test groups passed on the Phase 2
+  tree, including both verified and no-verify confederation runs;
 - the reviewer reproduced these results on commit `6c75cf33` (470 CMake tests
   and 10 Autotools test groups) and confirmed the F-06 and F-17 through F-21
   remediation closed in review-package section 13;
@@ -291,10 +303,11 @@ The following candidate evidence has been generated:
 - the reviewer reproduced the test results on commit `26beb309` in
   review-package section 19.2. The two C rotation tests do not reach the
   rotation check (finding F-38);
-- malformed-message, coordinator-fault, and secret-erasure tests for the
-  unimplemented protocol state machines remain pending later phases.
+- malformed-message, coordinator-fault, and secret-erasure tests for signing,
+  enrollment, refresh, and resharing remain pending later phases.
 
-These results are M1 implementation evidence, not final release-gate evidence.
+These results are M1 and Phase 2 implementation evidence, not final
+release-gate evidence.
 
 These tests can establish implementation correctness and regressions. They do
 not establish unforgeability, general malicious security, canonical consensus,
@@ -356,11 +369,10 @@ must be repeated in the experimental API documentation.
 5. RecoveryPackage encryption is a non-standard construction and makes no
    production authenticated-encryption claim. `recovery_issue` cannot check
    that the transition hash it is given belongs to a validated certificate.
-6. An implementation of the initial DKG must never erase a share or its
-   recovery data once the role has acknowledged, and must derive a dealer's
-   nonce and coefficients from one single-use seed. The wording in finding
-   F-35 that concerns protocol section 6.2 must be settled before DKG
-   code is written.
+6. Once a role has acknowledged, the application must never erase its share or
+   recovery data merely because of timeout or another genesis. The initial DKG
+   implementation derives each dealer's nonce and coefficients from one
+   single-use seed. The remaining protocol-wording issues in F-35 stay open.
 7. Protocol sections 11, 12, and 14 were changed by the reviewer for findings
    F-31 and F-36 and have not been independently reviewed since. The reviewer
    advises such a review before code for outer enrollment, rebuild, general
@@ -405,9 +417,11 @@ Work that may proceed at risk of rework while review is pending:
 - Python reference and coalition models;
 - build scaffolding and descriptor parsing/validation.
 
-C implementations of DKG, signing, enrollment, refresh, and resharing must wait
-for the corresponding independent protocol sign-off. Passing a build or test
-suite is not a substitute for that sign-off.
+C implementations of signing, enrollment, refresh, and resharing must wait for
+the corresponding protocol sign-off and resolution of their implementation
+prerequisites. The initial DKG proceeded under its accepted-with-limitations
+protocol decision; its new C implementation still requires independent review.
+Passing a build or test suite is not a substitute for those reviews.
 
 ## 7. Review checklist before experimental release
 

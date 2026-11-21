@@ -22,9 +22,10 @@ extern "C" {
  *  independence. RecoveryPackage encryption is a non-standard candidate.
  *
  *  The version 1 candidate protocol is specified in
- *  doc/confederation-protocol.md. M1 is accepted with limitations. M0 review
- *  remains open for DKG, the channel, Option A, and masking; see
- *  src/modules/confederation/security.md.
+ *  doc/confederation-protocol.md. M0 and the remediated M1 implementation were
+ *  accepted with limitations; full masking as changed has no independent
+ *  review, and the Phase 2 DKG implementation has not been independently
+ *  reviewed. See src/modules/confederation/security.md.
  */
 #define SECP256K1_CONFEDERATION_VERSION 1
 #define SECP256K1_CONFEDERATION_MAX_GROUPS 64

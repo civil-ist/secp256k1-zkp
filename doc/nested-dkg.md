@@ -673,9 +673,13 @@ The canonical signer descriptor `D_sign` commits to the protocol version,
 session identifier, `X`, RPD and KSD hashes, `config_seq`, `outer_epoch`, the
 complete per-group `share_epoch_g` vector, `S`, every `C_g`, every signer's
 identifiers and coordinates, and the ordered session tweak sequence and cache
-hash. The same outer and inner signer sets must be used in the nonce round and
-the signing round. If anyone leaves or any parameter changes, abort and restart
-with fresh nonces; do not sign with a proper subset of the nonce set.
+hash. Before revealing a nonce, every admin independently recomputes the final
+session key `Q`, tweak accumulators, and cache hash from the installed `X` and
+tweak sequence, and validates every descriptor hash, counter, epoch, role, and
+signer-set ordering rule against its installed state. The same outer and inner
+signer sets must be used in the nonce round and the signing round. If anyone
+leaves or any parameter changes, abort and restart with fresh nonces; do not
+sign with a proper subset of the nonce set.
 
 The formulas below assume no unapplied public tweak. `X` is the full current
 threshold point and `xonly(X)` is its BIP340 encoding. Define:
@@ -749,11 +753,18 @@ then broadcasts the complete certificate.
 
 Every admin independently verifies the complete certificate against the
 expected host public keys and its own `D_sign`, nonce transcript, and message.
-A missing, duplicate, invalid, or different confirmation causes an abort; all
-nonces for that attempt are discarded. An existing consensus mechanism can
-replace this certificate round only if it provides the same agreement on the
-complete transcript. Otherwise this is an explicit communication round between
-the nonce-contribution round and the partial-signature round.
+A missing, duplicate, invalid, replayed, or different confirmation causes an
+abort; all nonces for that attempt are discarded. Version 1 makes this explicit
+communication round mandatory between the nonce-contribution round and the
+partial-signature round; there is no consensus exemption.
+
+Secret nonce state is volatile and is never serialized, copied, backed up, or
+restored. A state produces at most one confirmation, and a partial is released
+only under the hash the admin recomputed and signed itself after validating the
+complete certificate. Timeouts, aborts, restarts, installed transitions, and
+retry requests erase the state. A new attempt needs a new session identifier
+and fresh nonces from every admin. Identical public nonces, confirmations, and
+partials may be retransmitted, but a partial may never be recomputed.
 
 #### Contribution round 2: bind, challenge, and sign
 
@@ -814,7 +825,7 @@ z_{g,i} =
 ```
 
 Each secret nonce is consumed exactly once, including on a failed signing
-attempt.
+attempt, and is erased before the partial leaves the signer.
 
 #### Group verification and aggregation
 

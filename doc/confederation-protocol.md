@@ -770,7 +770,20 @@ Its exact encoding is:
     admin IDs)` for every selected group.
 
 A tweak sequence is encoded as `u32 count`, followed by `count` records of
-`scalar32 tweak` and `u8 is_xonly`.
+`scalar32 tweak` and `u8 is_xonly`. A tweak is canonical only when its unsigned
+big-endian integer is less than the group order and `is_xonly` is exactly 0 or
+1. Zero is a valid tweak; a noncanonical scalar or flag is invalid.
+
+The message is exactly 32 bytes. `SHA256(message)` and the BIP340 challenge use
+those 32 bytes directly; there is no variable-length message encoding in version
+1.
+
+For distinct coordinates `x_1, ..., x_m`, define the Lagrange coefficient at
+`x` as `L_j(x) = product_(k != j) (x - x_k) / (x_j - x_k) mod q`. For group
+`g`, `alpha_g = group_id + 1`; for admin `i`, `beta_{g,i} = admin_id + 1`.
+`Lambda_g` is the coefficient of `alpha_g` at zero over `{alpha_h : h in S}`.
+`lambda_{g,i}` is the coefficient of `beta_{g,i}` at zero over
+`{beta_{g,j} : j in C_g}`. `Y_g` is the inner constant commitment in the KSD.
 
 The canonical nonce transcript contains four ASCII bytes `CNON`, `u32
 protocol_version`, `u32 role_count`, and for every selected role in canonical
@@ -792,10 +805,10 @@ tacc = 0
 For every tweak `(tweak32, is_xonly)` in the ordered sequence, compute:
 
 ```
-g = -1 if is_xonly and Q has odd Y, otherwise 1
-Q = g * Q
-tacc = tweak + g * tacc
-gacc = g * gacc
+key_sign = -1 if is_xonly and Q has odd Y, otherwise 1
+Q = key_sign * Q
+tacc = tweak + key_sign * tacc
+gacc = key_sign * gacc
 Q = Q + tweak * G
 ```
 
@@ -808,14 +821,31 @@ TH("Confederation/sign/tweak_cache", ser(X) || ser(tweak_sequence))
 With no tweaks, `gacc = 1` and `tacc = 0`. Define:
 
 ```
-g = -1 if Q has odd Y, otherwise 1
-gamma = g * gacc
+key_sign = -1 if Q has odd Y, otherwise 1
+gamma = key_sign * gacc
 ```
 
 Different signing sessions may use different tweaks without changing the RPD,
 KSD, or share metadata.
 
 ### 8.2 Nonce round
+
+Before revealing a nonce, every selected admin independently validates the
+complete `D_sign` against its installed state. It recomputes `Q`, `gacc`,
+`tacc`, and the tweak-cache hash from the installed KSD's `X` and the ordered
+tweak sequence, and checks the resulting values and the compressed `Q` in
+`D_sign`. It checks the RPD and KSD hashes, `config_seq`, `outer_epoch`, and
+every `share_epoch_g` against that installed state. It also checks that:
+
+- its own role is selected exactly once;
+- `S` has at least `T` groups and every `C_g` has at least `t_g` roles;
+- both selections are canonical, strictly ordered, and contain no duplicates;
+- the outer group list is exactly the group IDs of the inner records, in the
+  same order;
+- every selected role exists in the installed RPD.
+
+A mismatch aborts before nonce revelation. The coordinator cannot supply a
+tweaked key or cache that the admin accepts without performing this derivation.
 
 Every selected admin generates two fresh nonzero nonce scalars and points:
 
@@ -824,9 +854,17 @@ Every selected admin generates two fresh nonzero nonce scalars and points:
 (R^1_{g,i}, R^2_{g,i}) = (k^1_{g,i}*G, k^2_{g,i}*G)
 ```
 
-A nonce generator may use `secp256k1_frost_nonce_gen` internally with the share
-and `D_sign` hash as additional context. Public confederation code never exposes
-the raw leaf scalar.
+Fresh cryptographically secure local randomness is a required nonce-generator
+input on every attempt. A generator may additionally use
+`secp256k1_frost_nonce_gen` with the share and `D_sign` hash as context, but
+those two values alone are never sufficient. Public confederation code never
+exposes the raw leaf scalar.
+
+Each admin creates one signer state per `(role_id, D_sign hash)`, initially
+**issued**. The two secret scalars exist only in this volatile state. Nonce
+state and secret scalars must never be serialized, copied, backed up, restored,
+or written to persistent storage. Public nonce points may be cached and
+retransmitted, but secret state cannot be reconstructed after a restart.
 
 Each group coordinator validates membership and computes, for `c in {1,2}`:
 
@@ -841,10 +879,11 @@ R^c = sum_(g in S) R^c_g
 ```
 
 Every admin receives the complete canonical nonce transcript containing every
-selected role and both public nonce points. Each verifies its own contribution
-and independently recomputes every group and outer aggregate. Individual nonce
-components must be non-infinity; aggregate components use extended encoding and
-may be infinity.
+selected role and both public nonce points. It requires the transcript's
+ordered role list to equal the validated selection exactly, compares its own
+complete contribution byte for byte, and independently recomputes every group
+and outer aggregate. Individual nonce components must be valid non-infinity
+points; aggregate components use extended encoding and may be infinity.
 
 ### 8.3 Mandatory confirmation round
 
@@ -858,16 +897,36 @@ confirmation_hash = TH("Confederation/sign/confirmation",
 )
 ```
 
-Each admin signs this hash with its registered host key. The outer coordinator
-collects exactly one signature from every selected admin and broadcasts the
-complete certificate.
+Each admin independently recomputes this exact hash and signs it with its
+registered host key. Signing moves its nonce state from **issued** to
+**confirmed under that one hash**. A nonce state can produce at most one
+confirmation signature: a second request, including one for another message or
+transcript, fails and erases the state. Retransmitting an already produced
+public confirmation is allowed; producing a replacement is not.
 
-Every admin verifies every expected signature and the identical `D_sign`, nonce
-transcript, message, and tweak cache. A missing, duplicate, invalid, or
-conflicting confirmation aborts the attempt and discards all nonces. Existing
-consensus may replace this round only if it proves the same agreement.
+The outer coordinator collects exactly one signature from every selected admin
+and broadcasts the complete certificate. Every admin verifies every expected
+signature and the identical `D_sign`, nonce transcript, 32-byte message, and
+independently derived tweak cache. A missing, duplicate, invalid, replayed, or
+conflicting confirmation aborts the attempt and erases all nonce state. Version
+1 has no consensus exemption: the complete confirmation certificate is
+mandatory.
+
+The member later releases its partial only under the confirmation hash it
+recomputed and signed itself, and only after the complete certificate validates
+under that same hash. A timeout, abort notification, process restart,
+coordinator retry request, newly installed transition, or any validation
+failure erases the live nonce state. Every new attempt requires a new signing
+session identifier and fresh nonces from every admin; late messages from the
+old attempt are rejected.
 
 ### 8.4 Binding and challenge
+
+`Scalar.from_bytes_checked` requires exactly 32 input bytes and interprets them
+as an unsigned big-endian integer reduced modulo the group order. It does not
+require the integer to be canonical. This is the BIP340 rule for `e`, and the
+same rule is used for `b` and channel pads. A zero pad is valid; `b == 0` or
+`e == 0` aborts the signing attempt.
 
 All participants independently compute:
 
@@ -900,12 +959,19 @@ r_{g,i} = rho * (k^1_{g,i} + b * k^2_{g,i})
 
 ### 8.5 Member and group partials
 
-Each member consumes its secret nonce exactly once and computes:
+After validating the certificate and recomputing `b`, `E`, `rho`, `e`, `gamma`,
+and both Lagrange coefficients, the member moves its state from **confirmed**
+to **consumed** and computes:
 
 ```
 z_{g,i} = r_{g,i}
         + e * gamma * Lambda_g * lambda_{g,i} * s_{g,i}
 ```
+
+Both secret nonce scalars and the nonce state are erased before the partial
+leaves the signer, and on every failure path. A partial may be cached and an
+identical encoding retransmitted, but it must never be recomputed from restored
+or retained nonce state.
 
 The member partial verification equation is:
 
@@ -929,18 +995,22 @@ z_g * G
   + e * gamma * Lambda_g * Y_g
 ```
 
-The outer coordinator verifies this equation for every group.
+The outer coordinator verifies this equation for every group. It sees only
+group partials, not member partials or host signatures for those partials, so a
+failure at this layer identifies a group and does not justify blaming an
+individual admin. A group coordinator may reject an invalid member partial
+without treating that local check as a publicly verifiable accusation.
 
 ### 8.6 Final aggregation
 
 The outer coordinator computes:
 
 ```
-z = e * g * tacc + sum_(g in S) z_g
+z = e * key_sign * tacc + sum_(g in S) z_g
 ```
 
 The final signature is `(xonly(E), z)` and must be verified as an ordinary
-BIP340 signature against `xonly(Q)`. With no tweaks, `g * tacc = 0`.
+BIP340 signature against `xonly(Q)`. With no tweaks, `key_sign * tacc = 0`.
 
 A group partial is not a standalone signature under `Y_g`. Standalone signing
 with nested key material is outside this protocol.

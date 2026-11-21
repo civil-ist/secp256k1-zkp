@@ -384,7 +384,11 @@ must be repeated in the experimental API documentation.
    only, sign at most one confirmation per nonce state, release a partial only
    under the hash it confirmed, and start every new attempt with a new session
    identifier and new nonces (finding F-24). Each admin must recompute `Q`
-   from the installed key and the tweak sequence (finding F-25).
+   from the installed key and the tweak sequence (finding F-25). The normative
+   text now makes the confirmation certificate mandatory and specifies these
+   state transitions, aborts, scalar rules, and signer-side checks. Those
+   changes are implementation prerequisites, not an independent review or
+   closure of F-24 and F-25.
 10. Transport pads give confidentiality only. Every protocol that uses them
     must authenticate senders and agree on the public data separately. A role
     whose host secret was exposed is exposed in every epoch in which that key

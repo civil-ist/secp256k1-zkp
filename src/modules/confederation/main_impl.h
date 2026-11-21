@@ -7,6 +7,7 @@
 #define SECP256K1_MODULE_CONFEDERATION_MAIN_H
 
 #include "config_impl.h"
+#include "primitives.h"
 #include "share_impl.h"
 #include "transition_impl.h"
 #include "recovery_impl.h"

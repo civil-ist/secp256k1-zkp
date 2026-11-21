@@ -1517,6 +1517,53 @@ static void run_confederation_recovery_test(void) {
     CHECK(secp256k1_is_zero_array(share.data, sizeof(share.data)) == 1);
 }
 
+static void run_confederation_primitives_test(void) {
+    secp256k1_scalar coeffs[3], x, value, expected_int;
+    secp256k1_ge commitments[3], evaluated, expected;
+    uint32_t coordinates[3] = {1, 2, 3};
+    uint32_t duplicate[2] = {1, 1};
+    size_t i;
+    secp256k1_scalar_set_int(&coeffs[0], 5);
+    secp256k1_scalar_set_int(&coeffs[1], 7);
+    secp256k1_scalar_set_int(&coeffs[2], 11);
+    secp256k1_scalar_set_int(&x, 3);
+    secp256k1_confederation_poly_eval(&value, coeffs, 3, &x);
+    secp256k1_scalar_set_int(&expected_int, 125);
+    CHECK(secp256k1_scalar_eq(&value, &expected_int));
+    CHECK(secp256k1_confederation_commit_coefficients(CTX, commitments, coeffs, 3) == 1);
+    CHECK(secp256k1_confederation_eval_commitment_checked(&evaluated, commitments, 3, &x) == 1);
+    {
+        secp256k1_gej expected_j;
+        secp256k1_ecmult_gen_gej(&CTX->ecmult_gen_ctx, &expected_j, &value);
+        secp256k1_ge_set_gej(&expected, &expected_j);
+    }
+    CHECK(secp256k1_ge_eq_var(&evaluated, &expected) == 1);
+    CHECK(secp256k1_confederation_derive_inner_constant(&evaluated, commitments, 2, 2) == 1);
+    CHECK(secp256k1_confederation_eval_commitment_checked(&expected, commitments, 2, &x) == 1);
+    CHECK(secp256k1_ge_eq_var(&evaluated, &expected) == 1);
+    for (i = 0; i < 2; i++) {
+        secp256k1_scalar at, total, expected_scalar;
+        uint32_t role;
+        secp256k1_scalar_set_int(&at, i == 0 ? 0 : 4);
+        secp256k1_scalar_clear(&total);
+        for (role = 1; role <= 3; role++) {
+            secp256k1_scalar weight, term;
+            CHECK(secp256k1_confederation_lagrange(&weight, coordinates, 3, role, &at) == 1);
+            secp256k1_scalar_set_int(&term, role);
+            secp256k1_confederation_poly_eval(&value, coeffs, 3, &term);
+            secp256k1_scalar_mul(&term, &weight, &value);
+            secp256k1_scalar_add(&total, &total, &term);
+        }
+        secp256k1_confederation_poly_eval(&expected_scalar, coeffs, 3, &at);
+        CHECK(secp256k1_scalar_eq(&total, &expected_scalar));
+    }
+    CHECK(secp256k1_confederation_lagrange(&value, duplicate, 2, 1, &x) == 0);
+    CHECK(secp256k1_confederation_lagrange(&value, coordinates, 3, 4, &x) == 0);
+    secp256k1_ge_set_infinity(&commitments[0]);
+    secp256k1_ge_set_infinity(&commitments[1]);
+    CHECK(secp256k1_confederation_derive_inner_constant(&evaluated, commitments, 2, 0) == 0);
+}
+
 static void run_confederation_smoke_test(void) {
     CHECK(SECP256K1_CONFEDERATION_VERSION == 1);
     CHECK(SECP256K1_CONFEDERATION_MAX_GROUPS == 64);
@@ -1532,6 +1579,7 @@ static void run_confederation_smoke_test(void) {
 
 static const struct tf_test_entry tests_confederation[] = {
     CASE1(run_confederation_smoke_test),
+    CASE1(run_confederation_primitives_test),
     CASE1(run_confederation_descriptor_vector_test),
     CASE1(run_confederation_transition_reference_test),
     CASE1(run_confederation_transition_test),

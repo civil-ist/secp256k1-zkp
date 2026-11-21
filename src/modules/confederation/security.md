@@ -31,14 +31,12 @@ current decisions are:
   by the specified checks;
 - the confidential channel, Option A signing, and transitions and recovery
   remain **accepted with limitations**;
-- full masking still **requires changes**. The split view of finding F-26 is
-  closed, but a helper can follow every rule in protocol section 11 and still
-  deal on a malformed helper array that leaks the supergroup secret, parallel
-  masked sessions are not covered (F-31), and the fresh host keys now required
-  at a reshare are not authenticated (F-34).
+- full masking still **requires re-review**. Section 16 adds strict helper-array
+  and public interpolation checks, pending-session serialization, authenticated
+  host rotation, and revised executable models, but those changes have not been
+  independently confirmed.
 
-The open findings are listed in section 15.4 of the review package. M0 has not
-exited.
+The section 16 remediation awaits reviewer confirmation. M0 has not exited.
 
 This document separates expected algebraic properties from security claims that
 still require proof and review. Passing tests must not be used to upgrade these
@@ -184,7 +182,7 @@ The claim is per `outer_epoch`. During one outer epoch, a group `g` is
 **exposed** once an attacker holds at least `t_g` of its leaf shares from any
 single `share_epoch_g`. The candidate, unproven claim is:
 
-> Fewer than `T` groups are exposed in an outer epoch, so no coalition can
+> If fewer than `T` groups are exposed in an outer epoch, no coalition can
 > interpolate the outer polynomial from shares gathered across inner refreshes.
 
 Group-local refresh protects only against gradual compromise below `t_g` in
@@ -263,7 +261,7 @@ The following candidate evidence has been generated:
   configurations, overlap access metrics, share rebinding, and RecoveryPackage
   round trips, tamper rejection, and stale public shares;
 - all 470 CMake tests and all 10 Autotools test groups passed on the current
-  section 14 remediation tree, including both verified and no-verify
+  section 16 remediation tree, including both verified and no-verify
   confederation runs;
 - AddressSanitizer/UBSan, MemorySanitizer, and Valgrind memcheck confederation
   targets passed. The Valgrind constant-time harness covers success and failure
@@ -304,9 +302,9 @@ and requires changes to full masking. No signed approval exists.
 
 | Role | Current assignee | Status |
 | --- | --- | --- |
-| Protocol owner | Kgothatso Ngako | Specification updated for F-22, F-23, and F-26 through F-31. F-22, F-23, and F-29 are closed. Open against the protocol: the remaining parts of F-26 (High), F-31, and F-27; F-34; F-32; F-33; and F-24 and F-25 on signing |
-| Independent security reviewer | Claude (Claude Fable 5.2, AI model, Anthropic) | Re-reviewed the DKG and masking changes at `4a73caa6` (review package section 15). Initial DKG, confidential channel, Option A signing, and transitions and recovery: accepted with limitations. Full masking: changes required. Protocol sections 9 and 10 are in no M0 scope and were not reviewed |
-| Test owner | Kgothatso Ngako | Full M1 C tests, MemorySanitizer, memcheck, and the constant-time harness pass. The Python models do not yet implement the revised protocol sections, and their vectors must not be used for protocol code (F-30) |
+| Protocol owner | Kgothatso Ngako | Specification and executable models updated for F-26 through F-34; section 16 remediation awaits reviewer confirmation. F-24 and F-25 remain on signing |
+| Independent security reviewer | Claude (Claude Fable 5.2, AI model, Anthropic) | Four scopes accepted with limitations. Full masking requires re-review of section 16. Protocol sections 9 and 10 remain outside the reviewed scopes |
+| Test owner | Kgothatso Ngako | Full M1 C tests, MemorySanitizer, memcheck, and constant-time harness pass. Revised DKG, enrollment, reshare, and adversarial models pass; independent closure of F-30 remains pending |
 | Release owner | Kgothatso Ngako | Accepted the re-review's decision on transitions and recovery on 2026-11-21 and assigned the same reviewer to the remaining scopes (review package sections 11.1 and 11.2). No M0 exit, merge, or release decision |
 
 The independent security reviewer is an AI model assigned by the release owner.
@@ -317,17 +315,17 @@ The release owner accepted it for the transitions and recovery scope on
 open: the reviewer requires changes to full masking before it can be
 accepted.
 
-### 6.1 Limitations from the 2026-11-21 M0 re-review
+### 6.1 Current limitations after the section 16 remediation
 
-These are the enforceable limitations of the "accepted with limitations"
-decisions in review-package section 15. They apply at commit `4a73caa6` and
-must be repeated in the experimental API documentation.
+The section 16 changes await reviewer confirmation. These are the remaining
+enforceable limitations of the accepted-with-limitations decisions and the
+still-open full-masking gate, repeated in the experimental API documentation.
 
 1. `secp256k1_confederation_transition_validate` checks who signed and that the
    successor is a change the protocol permits for that operation. It does not
-   decide whether a permitted change is wanted, and it cannot choose between
-   two valid successors. It does not enforce the fresh-host-key rule of
-   protocol section 12 (finding F-32).
+   decide whether a permitted change is wanted or choose between valid
+   successors. Fresh-host x-coordinates are enforced, but the proposal-layer
+   rotation records still require independent review.
 2. The library is stateless. The application must store the accepted
    `(config_seq, RPD_hash, KSD_hash)`, check each certificate with
    `transition_check_successor` and `transition_validate`, and quarantine a
@@ -344,14 +342,14 @@ must be repeated in the experimental API documentation.
 6. An implementation of the initial DKG must never erase a share or its
    recovery data once the role has acknowledged, must not treat another genesis
    as superseding a pending one, and must derive a dealer's nonce and
-   coefficients from one single-use seed (findings F-31 and F-27). The
-   lifecycle rules of F-31 and the wording of F-33 must be written into the
-   protocol and confirmed before DKG code is written.
+   coefficients from one single-use seed. Those lifecycle rules and the revised
+   model are present but have not been re-reviewed.
 7. Outer enrollment, outer rebuild, and general resharing in protocol sections
    11 and 12 must not be implemented or used until findings F-26, F-31, and
    F-34 are fixed and re-reviewed.
-8. The reference vectors must not be used to test DKG, masking, or resharing
-   code until the models implement the revised sections (finding F-30).
+8. The reference models now implement the revised sections, but the new vectors
+   and adversarial controls have not been independently re-reviewed and must not
+   be treated as approval for DKG, masking, or resharing code.
 9. A signing implementation must keep each secret nonce in volatile memory
    only, sign at most one confirmation per nonce state, release a partial only
    under the hash it confirmed, and start every new attempt with a new session

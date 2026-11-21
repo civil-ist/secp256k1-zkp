@@ -1,11 +1,10 @@
 # Confederation independent review package
 
-**Status: a reviewer is assigned and all five M0 scopes have a decision
-(section 15, 2026-11-21, commit `4a73caa6`). Four are accepted with
-limitations: the initial DKG, the confidential channel, Option A signing, and
-transitions and recovery. Full masking still requires changes (F-26, High,
-closed in part; F-31 and F-34, Medium), so M0 has not exited. F-22, F-23, and
-F-29 are closed. No signed sign-off has been recorded.**
+**Status: a reviewer is assigned and all five M0 scopes have a decision.
+Four are accepted with limitations. Remediation for full masking and its
+related channel, transition, lifecycle, and model findings is recorded in
+section 16 and awaits reviewer confirmation, so M0 has not exited. F-22, F-23,
+and F-29 are closed. No signed sign-off has been recorded.**
 This document is an intake
 and acceptance record
 for the gates in `src/modules/confederation/security.md`. Blank, unchecked, or
@@ -219,6 +218,9 @@ marking M0 complete. Completed records:
   protocol-owner remediation for the two scopes requiring changes and their
   related findings, with the reviewer's closure column filled in on
   2026-11-21. This is not a review decision.
+- [Section 16](#16-full-masking-remediation-record-reviewer-closure-pending):
+  protocol-owner remediation for full masking and related findings. This is not
+  a revised review decision.
 - [Section 15](#15-re-review-of-the-dkg-and-masking-remediation-2026-11-21):
   re-review of that remediation, 2026-11-21. Initial DKG: accepted with
   limitations. Full masking: changes required. The other three scopes stay
@@ -2219,3 +2221,32 @@ Limitations and required follow-up: limitations 1 to 5 in section 15.7;
 Reviewer signature or authenticated approval reference: none; unsigned
 Date: 2026-11-21
 ```
+
+
+## 16. Full-masking remediation record (reviewer closure pending)
+
+The protocol owner records the following changes for the remaining full-masking
+scope and its related channel, transition, lifecycle, and model findings. These
+entries do not revise the section 15 decisions. Full masking must be re-reviewed
+before its C protocol implementation begins.
+
+| Finding | Remediation | Executable evidence | Reviewer closure |
+| --- | --- | --- | --- |
+| F-26 | Helpers now reject noncanonical or unknown roles, any included group below threshold, too few groups, invalid targets or coordinates, and successors that violate continuity. Public interpolation must match the target group commitment or X before any delta. The C helper predicate rejects partial extra groups for operations 4 to 6. | Python performs real weighted interpolation and rejects the A1/A2/B1/B2/C1 attack array. C rejects the corresponding malformed helper certificate. | Pending |
+| F-27 | Delta/deal contexts explicitly use an absent new-KSD hash, zero no-target epochs, exact role/key order, and single-use-seed nonce and coefficient derivation. Dealing records bind the matrix, nonconstant commitments, and evaluation hashes. Privacy is conditioned on an unauthorized coalition when one helper is outside it. | Python uses the exact context for real encrypted enrollment and reshare evaluations and verifies dealing hashes and signatures. | Pending |
+| F-30 | The reference model now implements the revised DKG and masking sections, including recipient-only broadcast verification, an affected 2-of-2 by 2-of-2 configuration, dealer/coordinator investigation faults, actual weighted rows, encrypted dealing, fresh host rotation, and reshare polynomials. | DKG substitution is rejected in both configurations; coordinator and dealer investigation cases are distinguished; enrollment, reshare, malformed-helper, and parallel-session controls pass. | Pending |
+| F-31 | DKG aborts are separated from operations 4 to 6. Acknowledged DKG shares are never erased because of timeout or another genesis, and post-acknowledgment retries require a different RPD. Masked retries preserve the new RPD/target, while helpers durably refuse competing open or disclosed attempts. Applications serialize proposals and analyze every attempted roster. | The executable proposal ledger accepts an identical attempt and rejects a different successor before dealing. | Pending |
+| F-32 | Protocol 4.3 and the C validator require every new reshare host x-coordinate to differ from every old-RPD host key. Old host secrets are included in erasure requirements. | Reshare fixtures use fresh keys with old-helper/new-recipient signatures; an unchanged-host certificate is rejected. | Pending |
+| F-33 | Session-seed checks occur at session start, one live DKG per RPD is allowed before acknowledgment, fault codes are assigned, investigation hashes are verified, RecoveryPackages wait for a validated transition hash, dealer secrets are erased after record submission, and each helper is limited to one record per parameter hash. | Recipient parsing, own-record comparison, investigation, and constant-time tests pass. | Pending |
+| F-34 | Every continuing role has an old-key-signed/new-key-proven HostRotationRecord bound to the old RPD, old/new roles, new host key, and session. Records are included in the reshare parameter hash and checked against the entity map and each helper's own entry. | Python verifies all rotation records and rejects a substituted new host key. C enforces fresh host x-coordinates. | Pending |
+
+Verification after these changes:
+
+- 470 of 470 CMake tests and all 10 Autotools test groups pass.
+- MemorySanitizer and the Valgrind constant-time harness pass.
+- The revised reference model passes DKG, masking, reshare, Option A,
+  transition, recovery, and BIP340 checks, with deterministic output.
+- All 4,096 honest-but-curious coalition cases still pass.
+
+Reviewer confirmation is pending for every row. These changes do not constitute
+M0 acceptance and do not authorize Phase 2 protocol code.

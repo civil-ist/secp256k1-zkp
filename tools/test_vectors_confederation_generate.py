@@ -14,6 +14,7 @@ before writing:
 import copy
 import hashlib
 import hmac
+import itertools
 import json
 import random
 from pathlib import Path
@@ -208,20 +209,48 @@ def make_rpd():
     return rpd
 
 
-def pad_context(rpd, session_id, sender, recipient, ephemeral_pub, message_index=0):
-    sender_group, sender_admin = sender
-    recipient_group, recipient_admin = recipient
+def make_small_rpd():
+    rpd = copy.deepcopy(make_rpd())
+    rpd["groups"] = rpd["groups"][:2]
+    for group in rpd["groups"]:
+        group["roles"] = group["roles"][:2]
+    rpd["hash"] = th("Confederation/rpd", encode_rpd(rpd))
+    return rpd
+
+
+def pad_context(rpd, session_context, sender, recipient, ephemeral_pub, message_index=0,
+                operation=0, old_ksd=None, new_rpd=None, params_hash=ZERO32,
+                helpers=None, target_group=None, target_share_epoch=0):
     sender_record = role_record(rpd, sender)
-    recipient_record = role_record(rpd, recipient)
-    recipient_index = roles(rpd).index(recipient)
-    out = ser32(1) + ser32(0) + rpd["hash"] + ZERO32
-    out += ser64(rpd["config_seq"]) + ser64(rpd["outer_epoch"])
-    out += ser64(rpd["groups"][recipient_group]["share_epoch"]) + session_id
-    out += ser32(sender_group) + ser32(sender_admin)
-    out += ser32(recipient_group) + ser32(recipient_admin)
+    recipient_rpd = rpd if new_rpd is None else new_rpd
+    recipient_record = role_record(recipient_rpd, recipient)
+    recipient_index = roles(recipient_rpd).index(recipient)
+    is_dkg = operation == 0
+    out = ser32(1) + ser32(operation) + rpd["hash"]
+    out += old_ksd["hash"] if old_ksd is not None else ZERO32
+    out += recipient_rpd["hash"] if new_rpd is not None else ZERO32
+    out += ZERO32
+    out += ser64(0 if is_dkg else rpd["config_seq"])
+    out += ser64(0 if is_dkg else rpd["outer_epoch"])
+    out += ser64(target_share_epoch) + session_context + params_hash
+    if target_group is None:
+        out += ser32(0xFFFFFFFF) + ser32(0)
+    else:
+        out += ser32(target_group) + ser32(target_group + 1)
+    out += encode_roles([] if helpers is None else helpers)
+    out += encode_role(sender) + encode_role(recipient)
     out += sender_record["host_pubkey"] + recipient_record["host_pubkey"]
     out += cbytes(ephemeral_pub) + ser32(recipient_index) + ser32(message_index)
     return out
+
+
+def decompress(pubkey):
+    x = int.from_bytes(pubkey[1:], "big")
+    y_squared = (pow(x, 3, P) + 7) % P
+    y = pow(y_squared, (P + 1) // 4, P)
+    if (y & 1) != (pubkey[0] & 1):
+        y = P - y
+    return (x, y)
 
 
 def channel_pad(rpd, session_id, sender, recipient, ephemeral_sec, ephemeral_pub):
@@ -230,15 +259,35 @@ def channel_pad(rpd, session_id, sender, recipient, ephemeral_sec, ephemeral_pub
         secret = role_record(rpd, sender)["hostsec"]
         return int.from_bytes(th("Confederation/dkg/self_pad", secret.to_bytes(32, "big") + context), "big") % Q
     recipient_pub = role_record(rpd, recipient)["host_pubkey"]
-    recipient_point = (int.from_bytes(recipient_pub[1:], "big"), None)
-    x = int.from_bytes(recipient_pub[1:], "big")
-    y_squared = (pow(x, 3, P) + 7) % P
-    y = pow(y_squared, (P + 1) // 4, P)
-    if (y & 1) != (recipient_pub[0] & 1):
-        y = P - y
-    recipient_point = (x, y)
-    shared = point_mul(recipient_point, ephemeral_sec)
+    shared = point_mul(decompress(recipient_pub), ephemeral_sec)
     return int.from_bytes(th("Confederation/dkg/pad", xonly(shared) + context), "big") % Q
+
+
+def recipient_channel_pad(rpd, session_seed, sender, recipient, ephemeral_pub, recipient_sec):
+    context = pad_context(rpd, session_seed, sender, recipient, ephemeral_pub)
+    if sender == recipient:
+        return int.from_bytes(th("Confederation/dkg/self_pad", recipient_sec.to_bytes(32, "big") + context), "big") % Q
+    shared = point_mul(ephemeral_pub, recipient_sec)
+    return int.from_bytes(th("Confederation/dkg/pad", xonly(shared) + context), "big") % Q
+
+
+def masked_channel_pad(rpd, old_ksd, new_rpd, operation, params_hash, target_group,
+                       helpers, session_id, sender, recipient, ephemeral_sec, ephemeral_pub,
+                       message_index=0):
+    names = {10: "outer-enroll-delta", 11: "outer-enroll-deal",
+             13: "reshare-delta", 14: "reshare-deal"}
+    name = names[operation]
+    target_epoch = 0 if target_group is None else new_rpd["groups"][target_group]["share_epoch"]
+    context = pad_context(rpd, session_id, sender, recipient, ephemeral_pub, message_index,
+                          operation, old_ksd, new_rpd, params_hash, helpers,
+                          target_group, target_epoch)
+    if sender == recipient:
+        secret = role_record(new_rpd, recipient)["hostsec"]
+        return int.from_bytes(th(f"Confederation/{name}/self_pad",
+                                 secret.to_bytes(32, "big") + context), "big") % Q
+    recipient_pub = role_record(new_rpd, recipient)["host_pubkey"]
+    shared = point_mul(decompress(recipient_pub), ephemeral_sec)
+    return int.from_bytes(th(f"Confederation/{name}/pad", xonly(shared) + context), "big") % Q
 
 
 def encode_dealer_record(rpd, dealer, include_signature=True):
@@ -291,6 +340,118 @@ def encode_coordinator_broadcast(rpd, session_seed, dealers, ciphertexts):
     return out
 
 
+def dealer_scalar(seed, label, operation="dkg"):
+    value = int.from_bytes(th(f"Confederation/{operation}/dealer_seed", seed + label), "big") % Q
+    assert value != 0
+    return value
+
+
+def read_u32(data, offset):
+    return int.from_bytes(data[offset:offset + 4], "big"), offset + 4
+
+
+def parse_dealer_record(rpd, data, offset):
+    start = offset
+    group_id, offset = read_u32(data, offset)
+    admin_id, offset = read_u32(data, offset)
+    outer_count, offset = read_u32(data, offset)
+    outer = []
+    for _ in range(outer_count):
+        outer.append(data[offset:offset + 33])
+        offset += 33
+    inners = {}
+    for group in rpd["groups"]:
+        count, offset = read_u32(data, offset)
+        vector = []
+        for _ in range(count):
+            vector.append(data[offset:offset + 33])
+            offset += 33
+        inners[group["group_id"]] = vector
+    pop = data[offset:offset + 64]
+    offset += 64
+    ephemeral_pub = data[offset:offset + 33]
+    offset += 33
+    evaluation_digest = data[offset:offset + 32]
+    offset += 32
+    signature = data[offset:offset + 64]
+    offset += 64
+    return {
+        "role": (group_id, admin_id),
+        "outer_commitments": outer,
+        "inner_commitments": inners,
+        "pop": pop,
+        "ephemeral_pub": ephemeral_pub,
+        "evaluation_digest": evaluation_digest,
+        "record_signature": signature,
+        "unsigned": data[start:offset - 64],
+        "record": data[start:offset],
+    }, offset
+
+
+def parse_coordinator_broadcast(rpd, broadcast):
+    rpd_hash = broadcast[:32]
+    assert rpd_hash == rpd["hash"]
+    session_seed = broadcast[32:64]
+    count, offset = read_u32(broadcast, 64)
+    assert count == len(roles(rpd))
+    records = []
+    for _ in range(count):
+        record, offset = parse_dealer_record(rpd, broadcast, offset)
+        records.append(record)
+    recipient_count, offset = read_u32(broadcast, offset)
+    assert recipient_count == len(roles(rpd))
+    summed = []
+    for _ in range(recipient_count):
+        summed.append(int.from_bytes(broadcast[offset:offset + 32], "big"))
+        offset += 32
+    assert offset == len(broadcast)
+    assert [record["role"] for record in records] == roles(rpd)
+    return session_seed, records, summed
+
+
+def recipient_verify_from_broadcast(rpd, broadcast, recipient, own_record):
+    session_seed, records, summed = parse_coordinator_broadcast(rpd, broadcast)
+    for record in records:
+        record_hash = th("Confederation/dkg/record", rpd["hash"] + session_seed + record["unsigned"])
+        hostpub = point_mul(G, role_record(rpd, record["role"])["hostsec"])
+        assert bip340_verify(hostpub, record["record_signature"], record_hash)
+        pop_message = th("Confederation/dkg/pop", rpd["hash"] + session_seed
+                         + encode_role(record["role"]) + record["outer_commitments"][0])
+        assert bip340_verify(decompress(record["outer_commitments"][0]), record["pop"], pop_message)
+    own = next(record for record in records if record["role"] == recipient)
+    assert own["record"] == own_record
+
+    outer = [point_sum([decompress(record["outer_commitments"][k]) for record in records])
+             for k in range(rpd["threshold"])]
+    inner = []
+    pubshares = []
+    for group in rpd["groups"]:
+        group_id = group["group_id"]
+        constant = point_sum([point_add(decompress(record["outer_commitments"][0]),
+                                       point_mul(decompress(record["outer_commitments"][1]), group_id + 1))
+                              for record in records])
+        nonconstant = point_sum([decompress(record["inner_commitments"][group_id][0])
+                                 for record in records])
+        inner.append([constant, nonconstant])
+        for role in group["roles"]:
+            pubshares.append(point_add(constant, point_mul(nonconstant, role["admin_id"] + 1)))
+    operation_session_id = th("Confederation/dkg/transcript", broadcast)
+    ksd = {"rpd_hash": rpd["hash"], "session_id": operation_session_id,
+           "X": outer[0], "outer_commitments": outer,
+           "inner_commitments": inner, "pubshares": pubshares}
+    ksd["hash"] = th("Confederation/ksd", encode_ksd(ksd))
+
+    hostsec = role_record(rpd, recipient)["hostsec"]
+    pad_sum = 0
+    for record in records:
+        pad_sum = (pad_sum + recipient_channel_pad(rpd, session_seed, record["role"], recipient,
+                                                  decompress(record["ephemeral_pub"]), hostsec)) % Q
+    recipient_index = roles(rpd).index(recipient)
+    share = (summed[recipient_index] - pad_sum) % Q
+    assert point_mul(G, share) == pubshares[recipient_index]
+    return share, ksd
+
+
 def run_dkg(rpd):
     session_id = hashlib.sha256(b"confederation-dkg-session").digest()
     all_roles = roles(rpd)
@@ -299,11 +460,14 @@ def run_dkg(rpd):
     plaintext_sums = {role: 0 for role in all_roles}
     pad_sums = {role: 0 for role in all_roles}
     for sender in all_roles:
-        outer = [rnd(), rnd()]
+        dealer_seed = rnd32()
+        ephemeral_sec = dealer_scalar(dealer_seed, b"nonce")
+        outer = [dealer_scalar(dealer_seed, f"outer-{k}".encode()) for k in range(2)]
         inners = {}
         for group in rpd["groups"]:
             group_id = group["group_id"]
-            inners[group_id] = [poly(outer, group_id + 1), rnd()]
+            inners[group_id] = [poly(outer, group_id + 1),
+                                dealer_scalar(dealer_seed, f"inner-{group_id}-1".encode())]
         dealer = {"role": sender, "outer": outer, "inners": inners,
                   "outer_commitments": commit(outer),
                   "inner_commitments": {g: commit(c) for g, c in inners.items()}}
@@ -311,7 +475,6 @@ def run_dkg(rpd):
                          rpd["hash"] + session_id + ser32(sender[0]) + ser32(sender[1])
                          + cbytes(dealer["outer_commitments"][0]))
         dealer["pop"] = bip340_sign(outer[0], pop_message, rnd32())
-        ephemeral_sec = rnd()
         ephemeral_pub = point_mul(G, ephemeral_sec)
         dealer["ephemeral_sec"] = ephemeral_sec
         dealer["ephemeral_pub"] = ephemeral_pub
@@ -351,6 +514,7 @@ def run_dkg(rpd):
     substituted["record"] = encode_dealer_record(rpd, substituted)
     assert bip340_verify(substituted["outer_commitments"][0], substituted["pop"], substituted_pop_message)
     assert not verify_dealer_record(rpd, session_seed, substituted)
+    assert substituted["record"] != victim["record"]
     substituted_broadcast = bytearray(broadcast)
     record_start = len(rpd["hash"]) + len(session_seed) + 4
     substituted_broadcast[record_start:record_start + len(victim["record"])] = substituted["record"]
@@ -376,6 +540,12 @@ def run_dkg(rpd):
         nonconstant = point_sum([dealer["inner_commitments"][group_id][1] for dealer in dealers])
         inner_commitments.append([constant, nonconstant])
 
+    pubshares = []
+    for group in rpd["groups"]:
+        vector = inner_commitments[group["group_id"]]
+        for role in group["roles"]:
+            pubshares.append(point_add(vector[0], point_mul(vector[1], role["admin_id"] + 1)))
+
     ksd = {
         "rpd_hash": rpd["hash"],
         "session_id": session_id,
@@ -386,13 +556,19 @@ def run_dkg(rpd):
     }
     ksd["hash"] = th("Confederation/ksd", encode_ksd(ksd))
 
+    for recipient in all_roles:
+        own_record = next(dealer["record"] for dealer in dealers if dealer["role"] == recipient)
+        recipient_share, recipient_ksd = recipient_verify_from_broadcast(rpd, broadcast, recipient, own_record)
+        assert recipient_share == shares[recipient]
+        assert encode_ksd(recipient_ksd) == encode_ksd(ksd)
+
     for group in rpd["groups"]:
         group_id = group["group_id"]
-        for subset in ((0, 1), (0, 2), (1, 2)):
+        for subset in itertools.combinations(range(len(group["roles"])), group["threshold"]):
             coords = [i + 1 for i in subset]
             recovered = sum(lagrange(coords, i + 1) * shares[group_id, i] for i in subset) % Q
             assert point_mul(G, recovered) == inner_commitments[group_id][0]
-    for left, right in ((0, 1), (0, 2), (1, 2)):
+    for left, right in itertools.combinations([group["group_id"] for group in rpd["groups"]], rpd["threshold"]):
         y_left = sum(lagrange([1, 2], i + 1) * shares[left, i] for i in (0, 1)) % Q
         y_right = sum(lagrange([1, 2], i + 1) * shares[right, i] for i in (0, 1)) % Q
         coords = [left + 1, right + 1]
@@ -427,6 +603,28 @@ def run_dkg(rpd):
             break
     assert fault_found == investigation_dealer["role"]
 
+    coordinator_dealer = copy.deepcopy(investigation_dealer)
+    coordinator_dealer["evaluations"][investigation_recipient] = (bad_plaintext, pad, bad_ciphertext)
+    assert dealer_evaluation_digest(rpd, session_seed, coordinator_dealer) != investigation_dealer["evaluation_digest"]
+    coordinator_fault = True
+
+    dealer_fault_record = copy.deepcopy(investigation_dealer)
+    dealer_fault_record["evaluations"][investigation_recipient] = (bad_plaintext + 1, pad, bad_ciphertext)
+    dealer_fault_record["evaluation_digest"] = dealer_evaluation_digest(rpd, session_seed, dealer_fault_record)
+    unsigned = encode_dealer_record(rpd, dealer_fault_record, False)
+    record_hash = th("Confederation/dkg/record", rpd["hash"] + session_seed + unsigned)
+    dealer_fault_record["record_signature"] = bip340_sign(role_record(rpd, dealer_fault_record["role"])["hostsec"], record_hash, rnd32())
+    dealer_fault_record["record"] = encode_dealer_record(rpd, dealer_fault_record)
+    assert verify_dealer_record(rpd, session_seed, dealer_fault_record)
+    recovered = (bad_ciphertext - pad) % Q
+    group_id, admin_id = investigation_recipient
+    constant = point_add(dealer_fault_record["outer_commitments"][0],
+                         point_mul(dealer_fault_record["outer_commitments"][1], group_id + 1))
+    expected = point_add(constant,
+                         point_mul(dealer_fault_record["inner_commitments"][group_id][1], admin_id + 1))
+    assert point_mul(G, recovered) != expected
+    dealer_fault = True
+
     for dealer in dealers:
         pop_message = th("Confederation/dkg/pop",
                          rpd["hash"] + session_seed + ser32(dealer["role"][0]) + ser32(dealer["role"][1])
@@ -436,7 +634,10 @@ def run_dkg(rpd):
     return {"dealers": dealers, "shares": shares, "ksd": ksd,
             "session_seed": session_seed, "broadcast": broadcast,
             "substitution_rejected": True,
-            "investigation_fault_role": fault_found}
+            "investigation_fault_role": fault_found,
+            "investigation_fault_type": "coordinator",
+            "coordinator_fault": coordinator_fault,
+            "dealer_fault": dealer_fault}
 
 
 def tweak_cache(base_x, tweaks):
@@ -675,20 +876,328 @@ def encode_recovery(package, include_tag):
     return out
 
 
-def masking_params_hash(rpd, ksd, new_rpd, operation, target_group, helpers, session_id):
+def point_eval(points, x):
+    return point_sum([point_mul(point, pow(x, k, Q)) for k, point in enumerate(points)])
+
+
+def helper_weights(rpd, operation, target_group, helpers):
+    group_coordinates = sorted({role[0] + 1 for role in helpers})
+    at = 0 if operation == 6 else target_group + 1
+    weights = {}
+    for group_id in sorted({role[0] for role in helpers}):
+        admins = [admin_id for group, admin_id in helpers if group == group_id]
+        coordinates = [admin_id + 1 for admin_id in admins]
+        for admin_id in admins:
+            outer = lagrange(group_coordinates, group_id + 1, at)
+            inner = lagrange(coordinates, admin_id + 1)
+            weights[group_id, admin_id] = outer * inner % Q
+    return weights
+
+
+def public_interpolation_check(rpd, ksd, operation, target_group, helpers):
+    weights = helper_weights(rpd, operation, target_group, helpers)
+    combined = None
+    for role, weight in weights.items():
+        combined = point_add(combined, point_mul(ksd["pubshares"][roles(rpd).index(role)], weight))
+    expected = ksd["X"] if operation == 6 else point_eval(ksd["outer_commitments"], target_group + 1)
+    return combined == expected
+
+
+def validate_helper_set(rpd, ksd, operation, target_group, helpers):
+    indices = [roles(rpd).index(role) for role in helpers]
+    if indices != sorted(indices) or len(set(indices)) != len(indices):
+        return False
+    counts = {group["group_id"]: 0 for group in rpd["groups"]}
+    for group_id, _ in helpers:
+        counts[group_id] += 1
+    if any(count > 0 and count < rpd["groups"][group_id]["threshold"] for group_id, count in counts.items()):
+        return False
+    if sum(count >= rpd["groups"][group_id]["threshold"] for group_id, count in counts.items()) < rpd["threshold"]:
+        return False
+    if operation == 4 and target_group != len(rpd["groups"]):
+        return False
+    if operation == 5 and (target_group >= len(rpd["groups"]) or any(role[0] == target_group for role in helpers)):
+        return False
+    if operation in (4, 5) and target_group is None:
+        return False
+    return public_interpolation_check(rpd, ksd, operation, target_group, helpers)
+
+
+def masked_enrollment_model(rpd, ksd, shares, new_rpd, helpers, session_id):
+    target_group = len(rpd["groups"])
+    assert validate_helper_set(rpd, ksd, 4, target_group, helpers)
+    params_hash = masking_params_hash(rpd, ksd, new_rpd, 4, target_group, helpers, session_id)
+    weights = helper_weights(rpd, 4, target_group, helpers)
+    weighted = {role: weights[role] * shares[role] % Q for role in helpers}
+    matrix = {}
+    for source in helpers:
+        total = 0
+        for destination in helpers:
+            if source == destination:
+                continue
+            delta = rnd()
+            matrix[source, destination] = (delta, point_mul(G, delta))
+            total = (total + delta) % Q
+        remainder = (weighted[source] - total) % Q
+        matrix[source, source] = (remainder, point_mul(G, remainder))
+    for source in helpers:
+        row_sum = point_sum([matrix[source, destination][1] for destination in helpers])
+        assert row_sum == point_mul(ksd["pubshares"][roles(rpd).index(source)], weights[source])
+    encoded_matrix = b"".join(cbytes_ext(matrix[source, destination][1])
+                              for source in helpers for destination in helpers)
+    matrix_hash = th("Confederation/outer-enroll/matrix", params_hash + encoded_matrix)
+    for source in helpers:
+        encoded_row = b"".join(cbytes_ext(matrix[source, destination][1]) for destination in helpers)
+        row_hash = th("Confederation/outer-enroll/row", params_hash + encode_role(source) + encoded_row)
+        hostsec = role_record(rpd, source)["hostsec"]
+        signature = bip340_sign(hostsec, row_hash, rnd32())
+        assert bip340_verify(point_mul(G, hostsec), signature, row_hash)
+    for helper in helpers:
+        confirmation_hash = th("Confederation/outer-enroll/confirm", params_hash + matrix_hash)
+        hostsec = role_record(rpd, helper)["hostsec"]
+        signature = bip340_sign(hostsec, confirmation_hash, rnd32())
+        assert bip340_verify(point_mul(G, hostsec), signature, confirmation_hash)
+    sigma = {destination: sum(matrix[source, destination][0] for source in helpers) % Q
+             for destination in helpers}
+    assert point_mul(G, sum(sigma.values()) % Q) == point_eval(ksd["outer_commitments"], target_group + 1)
+
+    polynomials = {}
+    for helper in helpers:
+        seed = rnd32()
+        nonce = dealer_scalar(seed, b"nonce", "outer-enroll-deal")
+        polynomials[helper] = {
+            "coeffs": [sigma[helper], dealer_scalar(seed, b"q-nonconstant", "outer-enroll-deal")],
+            "nonce": nonce,
+            "pubnonce": point_mul(G, nonce),
+        }
+    nonconstant = point_sum([point_mul(G, polynomials[helper]["coeffs"][1]) for helper in helpers])
+    constant = point_eval(ksd["outer_commitments"], target_group + 1)
+    new_shares = {}
+    evaluation_hashes = {}
+    for helper in helpers:
+        coeffs = polynomials[helper]["coeffs"]
+        for recipient in new_rpd["groups"][target_group]["roles"]:
+            role = (target_group, recipient["admin_id"])
+            plaintext = poly(coeffs, recipient["admin_id"] + 1)
+            pad = masked_channel_pad(rpd, ksd, new_rpd, 11, params_hash, target_group,
+                                     helpers, session_id, helper, role,
+                                     polynomials[helper]["nonce"], polynomials[helper]["pubnonce"])
+            ciphertext = (plaintext + pad) % Q
+            recovered = (ciphertext - pad) % Q
+            assert recovered == plaintext
+            evaluation_hashes[helper, role] = th("Confederation/outer-enroll/evaluation",
+                                                 params_hash + encode_role(helper) + encode_role(role)
+                                                 + ciphertext.to_bytes(32, "big"))
+            new_shares[role] = (new_shares.get(role, 0) + recovered) % Q
+        encoded_nonconstant = cbytes(point_mul(G, polynomials[helper]["coeffs"][1]))
+        encoded_hashes = b"".join(evaluation_hashes[helper, role]
+                                  for role in sorted((r for r in new_shares if r[0] == target_group),
+                                                     key=lambda r: r[1]))
+        dealing_hash = th("Confederation/outer-enroll/dealing",
+                          params_hash + matrix_hash + encode_role(helper)
+                          + encoded_nonconstant + encoded_hashes)
+        hostsec = role_record(rpd, helper)["hostsec"]
+        signature = bip340_sign(hostsec, dealing_hash, rnd32())
+        assert bip340_verify(point_mul(G, hostsec), signature, dealing_hash)
+    for role, share in new_shares.items():
+        expected = point_add(constant, point_mul(nonconstant, role[1] + 1))
+        assert point_mul(G, share) == expected
+    return {"params_hash": params_hash, "matrix_hash": matrix_hash,
+            "new_shares": new_shares, "constant": constant,
+            "evaluation_hashes": evaluation_hashes}
+
+
+def encode_rotation_record(record):
+    return (encode_role(record["old_role"]) + encode_role(record["new_role"])
+            + record["old_rpd_hash"] + record["new_host_pubkey"] + record["session_id"]
+            + record["old_signature"] + record["new_signature"])
+
+
+def make_host_rotation_records(old_rpd, new_rpd, session_id):
+    records = []
+    for role in roles(old_rpd):
+        old_hostsec = role_record(old_rpd, role)["hostsec"]
+        new_hostsec = role_record(new_rpd, role)["hostsec"]
+        new_host = role_record(new_rpd, role)["host_pubkey"]
+        rotation_hash = th("Confederation/reshare/host-rotation",
+                           old_rpd["hash"] + encode_role(role) + encode_role(role)
+                           + new_host + session_id)
+        records.append({
+            "old_role": role,
+            "new_role": role,
+            "old_rpd_hash": old_rpd["hash"],
+            "new_host_pubkey": new_host,
+            "session_id": session_id,
+            "old_signature": bip340_sign(old_hostsec, rotation_hash, rnd32()),
+            "new_signature": bip340_sign(new_hostsec,
+                                         th("Confederation/reshare/host-proof", rotation_hash), rnd32()),
+        })
+    return records
+
+
+def verify_host_rotation_records(old_rpd, new_rpd, records):
+    if len(records) != len(roles(old_rpd)):
+        return False
+    old_x = {role_record(old_rpd, role)["host_pubkey"][1:] for role in roles(old_rpd)}
+    for record in records:
+        old_role = record["old_role"]
+        new_role = record["new_role"]
+        if role_record(old_rpd, old_role)["entity_id"] != role_record(new_rpd, new_role)["entity_id"]:
+            return False
+        new_host = role_record(new_rpd, new_role)["host_pubkey"]
+        if new_host != record["new_host_pubkey"] or new_host[1:] in old_x:
+            return False
+        rotation_hash = th("Confederation/reshare/host-rotation",
+                           old_rpd["hash"] + encode_role(old_role) + encode_role(new_role)
+                           + new_host + record["session_id"])
+        if not bip340_verify(point_mul(G, role_record(old_rpd, old_role)["hostsec"]),
+                             record["old_signature"], rotation_hash):
+            return False
+        if not bip340_verify(point_mul(G, role_record(new_rpd, new_role)["hostsec"]),
+                             record["new_signature"],
+                             th("Confederation/reshare/host-proof", rotation_hash)):
+            return False
+    return True
+
+
+def run_reshare_model(rpd, ksd, shares, helpers):
+    new_rpd = copy.deepcopy(rpd)
+    new_rpd["config_seq"] += 1
+    new_rpd["outer_epoch"] += 1
+    new_rpd["previous_rpd_hash"] = rpd["hash"]
+    for group in new_rpd["groups"]:
+        group["share_epoch"] += 1
+        for role in group["roles"]:
+            flattened = roles(new_rpd).index((group["group_id"], role["admin_id"]))
+            role["hostsec"] = 0x3000 + flattened
+            role["host_pubkey"] = cbytes(point_mul(G, role["hostsec"]))
+    new_rpd["hash"] = th("Confederation/rpd", encode_rpd(new_rpd))
+    session_id = hashlib.sha256(b"confederation-reshare-session").digest()
+    rotation_records = make_host_rotation_records(rpd, new_rpd, session_id)
+    assert verify_host_rotation_records(rpd, new_rpd, rotation_records)
+    assert validate_helper_set(rpd, ksd, 6, None, helpers)
+    params_hash = masking_params_hash(rpd, ksd, new_rpd, 6, None, helpers, session_id, rotation_records)
+    weights = helper_weights(rpd, 6, None, helpers)
+    weighted = {role: weights[role] * shares[role] % Q for role in helpers}
+    matrix = {}
+    for source in helpers:
+        total = 0
+        for destination in helpers:
+            if source == destination:
+                continue
+            delta = rnd()
+            matrix[source, destination] = (delta, point_mul(G, delta))
+            total = (total + delta) % Q
+        remainder = (weighted[source] - total) % Q
+        matrix[source, source] = (remainder, point_mul(G, remainder))
+    for source in helpers:
+        assert point_sum([matrix[source, destination][1] for destination in helpers]) == point_mul(
+            ksd["pubshares"][roles(rpd).index(source)], weights[source])
+    encoded_matrix = b"".join(cbytes_ext(matrix[source, destination][1])
+                              for source in helpers for destination in helpers)
+    matrix_hash = th("Confederation/reshare/matrix", params_hash + encoded_matrix)
+    for source in helpers:
+        encoded_row = b"".join(cbytes_ext(matrix[source, destination][1]) for destination in helpers)
+        row_hash = th("Confederation/reshare/row", params_hash + encode_role(source) + encoded_row)
+        hostsec = role_record(rpd, source)["hostsec"]
+        signature = bip340_sign(hostsec, row_hash, rnd32())
+        assert bip340_verify(point_mul(G, hostsec), signature, row_hash)
+    for helper in helpers:
+        confirmation_hash = th("Confederation/reshare/confirm", params_hash + matrix_hash)
+        hostsec = role_record(rpd, helper)["hostsec"]
+        signature = bip340_sign(hostsec, confirmation_hash, rnd32())
+        assert bip340_verify(point_mul(G, hostsec), signature, confirmation_hash)
+    sigma = {destination: sum(matrix[source, destination][0] for source in helpers) % Q
+             for destination in helpers}
+    assert point_mul(G, sum(sigma.values()) % Q) == ksd["X"]
+
+    outer_polys = {}
+    inner_polys = {}
+    for helper in helpers:
+        seed = rnd32()
+        nonce = dealer_scalar(seed, b"nonce", "reshare-deal")
+        outer_polys[helper] = [sigma[helper], dealer_scalar(seed, b"outer-1", "reshare-deal")]
+        for group in new_rpd["groups"]:
+            group_id = group["group_id"]
+            inner_polys[helper, group_id] = {
+                "coeffs": [poly(outer_polys[helper], group_id + 1),
+                           dealer_scalar(seed, f"inner-{group_id}-1".encode(), "reshare-deal")],
+                "nonce": nonce,
+                "pubnonce": point_mul(G, nonce),
+            }
+    new_outer = [point_sum([point_mul(G, outer_polys[helper][k]) for helper in helpers]) for k in range(2)]
+    new_shares = {}
+    evaluation_hashes = {}
+    for helper in helpers:
+        encoded_nonconstant = cbytes(point_mul(G, outer_polys[helper][1]))
+        for group in new_rpd["groups"]:
+            group_id = group["group_id"]
+            encoded_nonconstant += cbytes(point_mul(G, inner_polys[helper, group_id]["coeffs"][1]))
+        encoded_hashes = b""
+        for recipient in roles(new_rpd):
+            group_id, admin_id = recipient
+            plaintext = poly(inner_polys[helper, group_id]["coeffs"], admin_id + 1)
+            pad = masked_channel_pad(rpd, ksd, new_rpd, 14, params_hash, None, helpers,
+                                     session_id, helper, recipient,
+                                     inner_polys[helper, group_id]["nonce"],
+                                     inner_polys[helper, group_id]["pubnonce"])
+            ciphertext = (plaintext + pad) % Q
+            recovered = (ciphertext - pad) % Q
+            assert recovered == plaintext
+            evaluation_hashes[helper, recipient] = th("Confederation/reshare/evaluation",
+                                                      params_hash + encode_role(helper) + encode_role(recipient)
+                                                      + ciphertext.to_bytes(32, "big"))
+            encoded_hashes += evaluation_hashes[helper, recipient]
+            new_shares[recipient] = (new_shares.get(recipient, 0) + recovered) % Q
+        dealing_hash = th("Confederation/reshare/dealing",
+                          params_hash + matrix_hash + encode_role(helper)
+                          + encoded_nonconstant + encoded_hashes)
+        hostsec = role_record(rpd, helper)["hostsec"]
+        signature = bip340_sign(hostsec, dealing_hash, rnd32())
+        assert bip340_verify(point_mul(G, hostsec), signature, dealing_hash)
+    for recipient, share in new_shares.items():
+        group_id, admin_id = recipient
+        constant = point_eval(new_outer, group_id + 1)
+        nonconstant = point_sum([point_mul(G, inner_polys[helper, group_id]["coeffs"][1]) for helper in helpers])
+        assert point_mul(G, share) == point_add(constant, point_mul(nonconstant, admin_id + 1))
+    assert new_outer[0] == ksd["X"]
+    substituted = copy.deepcopy(rotation_records)
+    substituted[0]["new_host_pubkey"] = cbytes(point_mul(G, 0x4000))
+    assert not verify_host_rotation_records(rpd, new_rpd, substituted)
+    return {"params_hash": params_hash, "matrix_hash": matrix_hash,
+            "new_shares": new_shares, "rotation_records": rotation_records,
+            "rotation_substitution_rejected": True}
+
+
+def masking_params_hash(rpd, ksd, new_rpd, operation, target_group, helpers, session_id, rotation_records=None):
     assert operation in (4, 5, 6)
     tag = "Confederation/reshare/params" if operation == 6 else "Confederation/outer-enroll/params"
     coordinate = 0 if operation == 6 else target_group + 1
     target = 0xFFFFFFFF if operation == 6 else target_group
+    encoded_rotations = b""
+    if operation == 6:
+        assert rotation_records is not None
+        encoded_rotations = ser32(len(rotation_records))
+        encoded_rotations += b"".join(encode_rotation_record(record) for record in rotation_records)
     return th(tag, ser32(1) + ser32(operation) + rpd["hash"] + ksd["hash"] + new_rpd["hash"]
-              + ser32(target) + ser32(coordinate) + encode_roles(helpers) + session_id)
+              + encoded_rotations + ser32(target) + ser32(coordinate)
+              + encode_roles(helpers) + session_id)
 
 
 def masking_helper_set_allowed(operation, target_group, helpers):
     return operation != 5 or all(role[0] != target_group for role in helpers)
 
 
-def run_masking_controls(rpd, ksd):
+def begin_masked_attempt(ledger, rpd, ksd, new_rpd, target_group):
+    predecessor = (rpd["hash"], ksd["hash"])
+    attempt = (new_rpd["hash"], target_group)
+    if predecessor in ledger and ledger[predecessor] != attempt:
+        return False
+    ledger[predecessor] = attempt
+    return True
+
+
+def run_masking_controls(rpd, ksd, shares):
     new_rpd = copy.deepcopy(rpd)
     new_rpd["config_seq"] += 1
     new_rpd["previous_rpd_hash"] = rpd["hash"]
@@ -741,6 +1250,9 @@ def run_masking_controls(rpd, ksd):
     assert split_params != params_hash
     assert not bip340_verify(point_mul(G, role_record(rpd, helpers[0])["hostsec"]),
                              proposal[helpers[0]], split_params)
+    malformed_helpers = helpers + [(2, 0)]
+    assert not validate_helper_set(rpd, ksd, 4, 3, malformed_helpers)
+    assert not public_interpolation_check(rpd, ksd, 4, 3, malformed_helpers)
     altered_matrix = bytearray(encoded_matrix)
     altered_matrix[0] ^= 1
     altered_hash = th("Confederation/outer-enroll/matrix", params_hash + bytes(altered_matrix))
@@ -755,9 +1267,19 @@ def run_masking_controls(rpd, ksd):
     assert unapproved_params != params_hash
     assert not bip340_verify(point_mul(G, role_record(rpd, helpers[0])["hostsec"]),
                              proposal[helpers[0]], unapproved_params)
+    ledger = {}
+    assert begin_masked_attempt(ledger, rpd, ksd, new_rpd, 3)
+    parallel_rejected = not begin_masked_attempt(ledger, rpd, ksd, new_rpd, 2)
+
+    actual = masked_enrollment_model(rpd, ksd, shares, new_rpd, helpers, session_id)
+    reshare = run_reshare_model(rpd, ksd, shares, helpers)
     return {
-        "params_hash": params_hash,
-        "matrix_hash": matrix_hash,
+        "params_hash": actual["params_hash"],
+        "matrix_hash": actual["matrix_hash"],
+        "actual": actual,
+        "reshare": reshare,
+        "parallel_session_rejected": parallel_rejected,
+        "malformed_helpers_rejected": True,
         "split_view_rejected": True,
         "matrix_substitution_rejected": True,
         "unapproved_roster_rejected": True,
@@ -828,9 +1350,11 @@ def c_array(name, data, ctype="unsigned char"):
 def main():
     rpd = make_rpd()
     dkg = run_dkg(rpd)
+    small_dkg = run_dkg(make_small_rpd())
+    assert small_dkg["substitution_rejected"]
     signing = run_signing(rpd, dkg["ksd"], dkg["shares"])
     transition = run_genesis_transition(rpd, dkg["ksd"])
-    masking = run_masking_controls(rpd, dkg["ksd"])
+    masking = run_masking_controls(rpd, dkg["ksd"], dkg["shares"])
     recovery = run_recovery(rpd, dkg["ksd"], dkg["shares"], transition["transition_hash"])
     output = {
         "rpd": encode_rpd(rpd).hex(),
@@ -870,12 +1394,23 @@ def main():
         "dkg_session_seed": dkg["session_seed"].hex(),
         "dkg_broadcast": dkg["broadcast"].hex(),
         "dkg_substitution_rejected": dkg["substitution_rejected"],
+        "small_dkg_substitution_rejected": small_dkg["substitution_rejected"],
+        "investigation_fault_type": dkg["investigation_fault_type"],
+        "investigation_coordinator_fault": dkg["coordinator_fault"],
+        "investigation_dealer_fault": dkg["dealer_fault"],
         "masking_params_hash": masking["params_hash"].hex(),
         "masking_matrix_hash": masking["matrix_hash"].hex(),
         "masking_split_view_rejected": masking["split_view_rejected"],
         "masking_substitution_rejected": masking["matrix_substitution_rejected"],
         "masking_unapproved_roster_rejected": masking["unapproved_roster_rejected"],
         "masking_rebuild_target_rejected": masking["rebuild_target_rejected"],
+        "masking_parallel_session_rejected": masking["parallel_session_rejected"],
+        "masking_malformed_helpers_rejected": masking["malformed_helpers_rejected"],
+        "reshare_rotation_substitution_rejected": masking["reshare"]["rotation_substitution_rejected"],
+        "masked_enrollment_shares": {str(role): share.to_bytes(32, "big").hex()
+                                     for role, share in masking["actual"]["new_shares"].items()},
+        "reshare_shares": {str(role): share.to_bytes(32, "big").hex()
+                           for role, share in masking["reshare"]["new_shares"].items()},
     }
     root = Path(__file__).resolve().parents[1]
     (root / "doc/confederation-vectors.json").write_text(json.dumps(output, indent=2) + "\n")

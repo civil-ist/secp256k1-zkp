@@ -1,8 +1,8 @@
 # Confederation module implementation plan
 
 **Status: in progress. M0 candidate artifacts are complete and M1 is accepted
-with limitations; M0 review remains open for DKG, the channel, Option A, and
-masking.** This plan implements
+with limitations. Four M0 scopes are accepted with limitations; full masking
+remediation in review-package section 16 awaits re-review.** This plan implements
 the research design in `doc/nested-dkg.md` as a new experimental module. All
 protocol work remains subject to independent cryptographic and implementation
 review, and the resulting module must not be presented as production-ready.

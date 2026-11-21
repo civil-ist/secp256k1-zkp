@@ -240,6 +240,17 @@ frost_enrollment_example_LDFLAGS += -lbcrypt
 endif
 TESTS += frost_enrollment_example
 endif
+if ENABLE_MODULE_CONFEDERATION
+noinst_PROGRAMS += confederation_example
+confederation_example_SOURCES = examples/confederation.c
+confederation_example_CPPFLAGS = -I$(top_srcdir)/include -DSECP256K1_STATIC
+confederation_example_LDADD = libsecp256k1.la
+confederation_example_LDFLAGS = -static
+if BUILD_WINDOWS
+confederation_example_LDFLAGS += -lbcrypt
+endif
+TESTS += confederation_example
+endif
 if ENABLE_MODULE_CHILLDKG
 noinst_PROGRAMS += chilldkg_example
 chilldkg_example_SOURCES = examples/chilldkg.c

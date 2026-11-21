@@ -3203,6 +3203,76 @@ static void run_confederation_reshare_test(void) {
     CHECK(confederation_test_reshare_run(&rpd, &ksd, &new_rpd, &new_ksd, &proposal, session, 1) == 0);
 }
 
+static void run_confederation_api_test(void) {
+    secp256k1_confederation_rpd rpd;
+    secp256k1_confederation_ksd ksd;
+    secp256k1_confederation_transition transition;
+    secp256k1_confederation_share shares[9];
+    secp256k1_confederation_recovery recoveries[9];
+    unsigned char hostsec[9 * 32] = {0};
+    unsigned char dealer_seeds[9 * 32] = {0};
+    unsigned char recovery_nonces[9 * 32] = {0};
+    unsigned char work[16384];
+    size_t worklen = sizeof(work);
+    size_t i;
+    CHECK(secp256k1_confederation_rpd_parse(CTX, &rpd, confederation_vec_rpd, sizeof(confederation_vec_rpd)) == 1);
+    CHECK(secp256k1_confederation_dkg_work_size(CTX, &rpd) <= sizeof(work));
+    for (i = 0; i < 9; i++) {
+        hostsec[32 * i + 30] = 0x10;
+        hostsec[32 * i + 31] = (unsigned char)(i + 1);
+        dealer_seeds[32 * i] = 0xD0;
+        dealer_seeds[32 * i + 31] = (unsigned char)(i + 1);
+        recovery_nonces[32 * i] = 0x42;
+        recovery_nonces[32 * i + 31] = (unsigned char)(i + 1);
+    }
+    CHECK(secp256k1_confederation_dkg(CTX, &ksd, &transition, &rpd, confederation_vec_dkg_session_seed, hostsec, dealer_seeds, recovery_nonces, shares, recoveries, work, &worklen) == 1);
+    {
+        unsigned char encoded[sizeof(confederation_vec_dkg_fixed_ksd)];
+        size_t len = sizeof(encoded);
+        CHECK(secp256k1_confederation_ksd_serialize(CTX, encoded, &len, &ksd, &rpd) == 1);
+        CHECK(secp256k1_memcmp_var(encoded, confederation_vec_dkg_fixed_ksd, len) == 0);
+        CHECK(secp256k1_memcmp_var(secp256k1_confederation_share_get(&shares[0])->scalar, confederation_vec_dkg_fixed_shares, 32) == 0);
+    }
+    {
+        unsigned char encoded[sizeof(confederation_vec_dkg_fixed_transition)];
+        size_t len = sizeof(encoded);
+        CHECK(secp256k1_confederation_transition_serialize(CTX, encoded, &len, &transition, NULL, NULL, &rpd, &ksd) == 1);
+        CHECK(secp256k1_memcmp_var(encoded, confederation_vec_dkg_fixed_transition, len) == 0);
+        CHECK(secp256k1_confederation_transition_validate(CTX, &transition, NULL, NULL, &rpd, &ksd) == 1);
+    }
+    {
+        unsigned char signature[64];
+        unsigned char session_id[32] = {0};
+        unsigned char message[32] = {0};
+        unsigned char tweak_sequence[4] = {0};
+        const uint32_t groups[2] = {0, 1};
+        const uint32_t counts[2] = {2, 2};
+        const uint32_t admins[4] = {0, 1, 0, 1};
+        secp256k1_xonly_pubkey pubkey;
+        session_id[0] = 0xB1;
+        message[0] = 0xB2;
+        CHECK(secp256k1_confederation_sign(CTX, signature, &rpd, &ksd, shares, hostsec, session_id, groups, 2, counts, admins, 4, tweak_sequence, sizeof(tweak_sequence), message) == 1);
+        CHECK(secp256k1_confederation_ksd_pubkey_get(CTX, &pubkey, &ksd, &rpd) == 1);
+        CHECK(secp256k1_schnorrsig_verify(CTX, signature, message, sizeof(message), &pubkey) == 1);
+        session_id[0] = 0xB3;
+        CHECK(secp256k1_confederation_sign(CTX, signature, &rpd, &ksd, shares, hostsec, session_id, groups, 1, counts, admins, 2, tweak_sequence, sizeof(tweak_sequence), message) == 0);
+        {
+            const uint32_t one_each[2] = {1, 1};
+            const uint32_t two_admins[2] = {0, 0};
+            session_id[0] = 0xB4;
+            CHECK(secp256k1_confederation_sign(CTX, signature, &rpd, &ksd, shares, hostsec, session_id, groups, 2, one_each, two_admins, 2, tweak_sequence, sizeof(tweak_sequence), message) == 0);
+        }
+    }
+    worklen = 1;
+    CHECK(secp256k1_confederation_dkg(CTX, &ksd, &transition, &rpd, confederation_vec_dkg_session_seed, hostsec, dealer_seeds, recovery_nonces, shares, recoveries, work, &worklen) == 0);
+    CHECK(worklen == secp256k1_confederation_dkg_work_size(CTX, &rpd));
+    secp256k1_memclear_explicit(shares, sizeof(shares));
+    secp256k1_memclear_explicit(recoveries, sizeof(recoveries));
+    secp256k1_memclear_explicit(hostsec, sizeof(hostsec));
+    secp256k1_memclear_explicit(dealer_seeds, sizeof(dealer_seeds));
+    secp256k1_memclear_explicit(recovery_nonces, sizeof(recovery_nonces));
+}
+
 static void run_confederation_primitives_test(void) {
     secp256k1_scalar coeffs[3], x, value, expected_int;
     secp256k1_ge commitments[3], evaluated, expected;
@@ -3277,6 +3347,7 @@ static const struct tf_test_entry tests_confederation[] = {
     CASE1(run_confederation_refresh_test),
     CASE1(run_confederation_mask_test),
     CASE1(run_confederation_reshare_test),
+    CASE1(run_confederation_api_test),
     CASE1(run_confederation_primitives_test),
     CASE1(run_confederation_descriptor_vector_test),
     CASE1(run_confederation_transition_reference_test),

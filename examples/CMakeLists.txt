@@ -47,3 +47,7 @@ endif()
 if(SECP256K1_ENABLE_MODULE_FROST_ENROLLMENT)
   add_example(frost_enrollment)
 endif()
+
+if(SECP256K1_ENABLE_MODULE_CONFEDERATION)
+  add_example(confederation)
+endif()

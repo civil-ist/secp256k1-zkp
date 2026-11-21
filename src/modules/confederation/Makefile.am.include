@@ -20,6 +20,7 @@ noinst_HEADERS += src/modules/confederation/mask_impl.h
 noinst_HEADERS += src/modules/confederation/outer_impl.h
 noinst_HEADERS += src/modules/confederation/reshare.h
 noinst_HEADERS += src/modules/confederation/reshare_impl.h
+noinst_HEADERS += src/modules/confederation/api_impl.h
 noinst_HEADERS += src/modules/confederation/transition.h
 noinst_HEADERS += src/modules/confederation/transition_impl.h
 noinst_HEADERS += src/modules/confederation/share_impl.h

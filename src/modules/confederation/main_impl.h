@@ -23,6 +23,7 @@
 #include "mask_impl.h"
 #include "outer_impl.h"
 #include "reshare_impl.h"
+#include "api_impl.h"
 #include "access_impl.h"
 
 #endif /* SECP256K1_MODULE_CONFEDERATION_MAIN_H */

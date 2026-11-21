@@ -53,11 +53,16 @@ static int secp256k1_confederation_mask_weights(const secp256k1_context *ctx, se
     uint32_t i, j;
     (void)ctx;
     if (!secp256k1_confederation_ksd_validate(ctx, old_ksd, old_rpd)
-            || target != rpd->n_groups || helper_count == 0) {
+            || (target != rpd->n_groups && target != UINT32_MAX) || helper_count == 0) {
         return 0;
     }
-    secp256k1_scalar_set_int(&at, target + 1);
-    secp256k1_confederation_eval_commitment(expected, ksd->outer, ksd->outer_count, &at);
+    if (target == UINT32_MAX) {
+        secp256k1_scalar_clear(&at);
+        *expected = ksd->x;
+    } else {
+        secp256k1_scalar_set_int(&at, target + 1);
+        secp256k1_confederation_eval_commitment(expected, ksd->outer, ksd->outer_count, &at);
+    }
     for (i = 0; i < helper_count; i++) {
         uint32_t index;
         if (!secp256k1_confederation_role_index(rpd, helpers[i], &index)
@@ -148,12 +153,13 @@ static int secp256k1_confederation_mask_read_point_ext(secp256k1_ge *out, const 
     return secp256k1_eckey_pubkey_parse(out, in33, 33);
 }
 
-static void secp256k1_confederation_mask_row_hash(const secp256k1_context *ctx, unsigned char *out32, const unsigned char *params_hash32, secp256k1_confederation_role_id source, const unsigned char *ephemeral_pubnonce33, const unsigned char *commitments33, uint32_t count) {
+static void secp256k1_confederation_mask_row_hash(const secp256k1_context *ctx, unsigned char *out32, const unsigned char *params_hash32, uint32_t operation, secp256k1_confederation_role_id source, const unsigned char *ephemeral_pubnonce33, const unsigned char *commitments33, uint32_t count) {
     secp256k1_sha256 sha;
     unsigned char role[8];
+    const char *tag = operation == 6 ? "Confederation/reshare/row" : "Confederation/outer-enroll/row";
     secp256k1_write_be32(role, source.group_id);
     secp256k1_write_be32(role + 4, source.admin_id);
-    secp256k1_sha256_initialize_tagged(secp256k1_get_hash_context(ctx), &sha, (const unsigned char *)"Confederation/outer-enroll/row", sizeof("Confederation/outer-enroll/row") - 1);
+    secp256k1_sha256_initialize_tagged(secp256k1_get_hash_context(ctx), &sha, (const unsigned char *)tag, strlen(tag));
     secp256k1_sha256_write(secp256k1_get_hash_context(ctx), &sha, params_hash32, 32);
     secp256k1_sha256_write(secp256k1_get_hash_context(ctx), &sha, role, 8);
     secp256k1_sha256_write(secp256k1_get_hash_context(ctx), &sha, ephemeral_pubnonce33, 33);
@@ -164,6 +170,8 @@ static void secp256k1_confederation_mask_row_hash(const secp256k1_context *ctx, 
 static int secp256k1_confederation_mask_delta_row(const secp256k1_context *ctx, secp256k1_confederation_mask_row *out, unsigned char *ciphertexts32, const secp256k1_confederation_transition *proposal, const secp256k1_confederation_rpd *old_rpd, const secp256k1_confederation_ksd *old_ksd, const secp256k1_confederation_rpd *new_rpd, const secp256k1_confederation_share *share, const secp256k1_scalar *weight, uint32_t source_index, const unsigned char *hostseckey32, const unsigned char *dealer_seed32) {
     const secp256k1_confederation_transition_internal *t = secp256k1_confederation_transition_get(proposal);
     const secp256k1_confederation_rpd_internal *rpd = secp256k1_confederation_rpd_get(old_rpd);
+    const char *delta_name = t->operation == 6 ? "reshare-delta" : "outer-enroll-delta";
+    uint32_t delta_operation = t->operation == 6 ? 13 : 10;
     const secp256k1_confederation_share_internal *share_internal = secp256k1_confederation_share_get(share);
     secp256k1_scalar deltas[SECP256K1_CONFEDERATION_MAX_ROLES];
     secp256k1_scalar weighted, delta_sum, ephemeral_sec;
@@ -184,7 +192,7 @@ static int secp256k1_confederation_mask_delta_row(const secp256k1_context *ctx, 
             || !secp256k1_confederation_params_hash(ctx, params_hash, t)) {
         goto cleanup;
     }
-    if (!secp256k1_confederation_mask_weights(ctx, weights, &expected, old_rpd, old_ksd, t->helpers, t->helper_count, t->recipients[0].group_id)
+    if (!secp256k1_confederation_mask_weights(ctx, weights, &expected, old_rpd, old_ksd, t->helpers, t->helper_count, t->operation == 6 ? UINT32_MAX : t->recipients[0].group_id)
             || !secp256k1_scalar_eq(&weights[source_index], weight)) {
         goto cleanup;
     }
@@ -197,7 +205,7 @@ static int secp256k1_confederation_mask_delta_row(const secp256k1_context *ctx, 
             || !secp256k1_confederation_host_matches_bytes(ctx, rpd, share_internal->role, hostseckey32)) {
         goto cleanup;
     }
-    if (!secp256k1_confederation_channel_dealer_scalar(ctx, &ephemeral_sec, dealer_seed32, (const unsigned char *)"nonce", 5, "outer-enroll-delta")) {
+    if (!secp256k1_confederation_channel_dealer_scalar(ctx, &ephemeral_sec, dealer_seed32, (const unsigned char *)"nonce", 5, delta_name)) {
         goto cleanup;
     }
     {
@@ -224,7 +232,7 @@ static int secp256k1_confederation_mask_delta_row(const secp256k1_context *ctx, 
             secp256k1_write_be32(label + 10, share_internal->role.admin_id);
             secp256k1_write_be32(label + 14, t->helpers[i].group_id);
             secp256k1_write_be32(label + 18, t->helpers[i].admin_id);
-            if (!secp256k1_confederation_channel_dealer_scalar(ctx, &deltas[i], dealer_seed32, label, sizeof(label), "outer-enroll-delta")) {
+            if (!secp256k1_confederation_channel_dealer_scalar(ctx, &deltas[i], dealer_seed32, label, sizeof(label), delta_name)) {
                 goto cleanup;
             }
             secp256k1_scalar_add(&delta_sum, &delta_sum, &deltas[i]);
@@ -240,8 +248,8 @@ static int secp256k1_confederation_mask_delta_row(const secp256k1_context *ctx, 
             secp256k1_scalar_negate(&delta_sum, &delta_sum);
             secp256k1_scalar_add(&deltas[i], &deltas[i], &delta_sum);
         }
-        secp256k1_confederation_mask_channel(&channel, t, rpd, rpd, params_hash, 10, share_internal->role, t->helpers[i], &ephemeral_pub);
-        if (!secp256k1_confederation_channel_pad(ctx, &pad, rpd, rpd, &channel, &ephemeral_sec, hostseckey32, "outer-enroll-delta")) {
+        secp256k1_confederation_mask_channel(&channel, t, rpd, rpd, params_hash, delta_operation, share_internal->role, t->helpers[i], &ephemeral_pub);
+        if (!secp256k1_confederation_channel_pad(ctx, &pad, rpd, rpd, &channel, &ephemeral_sec, hostseckey32, delta_name)) {
             goto cleanup;
         }
         secp256k1_scalar_add(&ciphertext, &deltas[i], &pad);
@@ -255,7 +263,7 @@ static int secp256k1_confederation_mask_delta_row(const secp256k1_context *ctx, 
     }
     {
         unsigned char hash[32];
-        secp256k1_confederation_mask_row_hash(ctx, hash, params_hash, share_internal->role, out->ephemeral_pubnonce, out->commitments, t->helper_count);
+        secp256k1_confederation_mask_row_hash(ctx, hash, params_hash, t->operation, share_internal->role, out->ephemeral_pubnonce, out->commitments, t->helper_count);
         if (!secp256k1_confederation_sign_raw_host(ctx, out->signature, rpd, share_internal->role, hostseckey32, hash)) {
             goto cleanup;
         }
@@ -274,11 +282,12 @@ cleanup:
     return ret;
 }
 
-static void secp256k1_confederation_mask_matrix_hash(const secp256k1_context *ctx, unsigned char *out32, const unsigned char *params_hash32, const secp256k1_confederation_mask_row *rows, uint32_t count) {
+static void secp256k1_confederation_mask_matrix_hash(const secp256k1_context *ctx, unsigned char *out32, const unsigned char *params_hash32, uint32_t operation, const secp256k1_confederation_mask_row *rows, uint32_t count) {
     secp256k1_sha256 sha;
     unsigned char count32[4];
+    const char *tag = operation == 6 ? "Confederation/reshare/matrix" : "Confederation/outer-enroll/matrix";
     uint32_t i;
-    secp256k1_sha256_initialize_tagged(secp256k1_get_hash_context(ctx), &sha, (const unsigned char *)"Confederation/outer-enroll/matrix", sizeof("Confederation/outer-enroll/matrix") - 1);
+    secp256k1_sha256_initialize_tagged(secp256k1_get_hash_context(ctx), &sha, (const unsigned char *)tag, strlen(tag));
     secp256k1_sha256_write(secp256k1_get_hash_context(ctx), &sha, params_hash32, 32);
     secp256k1_write_be32(count32, count);
     secp256k1_sha256_write(secp256k1_get_hash_context(ctx), &sha, count32, 4);
@@ -293,6 +302,8 @@ static int secp256k1_confederation_mask_delta_verify(const secp256k1_context *ct
     const secp256k1_confederation_transition_internal *t = secp256k1_confederation_transition_get(proposal);
     const secp256k1_confederation_rpd_internal *rpd = secp256k1_confederation_rpd_get(old_rpd);
     const secp256k1_confederation_ksd_internal *ksd = secp256k1_confederation_ksd_get(old_ksd);
+    const char *delta_name = t->operation == 6 ? "reshare-delta" : "outer-enroll-delta";
+    uint32_t delta_operation = t->operation == 6 ? 13 : 10;
     secp256k1_scalar weights[SECP256K1_CONFEDERATION_MAX_ROLES];
     secp256k1_ge expected;
     secp256k1_gej columnj, sigmaj;
@@ -304,7 +315,7 @@ static int secp256k1_confederation_mask_delta_verify(const secp256k1_context *ct
     secp256k1_scalar_clear(sigma);
     if (!secp256k1_confederation_mask_proposal_valid(ctx, proposal, rpd)
             || !secp256k1_confederation_params_hash(ctx, params_hash, t)
-            || !secp256k1_confederation_mask_weights(ctx, weights, &expected, old_rpd, old_ksd, t->helpers, t->helper_count, t->recipients[0].group_id)
+            || !secp256k1_confederation_mask_weights(ctx, weights, &expected, old_rpd, old_ksd, t->helpers, t->helper_count, t->operation == 6 ? UINT32_MAX : t->recipients[0].group_id)
             || !secp256k1_confederation_role_index(rpd, recipient, &recipient_index)) {
         return 0;
     }
@@ -344,7 +355,7 @@ static int secp256k1_confederation_mask_delta_verify(const secp256k1_context *ct
                 return 0;
             }
         }
-        secp256k1_confederation_mask_row_hash(ctx, row_hash, params_hash, t->helpers[i], rows[i].ephemeral_pubnonce, rows[i].commitments, t->helper_count);
+        secp256k1_confederation_mask_row_hash(ctx, row_hash, params_hash, t->operation, t->helpers[i], rows[i].ephemeral_pubnonce, rows[i].commitments, t->helper_count);
         {
             uint32_t source_index;
             if (!secp256k1_confederation_role_index(rpd, t->helpers[i], &source_index)
@@ -362,8 +373,8 @@ static int secp256k1_confederation_mask_delta_verify(const secp256k1_context *ct
                 || !secp256k1_confederation_mask_read_point_ext(&expected_point, rows[i].commitments + 33 * recipient_helper_index)) {
             return 0;
         }
-        secp256k1_confederation_mask_channel(&channel, t, rpd, rpd, params_hash, 10, t->helpers[i], recipient, &nonce);
-        if (!secp256k1_confederation_channel_recipient_pad(ctx, &pad, rpd, rpd, &channel, hostseckey32, "outer-enroll-delta")) {
+        secp256k1_confederation_mask_channel(&channel, t, rpd, rpd, params_hash, delta_operation, t->helpers[i], recipient, &nonce);
+        if (!secp256k1_confederation_channel_recipient_pad(ctx, &pad, rpd, rpd, &channel, hostseckey32, delta_name)) {
             return 0;
         }
         secp256k1_scalar_set_b32(&plaintext, ciphertexts32 + (i * t->helper_count + recipient_helper_index) * 32, NULL);
@@ -400,19 +411,20 @@ static int secp256k1_confederation_mask_delta_verify(const secp256k1_context *ct
     if (!secp256k1_ge_eq_var(&sigma_point, &column)) {
         return 0;
     }
-    secp256k1_confederation_mask_matrix_hash(ctx, matrix_hash32, params_hash, rows, t->helper_count);
+    secp256k1_confederation_mask_matrix_hash(ctx, matrix_hash32, params_hash, t->operation, rows, t->helper_count);
     return 1;
 }
 
 static int secp256k1_confederation_mask_confirm_sign(const secp256k1_context *ctx, secp256k1_confederation_signature *out, const secp256k1_confederation_transition *proposal, const secp256k1_confederation_rpd *old_rpd, secp256k1_confederation_role_id role, const unsigned char *hostseckey32, const unsigned char *matrix_hash32) {
     unsigned char params_hash[32], hash[32];
     const secp256k1_confederation_transition_internal *t = secp256k1_confederation_transition_get(proposal);
+    const char *tag = t->operation == 6 ? "Confederation/reshare/confirm" : "Confederation/outer-enroll/confirm";
     if (!secp256k1_confederation_params_hash(ctx, params_hash, t)) {
         return 0;
     }
     {
         secp256k1_sha256 sha;
-        secp256k1_sha256_initialize_tagged(secp256k1_get_hash_context(ctx), &sha, (const unsigned char *)"Confederation/outer-enroll/confirm", sizeof("Confederation/outer-enroll/confirm") - 1);
+        secp256k1_sha256_initialize_tagged(secp256k1_get_hash_context(ctx), &sha, (const unsigned char *)tag, strlen(tag));
         secp256k1_sha256_write(secp256k1_get_hash_context(ctx), &sha, params_hash, 32);
         secp256k1_sha256_write(secp256k1_get_hash_context(ctx), &sha, matrix_hash32, 32);
         secp256k1_sha256_finalize(secp256k1_get_hash_context(ctx), &sha, hash);
@@ -425,17 +437,18 @@ static int secp256k1_confederation_mask_confirm_valid(const secp256k1_context *c
     const secp256k1_confederation_transition_internal *t = secp256k1_confederation_transition_get(proposal);
     const secp256k1_confederation_rpd_internal *rpd = secp256k1_confederation_rpd_get(old_rpd);
     unsigned char params_hash[32], hash[32], expected_matrix_hash[32];
+    const char *tag = t->operation == 6 ? "Confederation/reshare/confirm" : "Confederation/outer-enroll/confirm";
     uint32_t i;
     if (!secp256k1_confederation_params_hash(ctx, params_hash, t)) {
         return 0;
     }
-    secp256k1_confederation_mask_matrix_hash(ctx, expected_matrix_hash, params_hash, rows, t->helper_count);
+    secp256k1_confederation_mask_matrix_hash(ctx, expected_matrix_hash, params_hash, t->operation, rows, t->helper_count);
     if (secp256k1_memcmp_var(expected_matrix_hash, matrix_hash32, 32) != 0) {
         return 0;
     }
     {
         secp256k1_sha256 sha;
-        secp256k1_sha256_initialize_tagged(secp256k1_get_hash_context(ctx), &sha, (const unsigned char *)"Confederation/outer-enroll/confirm", sizeof("Confederation/outer-enroll/confirm") - 1);
+        secp256k1_sha256_initialize_tagged(secp256k1_get_hash_context(ctx), &sha, (const unsigned char *)tag, strlen(tag));
         secp256k1_sha256_write(secp256k1_get_hash_context(ctx), &sha, params_hash, 32);
         secp256k1_sha256_write(secp256k1_get_hash_context(ctx), &sha, matrix_hash32, 32);
         secp256k1_sha256_finalize(secp256k1_get_hash_context(ctx), &sha, hash);

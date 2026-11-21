@@ -33,9 +33,10 @@ static void secp256k1_confederation_enroll_request_hash(const secp256k1_context 
     unsigned char encoded[SECP256K1_CONFEDERATION_PARAMS_MAX_SIZE];
     secp256k1_confederation_writer writer;
     uint32_t i;
+    int write_ok;
     writer.p = encoded;
     writer.end = encoded + sizeof(encoded);
-    VERIFY_CHECK(secp256k1_confederation_write_u32(&writer, SECP256K1_CONFEDERATION_DESCRIPTOR_VERSION)
+    write_ok = secp256k1_confederation_write_u32(&writer, SECP256K1_CONFEDERATION_DESCRIPTOR_VERSION)
         && secp256k1_confederation_write_u32(&writer, request->operation)
         && secp256k1_confederation_write(&writer, request->old_rpd_hash, 32)
         && secp256k1_confederation_write(&writer, request->old_ksd_hash, 32)
@@ -44,9 +45,13 @@ static void secp256k1_confederation_enroll_request_hash(const secp256k1_context 
         && secp256k1_confederation_write(&writer, request->entity_id, 32)
         && secp256k1_confederation_write(&writer, request->host_pubkey, 33)
         && secp256k1_confederation_write(&writer, request->session_id, 32)
-        && secp256k1_confederation_write_u32(&writer, request->helper_count));
+        && secp256k1_confederation_write_u32(&writer, request->helper_count);
+    VERIFY_CHECK(write_ok);
+    (void)write_ok;
     for (i = 0; i < request->helper_count; i++) {
-        VERIFY_CHECK(secp256k1_confederation_write_role(&writer, request->helpers[i]));
+        write_ok = secp256k1_confederation_write_role(&writer, request->helpers[i]);
+        VERIFY_CHECK(write_ok);
+        (void)write_ok;
     }
     secp256k1_confederation_hash_tagged(ctx, "Confederation/enroll/params", encoded, (size_t)(writer.p - encoded), out32);
 }

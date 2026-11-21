@@ -86,6 +86,9 @@ Confederation/enroll/params
 Confederation/enroll/request
 Confederation/enroll/epoch-consent
 Confederation/enroll/abandon
+Confederation/refresh/record
+Confederation/refresh/evaluations
+Confederation/refresh/transcript
 Confederation/outer-enroll/params
 Confederation/outer-enroll/proposal
 Confederation/outer-enroll/abandon
@@ -1074,6 +1077,28 @@ Since `Delta_f_g(0) = 0`, `f'_g(0) = y_g`. Every current roster admin updates:
 ```
 s'_{g,i} = s_{g,i} + Delta_f_g(beta_{g,i})
 ```
+
+Each dealer record contains its role, the nonconstant coefficient commitments,
+ephemeral public nonce, evaluation digest, and host signature. Its unsigned
+encoding is covered by:
+
+```
+record_hash = TH("Confederation/refresh/record",
+    old_RPD_hash || old_KSD_hash || new_RPD_hash || operation_session_id
+    || unsigned_dealer_record)
+
+evaluation_digest = TH("Confederation/refresh/evaluations",
+    old_RPD_hash || old_KSD_hash || new_RPD_hash || operation_session_id
+    || dealer_role_id || u32(recipient_count) || encrypted_evaluation_vector)
+```
+
+The refresh pad uses operation code 12 and the full old/new context of section
+6.2. The coordinator broadcast contains the old descriptor hashes, new RPD
+hash, operation session, ordered signed dealer records, and one summed
+ciphertext per current-roster recipient. The new KSD's operation session is
+`TH("Confederation/refresh/transcript", coordinator_broadcast)`. Inner
+constants and all other groups' commitments remain unchanged; recipients
+independently derive every updated public share from those records.
 
 Only `share_epoch_g` and `config_seq` increment. `outer_epoch` and other groups'
 share epochs do not change. Activation requires every roster admin's

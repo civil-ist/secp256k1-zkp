@@ -1517,6 +1517,49 @@ static void run_confederation_recovery_test(void) {
     CHECK(secp256k1_is_zero_array(share.data, sizeof(share.data)) == 1);
 }
 
+static void run_confederation_dkg_record_test(void) {
+    secp256k1_confederation_rpd rpd;
+    secp256k1_confederation_dkg_record record;
+    unsigned char encoded[SECP256K1_CONFEDERATION_DKG_RECORD_MAX_SIZE];
+    unsigned char session_seed[32] = {0};
+    size_t consumed = 0;
+    size_t len;
+    size_t record_len;
+    CHECK(secp256k1_confederation_rpd_parse(CTX, &rpd, confederation_vec_rpd, sizeof(confederation_vec_rpd)) == 1);
+    record_len = secp256k1_confederation_dkg_record_size(secp256k1_confederation_rpd_get(&rpd));
+    memcpy(session_seed, confederation_vec_dkg_session_seed, 32);
+    CHECK(secp256k1_confederation_dkg_record_parse(&record, &consumed, secp256k1_confederation_rpd_get(&rpd), confederation_vec_dkg_broadcast + 68, record_len) == 1);
+    CHECK(consumed == record_len);
+    CHECK(secp256k1_confederation_dkg_record_verify(CTX, secp256k1_confederation_rpd_get(&rpd), confederation_vec_rpd_hash, &record, session_seed) == 1);
+    len = sizeof(encoded);
+    CHECK(secp256k1_confederation_dkg_record_serialize(CTX, encoded, &len, secp256k1_confederation_rpd_get(&rpd), &record, 1) == 1);
+    CHECK(len == 382);
+    CHECK(secp256k1_memcmp_var(encoded, confederation_vec_dkg_broadcast + 68, len) == 0);
+    record.record_signature[0] ^= 1;
+    CHECK(secp256k1_confederation_dkg_record_verify(CTX, secp256k1_confederation_rpd_get(&rpd), confederation_vec_rpd_hash, &record, session_seed) == 0);
+    {
+        secp256k1_scalar ephemeral_sec, pad_a, pad_b, pad_c, pad_d;
+        secp256k1_ge ephemeral_pub;
+        secp256k1_gej pub_j;
+        unsigned char hostsec[32] = {0};
+        secp256k1_confederation_role_id sender = {0, 0}, recipient = {0, 1};
+        secp256k1_scalar_set_int(&ephemeral_sec, 7);
+        secp256k1_ecmult_gen_gej(&CTX->ecmult_gen_ctx, &pub_j, &ephemeral_sec);
+        secp256k1_ge_set_gej(&ephemeral_pub, &pub_j);
+        hostsec[30] = 0x10;
+        hostsec[31] = 2;
+        CHECK(secp256k1_confederation_dkg_pad(CTX, &pad_a, secp256k1_confederation_rpd_get(&rpd), confederation_vec_rpd_hash, sender, recipient, &ephemeral_sec, hostsec, &ephemeral_pub, session_seed, 0) == 1);
+        CHECK(secp256k1_confederation_dkg_recipient_pad(CTX, &pad_b, secp256k1_confederation_rpd_get(&rpd), confederation_vec_rpd_hash, sender, recipient, &ephemeral_pub, hostsec, session_seed, 0) == 1);
+        CHECK(secp256k1_scalar_eq(&pad_a, &pad_b));
+        CHECK(secp256k1_confederation_dkg_pad(CTX, &pad_c, secp256k1_confederation_rpd_get(&rpd), confederation_vec_rpd_hash, sender, recipient, &ephemeral_sec, hostsec, &ephemeral_pub, session_seed, 1) == 1);
+        CHECK(!secp256k1_scalar_eq(&pad_a, &pad_c));
+        CHECK(secp256k1_confederation_dkg_pad(CTX, &pad_c, secp256k1_confederation_rpd_get(&rpd), confederation_vec_rpd_hash, sender, sender, &ephemeral_sec, hostsec, &ephemeral_pub, session_seed, 0) == 1);
+        CHECK(secp256k1_confederation_dkg_recipient_pad(CTX, &pad_d, secp256k1_confederation_rpd_get(&rpd), confederation_vec_rpd_hash, sender, sender, &ephemeral_pub, hostsec, session_seed, 0) == 1);
+        CHECK(secp256k1_scalar_eq(&pad_c, &pad_d));
+        secp256k1_memclear_explicit(hostsec, sizeof(hostsec));
+    }
+}
+
 static void run_confederation_primitives_test(void) {
     secp256k1_scalar coeffs[3], x, value, expected_int;
     secp256k1_ge commitments[3], evaluated, expected;
@@ -1579,6 +1622,7 @@ static void run_confederation_smoke_test(void) {
 
 static const struct tf_test_entry tests_confederation[] = {
     CASE1(run_confederation_smoke_test),
+    CASE1(run_confederation_dkg_record_test),
     CASE1(run_confederation_primitives_test),
     CASE1(run_confederation_descriptor_vector_test),
     CASE1(run_confederation_transition_reference_test),

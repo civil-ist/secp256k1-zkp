@@ -83,8 +83,11 @@ Confederation/sign/noncecoef
 Confederation/sign/confirmation
 Confederation/sign/tweak_cache
 Confederation/enroll/params
+Confederation/enroll/epoch-consent
+Confederation/enroll/abandon
 Confederation/outer-enroll/params
 Confederation/outer-enroll/proposal
+Confederation/outer-enroll/abandon
 Confederation/outer-enroll/row
 Confederation/outer-enroll/matrix
 Confederation/outer-enroll/confirm
@@ -92,6 +95,7 @@ Confederation/outer-enroll/dealing
 Confederation/outer-enroll/evaluation
 Confederation/reshare/params
 Confederation/reshare/proposal
+Confederation/reshare/abandon
 Confederation/reshare/row
 Confederation/reshare/matrix
 Confederation/reshare/confirm
@@ -242,8 +246,9 @@ A transition certificate contains:
     exists;
 12. `u32 rotation_count` followed by every `HostRotationRecord` in old flattened
     role order for a reshare, or zero for other operations;
-13. `u32 proposal_signature_count` followed by `(role_id, signature64)` records
-    in old flattened role order for operations 4 to 6, or zero otherwise;
+13. `u32 proposal_signature_count` followed by the `(role_id, signature64)`
+    records of a countersigning quorum (section 11.1) in old flattened role
+    order for operations 4 to 6, or zero otherwise;
 14. ordered helper and recipient role arrays;
 15. one host signature per required helper authorization and recipient
     acknowledgment.
@@ -295,8 +300,10 @@ Required evidence is:
 - optional full refresh: an authorized old outer/inner dealer coalition signs
   and every remaining admin acknowledges.
 
-For operations 4 to 6, `proposal_signature_count` equals the old RPD role count
-and every old role has exactly one proposal signature. Before any transition
+For operations 4 to 6, the proposal signatures come from a countersigning
+quorum of the old RPD as defined in section 11.1: old roles in strictly
+ascending flattened order, each at most once, every helper among them, and
+enough roles in enough groups. Before any transition
 authorization is signed, every helper and new admin recomputes `params_hash`
 from the operation, old descriptors, new RPD, target, helper array, proposal
 session, and rotation records. It verifies that the new KSD uses that hash as
@@ -389,9 +396,10 @@ Configuration approval must compute:
 These values are conditional on the external entity attestation. A party making
 a cross-group independence claim must verify the other groups' entity labels or
 trust a common attester. The library performs coalition arithmetic only. Access
-analysis for the current outer epoch includes every attempted roster disclosed
-by open, aborted, pending, and conflicting masked proposals, not only the
-installed roster.
+analysis for the current outer epoch includes every roster that held a group
+share in that epoch: each installed roster, each roster replaced by a rebuild,
+and the target roster of every recorded masked attempt, as section 14 defines.
+It is not limited to the installed roster.
 
 Every masking and enrollment analysis must union roles owned by the same entity,
 including old-helper and new-recipient roles. The protocol does not infer real
@@ -951,7 +959,9 @@ public-share table. The fresh `session_id32` is bound to a signed request that
 also commits to the RPD/KSD hashes, operation, target, helper set, and entity
 attestation.
 
-Every helper checks the request and its own authorization policy. The target
+Every helper checks the request and its own authorization policy, and applies
+the admin-enrollment rule of section 14, including the epoch-consent
+signatures, before it releases a contribution. The target
 must match the registered host key for enrollment or repair. Repair reproduces
 the original share and does not rotate or revoke it. Repair is not a descriptor
 transition; enrollment increments `config_seq` but does not change either epoch.
@@ -996,7 +1006,8 @@ Select old helper groups `H` with at least `T` groups and inner helper sets
 `C_g` with at least `t_g` roles. Let `U` be all old helper admins in canonical
 order. For outer enrollment, `h` is the appended group. For rebuild, `h` is an
 existing group and **must not occur in `H`**; if no authorized coalition exists
-without `h`, rebuild is unavailable and general resharing is required. This
+without `h`, rebuild is unavailable and general resharing is required, which
+itself needs a countersigning quorum as defined below. This
 prevents a rebuilt group's new quorum from recovering the old helpers' weighted
 leaf shares directly.
 
@@ -1010,8 +1021,8 @@ w_u = W_u * s_{g,i}
 so `sum_(u in U) w_u = F(alpha_h) = y_h`. No helper reveals its leaf share or
 reconstructs its group share.
 
-Before signing `params_hash`, every helper independently rejects the proposal
-unless all of these checks pass:
+Before signing `params_hash`, every proposal signer, helper or not,
+independently rejects the proposal unless all of these checks pass:
 
 - the helper array is canonical in flattened old-RPD role order, contains no
   duplicate or unknown role, has at least `t_g` roles from every group it
@@ -1043,31 +1054,73 @@ params_hash = TH("Confederation/outer-enroll/params",
 ```
 
 `target_coordinate` is `alpha_h`. `proposal_session_id` is fresh randomness and
-is rejected if seen before. Every helper independently recomputes this hash
+is rejected if seen before. Every signer independently recomputes this hash
 from the old descriptors, complete new RPD, helper array, and proposal session.
 It checks the operation, target, roster, thresholds, host keys, entity
-attestation, helper set, public interpolation, and attempted-roster access
-analysis against its own policy. The new KSD's `operation_session_id` is
-`params_hash`.
+attestation, helper set, and public interpolation, applies the attempt-record
+rules and the access analysis of section 14, and checks the proposal against
+its own policy. The new KSD's `operation_session_id` is `params_hash`.
 
-Every old RPD role then signs, with its old host key:
+Each signer then signs, with its old host key:
 
 ```
 TH("Confederation/outer-enroll/proposal", params_hash || role_id)
 ```
 
 Proposal signatures are not included in `params_hash`, so there is no circular
-preimage. A helper sends no delta until it has verified a proposal signature
-from every old RPD role on the same `params_hash`. This provides a global
-countersignature set even when the dealing helpers are disjoint. A signed
-proposal is approval of those parameters, not approval of a later KSD.
+preimage. A signed proposal is approval of those parameters, not approval of a
+later KSD.
 
-Each helper records the outer-epoch key and permits exactly one proposal
-signature, one delta row, one matrix confirmation, and one dealing record for
-that parameter hash. It rejects a second or different record for the same hash
-and rejects a reused proposal session identifier across restarts. Helpers do
-not sign competing parameter hashes for one outer epoch unless the first
-attempt has been abandoned or resolved as specified in section 14.
+The signers of a proposal must form a **countersigning quorum** of the old
+RPD. A set `S` of old roles is a countersigning quorum when:
+
+- `S` contains every helper in `U`;
+- `S` contains at least `ceil((n_g + t_g) / 2)` roles of group `g` for at least
+  `ceil((N + T) / 2)` old groups `g`, where `N` is the old group count.
+
+Any two countersigning quorums have at least `T` groups in common in which
+both reach the bound, and in each such group they share at least `t_g` roles.
+Their intersection therefore contains an authorized set of the old
+configuration, so a coalition that is not authorized cannot own every role the
+two have in common: at least one honest role signs both. This holds for any
+two proposals, including proposals whose helper sets are disjoint. A proposal
+needs no particular role outside `U`. It tolerates
+`floor((n_g - t_g) / 2)` absent roles in each counted group and
+`floor((N - T) / 2)` absent groups. When a group has `n_g - t_g < 2`, all of
+its roles are needed for the group to count, and when `N - T < 2`, every group
+must count. In a configuration where both hold, such as two-of-three groups
+of two-of-three admins, every old role must sign, and no masked operation can
+proceed without a role that is lost or unwilling. Rebuilding a group that
+cannot sign needs `N - T >= 2`. These bounds are the price of the
+intersection property against a coalition that may hold `T - 1` group quorums
+and `t_g - 1` roles elsewhere; a configuration that needs rebuild after loss
+or removal without consent must be chosen with that slack.
+
+The roster can change inside one outer epoch, by admin enrollment, outer
+enrollment, and rebuild, and an earlier attempt may have been signed under an
+earlier roster. For an enrollment or rebuild proposal, the roles of `S` that
+exist in an earlier RPD must therefore also satisfy the second condition for
+that RPD. This applies to every RPD installed since the most recent installed
+outer enrollment or rebuild, or since the start of the outer epoch if there
+has been none. A role exists in an earlier RPD when that RPD has the same
+role identifier with the same host key and entity identifier. Every signer
+checks this from the certificate chain. No attempt that is still unresolved
+can be older than that window, because its honest signers would have refused
+the enrollment or rebuild that closed it. With it, the signers of the proposal and the signers
+of any earlier attempt in the epoch still share an authorized set of the
+roster under which the earlier attempt was signed. A reshare proposal needs a
+countersigning quorum of the old RPD only. Certificate validation sees one
+predecessor and checks the quorum against that RPD alone.
+
+A helper sends no delta until it has verified proposal signatures on the same
+`params_hash` from a countersigning quorum that passes these checks.
+
+Every signer, helper or not, writes the attempt record of section 14 to
+durable storage before it releases its proposal signature. Each helper also
+permits exactly one proposal signature, one delta row, one matrix
+confirmation, and one dealing record for that parameter hash. It rejects a
+second or different record for the same hash and rejects a reused proposal
+session identifier across restarts.
 
 ### 11.2 Signed delta rows and matrix confirmation
 
@@ -1153,7 +1206,8 @@ Q_{v,h}(0) * G = sum_(u in U) D_{v,u}
 
 Each new admin `j` privately receives `q_{v,h,j} = Q_{v,h}(beta_{h,j})` through
 the `outer-enroll-deal` channel with `params_hash`. Before using an evaluation,
-the recipient verifies the signed proposal and every matrix confirmation, the
+the recipient verifies the proposal signatures of a countersigning quorum
+(section 11.1) and every matrix confirmation, the
 dealing-record signature, its own evaluation hash, and the derived constant
 commitment. The channel's `ephemeral_pubnonce` must equal the signed row or
 dealing record's nonce. Existing admins use their installed old RPD and KSD.
@@ -1195,7 +1249,7 @@ section 12 and the security claims. Every new share receives a RecoveryPackage.
 ## 12. General nested resharing
 
 General resharing replaces the outer and inner polynomials while preserving X.
-It supports rotation, removal, replacement, and threshold changes. The helper
+It supports rotation, removal, replacement, and threshold changes. The signer
 checks of section 11.1, the one-record-per-parameter-hash rule, and the
 recipient checks and privacy condition of section 11.3 apply to resharing as
 well as to outer enrollment and rebuild.
@@ -1227,7 +1281,7 @@ new_host_signature = Sign_new_host(
 A **continuing entity** is one whose `entity_id` occurs in both RPDs. A
 **remaining role** is a role in the new RPD; helpers are old-RPD roles selected
 by the proposal, whether or not they remain. For every rotation record, every
-helper checks all of the following:
+proposal signer checks all of the following:
 
 - `old_RPD_hash` and `operation_session_id` equal the proposal's old RPD hash
   and `proposal_session_id`;
@@ -1243,7 +1297,7 @@ replaced by omission. Every new role without a record is genuinely new to the
 configuration. A role may hold several distinct role IDs, each with its own
 record.
 
-Every helper verifies both signatures for every record, checks the entity map
+Every proposal signer verifies both signatures for every record, checks the entity map
 and the old/new role assignment against its own policy, and verifies that its
 own entry contains the fresh key it generated. A continuing non-helper's key
 therefore has the same old-key authorization as a helper's key. The old host key
@@ -1264,10 +1318,11 @@ params_hash = TH("Confederation/reshare/params",
 ```
 
 No rotation record is valid for another predecessor or session. The new KSD's
-`operation_session_id` is `params_hash`. Every old RPD role signs
+`operation_session_id` is `params_hash`. Each signer signs
 `TH("Confederation/reshare/proposal", params_hash || role_id)` with its old
-host key, and no delta is sent until every old role's proposal signature has
-been verified.
+host key, and no delta is sent until proposal signatures from a countersigning
+quorum of the old RPD (section 11.1) have been verified. A role that the
+reshare removes need not be among the signers.
 
 Choose an old authorized coalition and define, for every old helper `u = (g,i)`:
 
@@ -1279,7 +1334,7 @@ w_u = W_u * s_{g,i}
 so `sum_u w_u = x`. The reshare parameter hash uses
 `Confederation/reshare/params`, operation `reshare`, `target_group_id =
 UINT32_MAX`, and `target_coordinate = 0`; the new RPD commits to every target
-group and threshold. Every old RPD role countersigns that hash before any
+group and threshold. A countersigning quorum signs that hash before any
 delta is sent.
 
 Mask the weighted values using the signed rows and matrix confirmation in
@@ -1450,30 +1505,147 @@ operation-specific rules then differ:
   acknowledgment requires a different RPD hash, and the application must retain
   every pending certificate candidate.
 - **Outer enrollment, rebuild, and general resharing (operations 4 to 6):**
-  attempts are keyed by `outer_epoch` and the hash of the outer commitments,
-  never merely by an RPD/KSD pair. Admin enrollment, repair, and group refresh
-  (operations 1 to 3) never clear that record; only a reshare installation
-  starts a new outer epoch, and even then disclosure history is retained.
-  Helpers use explicit states: `signed`, `confirmed`, `dealt`, and `abandoned`.
-  Before any evaluation is dealt, a helper may mark an attempt abandoned,
-  because its own delta still hides its masked sum. After the first evaluation,
-  the attempt is disclosed for the outer epoch and cannot be abandoned.
-  A disclosed enrollment or rebuild may be retried with the same target and
-  roster or replaced by a general reshare. A disclosed reshare may be replaced
-  by any reshare. This provides an exit even when a new admin never
-  acknowledges.
-- Before signing a proposal, every helper performs the section 5 access
-  analysis over every open, disclosed, and proposed roster in the current
-  outer epoch. It rejects the proposal if any coalition could assemble an
-  authorized outer set from those attempted rosters without being authorized
-  in the proposed configuration. This is a mandatory helper check, not only an
-  application duty.
-- Every old RPD role must countersign the proposal before any delta is sent.
-  Thus any two valid proposal-evidence sets share every old role, including
-  proposals from otherwise disjoint helper coalitions. A helper refuses a
-  second or different proposal while the first is not abandoned or resolved.
-  Version 1 deliberately requires full-roster availability for masked
-  proposals rather than depending on a serializer trusted by the coordinator.
+  the rules below apply. They bind every role that signs a proposal, whether
+  or not it is a helper of that proposal.
+
+**Attempt record.** Before it releases a proposal signature, a signer durably
+records the attempt: `params_hash`, the operation, the target group, and
+either the target roster with its inner threshold (enrollment and rebuild) or
+the complete new configuration (reshare). Records are keyed by the base key
+`X` and `outer_epoch`, never by an RPD/KSD pair. Admin enrollment, repair, and
+group refresh (operations 1 to 3) never clear a record. An enrollment or
+rebuild record ends only when that attempt installs, when it becomes void as
+defined below, or when a reshare installs and starts a new outer epoch. An
+attempt installs, for this purpose, when any certificate with the same
+operation, target group, target roster, and inner threshold installs, since a
+retry has a new `params_hash`. A reshare record is cleared only when it
+becomes void, because `X` does not change. A role that is
+restored by admin repair or from a RecoveryPackage and cannot restore its
+attempt records signs no enrollment or rebuild proposal and no epoch-consent,
+and helps no admin enrollment, for the rest of the outer epoch. It may sign a
+reshare. No role signs a proposal or consent, sends a delta, or deals for a
+predecessor RPD/KSD pair other than the one it has installed.
+
+**What a record means.** Only a helper knows whether it has dealt, so a signer
+treats every attempt it has recorded as disclosed. A recorded enrollment or
+rebuild means that any `t_h` roles of the target roster, at the recorded
+threshold, hold `y_h`. A recorded reshare means that every coalition
+authorized in the attempted configuration holds `x`, whether or not that
+configuration is ever installed. Only the signers of that attempt know this.
+A later reshare does not take `x` from such a coalition; only a new genesis
+does. The application must keep every dealt reshare configuration in its
+approval records and count it in every later configuration approval.
+
+**Helper states and abandonment.** A helper's state for one `params_hash` is
+`signed`, `confirmed`, `dealt`, or `abandoned`. A helper may abandon only
+before it has dealt any evaluation. Abandonment is final: the helper erases
+its deltas, its masked sum, and its dealer seed, never confirms or deals for
+that hash, and signs:
+
+```
+TH("Confederation/outer-enroll/abandon", params_hash || role_id)
+```
+
+with its old host key, using `Confederation/reshare/abandon` for a reshare.
+A helper that has dealt never signs this message. An attempt is **void** for a
+signer once it holds a valid abandonment signature from every helper in the
+attempt's helper array. If any helper is honest, its masked sum was never
+dealt, and that sum hides the dealt total. If no helper is honest, the helper
+set is an authorized coalition and learns nothing new. A void record is
+removed. A helper that withholds its abandonment keeps the record in force
+for every signer until a reshare.
+
+**Refusal.** A signer refuses an enrollment or rebuild proposal while it holds
+an enrollment or rebuild record for the same outer epoch that is neither
+installed nor void, unless the proposal has the same operation, target group,
+target roster (role identifiers, entity identifiers, and host keys), and
+inner threshold as that record. The helper array and the proposal session may
+differ in such a retry; every valid helper array yields the same `y_h`. By
+the countersigning-quorum property of section 11.1, an honest signer of the
+earlier attempt is among the signers of every later proposal, so this refusal
+cannot be avoided by choosing other helpers or other signers.
+
+**Access analysis.** Before signing an enrollment or rebuild proposal, every
+signer computes the following and rejects the proposal if the test fails. The
+signer must hold the certificate chain from the start of the outer epoch; a
+role that does not hold it does not sign.
+
+1. Let `E` be the set of triples (group, roster, inner threshold) that have
+   held a share of the current outer polynomial: for each group, every roster
+   and threshold installed at any time in this outer epoch, including a
+   roster replaced by a rebuild, and the target roster and threshold of every
+   recorded attempt that is not void.
+2. A coalition `M`, with roles united by entity as in section 5, **holds**
+   group `g` under `E` when it owns at least the threshold number of roles of
+   some triple for `g`. It is **epoch-authorized** under `E` when it holds at
+   least `T` groups.
+3. Let `E'` be `E` with the proposal's target triple added. Reject the
+   proposal if some coalition is epoch-authorized under `E'`, is not
+   epoch-authorized under `E`, and is not authorized in the proposed
+   configuration.
+
+Step 3 allows the coalitions that the proposed configuration itself
+authorizes and nothing else. One consequence must be planned for: after a
+rebuild installs, a quorum of the replaced roster still holds that group's
+share. If some such quorum is not, by entity and at the current threshold, a
+quorum of the group's current roster, later operations that add a triple for
+another group are usually rejected until a general reshare starts a new outer
+epoch. Likewise, while an enrollment or rebuild record is neither installed
+nor void, most admin enrollments are rejected. A retry with the same roster
+always passes. These sentences describe typical outcomes only;
+implementations run steps 1 to 3 and do not hard-code them.
+
+**Admin enrollment inside an outer epoch.** Admin enrollment (operation 1)
+adds a triple to `E` and can give a coalition a group quorum, so it is bound
+by the same rules although section 9 defines it. A signed admin-enrollment
+request is an attempt: its triple is the target group with the enlarged
+roster and the unchanged threshold. The request must carry a signature on:
+
+```
+TH("Confederation/enroll/epoch-consent", request_hash || role_id)
+```
+
+from a countersigning quorum of the current RPD that also satisfies the
+earlier-RPD clause of section 11.1. Every consent signer and every helper of
+the request:
+
+- writes an attempt record for the request to durable storage before it signs
+  or contributes;
+- runs steps 1 to 3 with the request's triple as the added triple, where `E`
+  includes every record it holds that is neither installed nor void, whether
+  that record is for an enrollment, a rebuild, or another admin enrollment;
+- refuses under the refusal rule above, reading "enrollment or rebuild" as
+  including admin enrollment, so that one unresolved admin-enrollment request
+  blocks a different enrollment, rebuild, or admin enrollment.
+
+No helper releases an enrollment contribution without the consent signatures.
+An admin-enrollment record ends when the enrollment installs, or when the
+signer holds a signature on
+`TH("Confederation/enroll/abandon", request_hash || role_id)` from every
+helper named in the request; a helper signs it only if it has released no
+contribution and never releases one afterwards. Two admin enrollments, or an
+admin enrollment and a masked proposal, therefore cannot both proceed from
+one state unless a common honest signer has counted both. The transition
+certificate for operation 1 has no field for the consent signatures, so
+certificate validation does not check this rule; the helpers do. The cost is
+that admin enrollment needs the same quorum as a masked proposal.
+
+**Reshare.** A reshare proposal is never refused because of an attempt
+record, and the access analysis does not apply to it: the signers approve the
+new configuration as a whole under their own policy, and each attempt deals
+on fresh polynomials, so shares below the threshold from different attempts
+do not combine. General reshare is therefore always available as the exit
+from an enrollment or rebuild that cannot complete, and a later reshare may
+replace an earlier reshare attempt. It needs a countersigning quorum and the
+acknowledgment of the new configuration's own admins. It does not need the
+admin whose silence stalled the earlier attempt. Whether it needs a role that
+is being removed depends on the slack described in section 11.1: with no
+slack in that role's group and in the group count, it does.
+
+**Operation 7.** Full refresh has no protocol in version 1 (section 15). No
+role signs an operation 7 proposal or authorization, and the evidence and
+continuity entries for it in sections 4.2 and 4.3 are reserved. If it is
+specified later, it must start a new outer epoch as a reshare does.
 
 Installation closes an attempt only after its certificate is validated and its
 disclosure is recorded; application resolution must preserve the pending-

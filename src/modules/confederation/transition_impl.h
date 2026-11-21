@@ -636,7 +636,9 @@ static int secp256k1_confederation_rotation_records_valid(const secp256k1_contex
     uint32_t i, j;
     uint32_t old_count = secp256k1_confederation_rpd_role_count(old_rpd);
     uint32_t new_count = secp256k1_confederation_rpd_role_count(new_rpd);
-    if (t->rotation_count != old_count) {
+    /* One record per continuing entity role. An old role without a record
+     * must be absent from the new roster, which the loops below check. */
+    if (t->rotation_count > old_count) {
         return 0;
     }
     for (i = 0; i < t->rotation_count; i++) {
@@ -703,10 +705,54 @@ static int secp256k1_confederation_rotation_records_valid(const secp256k1_contex
     return 1;
 }
 
+/* Proposal signers are a countersigning quorum of the old roster (protocol
+ * section 11.1): strictly ascending old roles, every helper among them, and at
+ * least ceil((n_g + t_g) / 2) roles in each of at least ceil((N + T) / 2)
+ * groups. Any two such sets share t_g roles in each of T groups. */
+static int secp256k1_confederation_proposal_signers_valid(const secp256k1_context *ctx, const secp256k1_confederation_transition_internal *t, const secp256k1_confederation_rpd_internal *old_rpd, const unsigned char *params_hash) {
+    const char *tag = t->operation == 6 ? "Confederation/reshare/proposal" : "Confederation/outer-enroll/proposal";
+    uint32_t counts[SECP256K1_CONFEDERATION_MAX_GROUPS] = {0};
+    uint32_t i, j;
+    uint32_t previous = 0;
+    uint32_t groups = 0;
+    if (t->proposal_signature_count == 0
+            || t->proposal_signature_count > secp256k1_confederation_rpd_role_count(old_rpd)) {
+        return 0;
+    }
+    for (i = 0; i < t->proposal_signature_count; i++) {
+        uint32_t index;
+        if (!secp256k1_confederation_role_index(old_rpd, t->proposal_signatures[i].role, &index)
+                || (i > 0 && index <= previous)
+                || !secp256k1_confederation_verify_host_signature(ctx, old_rpd, t->proposal_signatures[i].role, t->proposal_signatures[i].signature, params_hash, tag)) {
+            return 0;
+        }
+        previous = index;
+        counts[old_rpd->roles[index].group_id]++;
+    }
+    for (i = 0; i < t->helper_count; i++) {
+        int found = 0;
+        for (j = 0; j < t->proposal_signature_count; j++) {
+            if (t->helpers[i].group_id == t->proposal_signatures[j].role.group_id
+                    && t->helpers[i].admin_id == t->proposal_signatures[j].role.admin_id) {
+                found = 1;
+                break;
+            }
+        }
+        if (!found) {
+            return 0;
+        }
+    }
+    for (i = 0; i < old_rpd->n_groups; i++) {
+        if (2 * counts[i] >= old_rpd->groups[i].n_roles + old_rpd->groups[i].threshold) {
+            groups++;
+        }
+    }
+    return 2 * groups >= old_rpd->n_groups + old_rpd->threshold;
+}
+
 static int secp256k1_confederation_masked_evidence_valid(const secp256k1_context *ctx, const secp256k1_confederation_transition_internal *t, const secp256k1_confederation_rpd_internal *old_rpd, const secp256k1_confederation_rpd_internal *new_rpd) {
     static const unsigned char zeros[32] = {0};
     unsigned char params_hash[32];
-    uint32_t i;
     uint32_t old_count;
     if (t->operation < 4 || t->operation > 6) {
         return secp256k1_memcmp_var(t->proposal_session_id, zeros, 32) == 0
@@ -714,22 +760,14 @@ static int secp256k1_confederation_masked_evidence_valid(const secp256k1_context
     }
     old_count = secp256k1_confederation_rpd_role_count(old_rpd);
     if (secp256k1_is_zero_array(t->proposal_session_id, 32)
-            || t->proposal_signature_count != old_count
-            || (t->operation == 6 && t->rotation_count != old_count)
+            || (t->operation == 6 && t->rotation_count > old_count)
             || (t->operation != 6 && t->rotation_count != 0)
             || !secp256k1_confederation_params_hash(ctx, params_hash, t)
             || secp256k1_memcmp_var(params_hash, t->session_id, 32) != 0) {
         return 0;
     }
-    for (i = 0; i < old_count; i++) {
-        const char *tag = t->operation == 6 ? "Confederation/reshare/proposal" : "Confederation/outer-enroll/proposal";
-        secp256k1_confederation_role_id role;
-        role.group_id = old_rpd->roles[i].group_id;
-        role.admin_id = old_rpd->roles[i].admin_id;
-        if (secp256k1_memcmp_var(&t->proposal_signatures[i].role, &role, sizeof(role)) != 0
-                || !secp256k1_confederation_verify_host_signature(ctx, old_rpd, role, t->proposal_signatures[i].signature, params_hash, tag)) {
-            return 0;
-        }
+    if (!secp256k1_confederation_proposal_signers_valid(ctx, t, old_rpd, params_hash)) {
+        return 0;
     }
     return t->operation != 6 || secp256k1_confederation_rotation_records_valid(ctx, t, old_rpd, new_rpd);
 }

@@ -1105,6 +1105,210 @@ static void run_confederation_conflict_test(void) {
     }
 }
 
+static void confederation_test_sign_proposals(const secp256k1_confederation_rpd_internal *rpd, secp256k1_confederation_transition_internal *t, const uint32_t *indices, uint32_t count, const unsigned char *params_hash) {
+    uint32_t i;
+    t->proposal_signature_count = count;
+    for (i = 0; i < count; i++) {
+        unsigned char evidence_hash[32];
+        secp256k1_confederation_role_id role;
+        role.group_id = rpd->roles[indices[i]].group_id;
+        role.admin_id = rpd->roles[indices[i]].admin_id;
+        t->proposal_signatures[i].role = role;
+        secp256k1_confederation_transition_evidence_hash(CTX, evidence_hash, "Confederation/outer-enroll/proposal", role, params_hash);
+        confederation_test_sign(rpd, indices[i], evidence_hash, t->proposal_signatures[i].signature);
+    }
+}
+
+/* Countersigning quorum of protocol section 11.1: four groups of four roles
+ * with every threshold 2, so three roles in each of three groups suffice. */
+static void run_confederation_proposal_quorum_test(void) {
+    static secp256k1_confederation_rpd_internal rpd;
+    static secp256k1_confederation_transition_internal t;
+    static const uint32_t all[16] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
+    static const uint32_t quorum[9] = {0, 1, 2, 4, 5, 6, 8, 9, 11};
+    static const uint32_t two_groups[8] = {0, 1, 2, 4, 5, 6, 8, 9};
+    static const uint32_t thin_groups[12] = {0, 1, 4, 5, 8, 9, 12, 13, 2, 6, 10, 14};
+    static const uint32_t unordered[9] = {0, 2, 1, 4, 5, 6, 8, 9, 11};
+    static const uint32_t duplicate[10] = {0, 1, 2, 4, 5, 6, 8, 9, 11, 11};
+    static const uint32_t no_helper[9] = {1, 2, 3, 4, 5, 6, 8, 9, 11};
+    unsigned char params_hash[32];
+    uint32_t i;
+    memset(&rpd, 0, sizeof(rpd));
+    memset(&t, 0, sizeof(t));
+    memset(params_hash, 0x5A, sizeof(params_hash));
+    rpd.threshold = 2;
+    rpd.n_groups = 4;
+    for (i = 0; i < 4; i++) {
+        rpd.groups[i].group_id = i;
+        rpd.groups[i].share_epoch = 1;
+        rpd.groups[i].threshold = 2;
+        rpd.groups[i].n_roles = 4;
+    }
+    for (i = 0; i < 16; i++) {
+        rpd.roles[i].group_id = i / 4;
+        rpd.roles[i].admin_id = i % 4;
+        confederation_test_set_host(&rpd, i, 0x3000 + i);
+    }
+    t.operation = 4;
+    t.helper_count = 4;
+    t.helpers[0].group_id = 0;
+    t.helpers[0].admin_id = 0;
+    t.helpers[1].group_id = 0;
+    t.helpers[1].admin_id = 1;
+    t.helpers[2].group_id = 1;
+    t.helpers[2].admin_id = 0;
+    t.helpers[3].group_id = 1;
+    t.helpers[3].admin_id = 1;
+
+    confederation_test_sign_proposals(&rpd, &t, all, 16, params_hash);
+    CHECK(secp256k1_confederation_proposal_signers_valid(CTX, &t, &rpd, params_hash) == 1);
+    /* Three roles in each of three groups: one group and one role per group
+     * may be absent. */
+    confederation_test_sign_proposals(&rpd, &t, quorum, 9, params_hash);
+    CHECK(secp256k1_confederation_proposal_signers_valid(CTX, &t, &rpd, params_hash) == 1);
+    /* A bad signature, a signature for another hash, and the reshare tag. */
+    t.proposal_signatures[3].signature[0] ^= 1;
+    CHECK(secp256k1_confederation_proposal_signers_valid(CTX, &t, &rpd, params_hash) == 0);
+    t.proposal_signatures[3].signature[0] ^= 1;
+    params_hash[0] ^= 1;
+    CHECK(secp256k1_confederation_proposal_signers_valid(CTX, &t, &rpd, params_hash) == 0);
+    params_hash[0] ^= 1;
+    t.operation = 6;
+    CHECK(secp256k1_confederation_proposal_signers_valid(CTX, &t, &rpd, params_hash) == 0);
+    t.operation = 4;
+    CHECK(secp256k1_confederation_proposal_signers_valid(CTX, &t, &rpd, params_hash) == 1);
+    /* Only two groups reach three roles. */
+    confederation_test_sign_proposals(&rpd, &t, two_groups, 8, params_hash);
+    CHECK(secp256k1_confederation_proposal_signers_valid(CTX, &t, &rpd, params_hash) == 0);
+    /* Canonical order is required, so twelve signers given out of order fail
+     * before they are counted; given in order, two roles per group in all
+     * four groups still do not form a quorum. */
+    confederation_test_sign_proposals(&rpd, &t, thin_groups, 12, params_hash);
+    CHECK(secp256k1_confederation_proposal_signers_valid(CTX, &t, &rpd, params_hash) == 0);
+    {
+        static const uint32_t thin_sorted[8] = {0, 1, 4, 5, 8, 9, 12, 13};
+        confederation_test_sign_proposals(&rpd, &t, thin_sorted, 8, params_hash);
+        CHECK(secp256k1_confederation_proposal_signers_valid(CTX, &t, &rpd, params_hash) == 0);
+    }
+    confederation_test_sign_proposals(&rpd, &t, unordered, 9, params_hash);
+    CHECK(secp256k1_confederation_proposal_signers_valid(CTX, &t, &rpd, params_hash) == 0);
+    confederation_test_sign_proposals(&rpd, &t, duplicate, 10, params_hash);
+    CHECK(secp256k1_confederation_proposal_signers_valid(CTX, &t, &rpd, params_hash) == 0);
+    /* Every helper must be among the signers. */
+    confederation_test_sign_proposals(&rpd, &t, no_helper, 9, params_hash);
+    CHECK(secp256k1_confederation_proposal_signers_valid(CTX, &t, &rpd, params_hash) == 0);
+    /* An unknown role and an empty set. */
+    confederation_test_sign_proposals(&rpd, &t, quorum, 9, params_hash);
+    t.proposal_signatures[8].role.admin_id = 4;
+    CHECK(secp256k1_confederation_proposal_signers_valid(CTX, &t, &rpd, params_hash) == 0);
+    t.proposal_signature_count = 0;
+    CHECK(secp256k1_confederation_proposal_signers_valid(CTX, &t, &rpd, params_hash) == 0);
+    t.proposal_signature_count = 17;
+    CHECK(secp256k1_confederation_proposal_signers_valid(CTX, &t, &rpd, params_hash) == 0);
+}
+
+/* A reshare may remove a role: its old role has no rotation record and its
+ * entity is absent from the new roster (protocol section 12). */
+static void run_confederation_rotation_removal_test(void) {
+    static secp256k1_confederation_rpd_internal old_rpd, new_rpd;
+    static secp256k1_confederation_transition_internal t;
+    uint32_t i;
+    memset(&old_rpd, 0, sizeof(old_rpd));
+    memset(&t, 0, sizeof(t));
+    old_rpd.threshold = 2;
+    old_rpd.n_groups = 4;
+    for (i = 0; i < 4; i++) {
+        old_rpd.groups[i].group_id = i;
+        old_rpd.groups[i].share_epoch = 1;
+        old_rpd.groups[i].threshold = 2;
+        old_rpd.groups[i].n_roles = 4;
+    }
+    for (i = 0; i < 16; i++) {
+        old_rpd.roles[i].group_id = i / 4;
+        old_rpd.roles[i].admin_id = i % 4;
+        memset(old_rpd.roles[i].entity_id, (int)(i + 1), 32);
+        confederation_test_set_host(&old_rpd, i, 0x3000 + i);
+    }
+    /* The last role of the last group is removed. */
+    new_rpd = old_rpd;
+    new_rpd.groups[3].n_roles = 3;
+    memset(&new_rpd.roles[15], 0, sizeof(new_rpd.roles[15]));
+    for (i = 0; i < 15; i++) {
+        confederation_test_set_host(&new_rpd, i, 0x1000 + i + 1);
+    }
+    t.operation = 6;
+    memset(t.old_rpd_hash, 0x11, 32);
+    memset(t.proposal_session_id, 0x22, 32);
+    t.rotation_count = 15;
+    for (i = 0; i < 15; i++) {
+        secp256k1_confederation_rotation *rotation = &t.rotations[i];
+        unsigned char rotation_hash[32], proof_hash[32];
+        rotation->old_role.group_id = old_rpd.roles[i].group_id;
+        rotation->old_role.admin_id = old_rpd.roles[i].admin_id;
+        rotation->new_role = rotation->old_role;
+        memcpy(rotation->old_rpd_hash, t.old_rpd_hash, 32);
+        memcpy(rotation->new_host_pubkey, new_rpd.roles[i].host_pubkey, 33);
+        memcpy(rotation->session_id, t.proposal_session_id, 32);
+        secp256k1_confederation_rotation_hash(CTX, rotation_hash, rotation, t.proposal_session_id);
+        confederation_test_sign(&old_rpd, i, rotation_hash, rotation->old_signature);
+        secp256k1_confederation_hash_tagged(CTX, "Confederation/reshare/host-proof", rotation_hash, 32, proof_hash);
+        confederation_test_sign(&new_rpd, i, proof_hash, rotation->new_signature);
+    }
+    CHECK(secp256k1_confederation_rotation_records_valid(CTX, &t, &old_rpd, &new_rpd) == 1);
+    /* Each rejection branch, reached directly. */
+    t.rotations[2].old_signature[0] ^= 1;
+    CHECK(secp256k1_confederation_rotation_records_valid(CTX, &t, &old_rpd, &new_rpd) == 0);
+    t.rotations[2].old_signature[0] ^= 1;
+    t.rotations[2].new_signature[0] ^= 1;
+    CHECK(secp256k1_confederation_rotation_records_valid(CTX, &t, &old_rpd, &new_rpd) == 0);
+    t.rotations[2].new_signature[0] ^= 1;
+    t.rotations[2].new_host_pubkey[5] ^= 1;
+    CHECK(secp256k1_confederation_rotation_records_valid(CTX, &t, &old_rpd, &new_rpd) == 0);
+    t.rotations[2].new_host_pubkey[5] ^= 1;
+    t.rotations[2].old_rpd_hash[0] ^= 1;
+    CHECK(secp256k1_confederation_rotation_records_valid(CTX, &t, &old_rpd, &new_rpd) == 0);
+    t.rotations[2].old_rpd_hash[0] ^= 1;
+    t.rotations[2].session_id[0] ^= 1;
+    CHECK(secp256k1_confederation_rotation_records_valid(CTX, &t, &old_rpd, &new_rpd) == 0);
+    t.rotations[2].session_id[0] ^= 1;
+    CHECK(secp256k1_confederation_rotation_records_valid(CTX, &t, &old_rpd, &new_rpd) == 1);
+    /* An entity mismatch between the mapped roles. */
+    new_rpd.roles[2].entity_id[0] ^= 1;
+    CHECK(secp256k1_confederation_rotation_records_valid(CTX, &t, &old_rpd, &new_rpd) == 0);
+    new_rpd.roles[2].entity_id[0] ^= 1;
+    /* A continuing entity cannot be dropped by omitting its record. */
+    t.rotation_count = 14;
+    CHECK(secp256k1_confederation_rotation_records_valid(CTX, &t, &old_rpd, &new_rpd) == 0);
+    t.rotation_count = 15;
+    /* A sixteenth new role with a fresh key and no record. A brand-new entity
+     * is accepted. The removed entity is rejected, because its old role has
+     * no record. An entity that already continues is rejected, because it
+     * would gain a role without a record. */
+    new_rpd.groups[3].n_roles = 4;
+    new_rpd.roles[15].group_id = 3;
+    new_rpd.roles[15].admin_id = 3;
+    confederation_test_set_host(&new_rpd, 15, 0x2000);
+    memset(new_rpd.roles[15].entity_id, 0x77, 32);
+    CHECK(secp256k1_confederation_rotation_records_valid(CTX, &t, &old_rpd, &new_rpd) == 1);
+    memcpy(new_rpd.roles[15].entity_id, old_rpd.roles[15].entity_id, 32);
+    CHECK(secp256k1_confederation_rotation_records_valid(CTX, &t, &old_rpd, &new_rpd) == 0);
+    memcpy(new_rpd.roles[15].entity_id, old_rpd.roles[0].entity_id, 32);
+    CHECK(secp256k1_confederation_rotation_records_valid(CTX, &t, &old_rpd, &new_rpd) == 0);
+    new_rpd.groups[3].n_roles = 3;
+    memset(&new_rpd.roles[15], 0, sizeof(new_rpd.roles[15]));
+    /* A duplicated old role and more records than old roles. */
+    {
+        secp256k1_confederation_rotation saved = t.rotations[1];
+        t.rotations[1] = t.rotations[0];
+        CHECK(secp256k1_confederation_rotation_records_valid(CTX, &t, &old_rpd, &new_rpd) == 0);
+        t.rotations[1] = saved;
+    }
+    t.rotation_count = 17;
+    CHECK(secp256k1_confederation_rotation_records_valid(CTX, &t, &old_rpd, &new_rpd) == 0);
+    t.rotation_count = 15;
+    CHECK(secp256k1_confederation_rotation_records_valid(CTX, &t, &old_rpd, &new_rpd) == 1);
+}
+
 static void run_confederation_maximum_configuration_test(void) {
     secp256k1_confederation_rpd rpd;
     secp256k1_confederation_ksd ksd;
@@ -1334,6 +1538,8 @@ static const struct tf_test_entry tests_confederation[] = {
     CASE1(run_confederation_transition_regression_test),
     CASE1(run_confederation_transition_operations_test),
     CASE1(run_confederation_conflict_test),
+    CASE1(run_confederation_proposal_quorum_test),
+    CASE1(run_confederation_rotation_removal_test),
     CASE1(run_confederation_maximum_configuration_test),
     CASE1(run_confederation_access_test),
     CASE1(run_confederation_share_test),

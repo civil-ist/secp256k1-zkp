@@ -84,12 +84,14 @@ Confederation/sign/confirmation
 Confederation/sign/tweak_cache
 Confederation/enroll/params
 Confederation/outer-enroll/params
+Confederation/outer-enroll/proposal
 Confederation/outer-enroll/row
 Confederation/outer-enroll/matrix
 Confederation/outer-enroll/confirm
 Confederation/outer-enroll/dealing
 Confederation/outer-enroll/evaluation
 Confederation/reshare/params
+Confederation/reshare/proposal
 Confederation/reshare/row
 Confederation/reshare/matrix
 Confederation/reshare/confirm
@@ -231,19 +233,29 @@ A transition certificate contains:
    corresponding RPD in ascending order and its `share_epoch_g` value;
 8. `hash32 operation_session_id`, fresh for this operation and, for every
    operation that installs a successor, equal to the new KSD's operation
-   session identifier. Admin repair installs no KSD, so its independent repair
-   session identifier need not match the unchanged KSD;
-9. `hash32 transcript_hash`;
+   session identifier. For operations 4 to 6 this is `params_hash`. Admin
+   repair installs no KSD, so its independent repair session identifier need
+   not match the unchanged KSD;
+9. `hash32 transition_hash`;
 10. `hash32 attestation_ref`;
-11. ordered helper and recipient role arrays;
-12. one host signature per required signer and acknowledgment.
+11. `hash32 proposal_session_id`, or `absent_hash32` when no masked proposal
+    exists;
+12. `u32 rotation_count` followed by every `HostRotationRecord` in old flattened
+    role order for a reshare, or zero for other operations;
+13. `u32 proposal_signature_count` followed by `(role_id, signature64)` records
+    in old flattened role order for operations 4 to 6, or zero otherwise;
+14. ordered helper and recipient role arrays;
+15. one host signature per required helper authorization and recipient
+    acknowledgment.
 
 The operation code is one of `dkg`, `admin-enroll`, `admin-repair`,
 `group-refresh`, `outer-enroll`, `outer-rebuild`, `reshare`, or `full-refresh`.
 
 The certificate hash is computed over the **unsigned certificate envelope**:
-the complete certificate with `signature_count = 0`, no signature records, and
-`transcript_hash = absent_hash32`. The zero transcript-hash field prevents a
+the complete certificate with helper/recipient `signature_count = 0`, no
+helper/recipient signature records, and the transition-hash field set to
+`absent_hash32`. Proposal signatures and rotation records remain present and
+are covered by the hash. The zero transition-hash field prevents a
 self-reference when the computed hash is later stored in the certificate:
 
 ```
@@ -282,6 +294,15 @@ Required evidence is:
   the new configuration acknowledges;
 - optional full refresh: an authorized old outer/inner dealer coalition signs
   and every remaining admin acknowledges.
+
+For operations 4 to 6, `proposal_signature_count` equals the old RPD role count
+and every old role has exactly one proposal signature. Before any transition
+authorization is signed, every helper and new admin recomputes `params_hash`
+from the operation, old descriptors, new RPD, target, helper array, proposal
+session, and rotation records. It verifies that the new KSD uses that hash as
+its operation session identifier, verifies every proposal signature, and
+performs every rotation-record check in section 12. A reshare with missing,
+duplicated, mismapped, or incorrectly signed evidence is invalid.
 
 A non-helper validates the same certificate and sequence rules before installing
 the new descriptors. Installation is a local transaction: validate, persist new
@@ -397,8 +418,8 @@ For an ephemeral-static sender/recipient pair, derive an ECDH shared point and
 serialize its x-coordinate as `ecdh_x32`. The pad context contains, in this exact order:
 
 1. `u32 protocol_version` and `u32 operation`;
-2. `hash32 old_rpd_hash` and `hash32 old_ksd_hash`, or `absent_hash32` for an
-   initial DKG;
+2. `hash32 old_rpd_hash`, equal to the current RPD hash for initial DKG, and
+   `hash32 old_ksd_hash`, or `absent_hash32` for initial DKG;
 3. `hash32 new_rpd_hash` and `hash32 new_ksd_hash`. The new KSD hash is always
    `absent_hash32` for delta and deal channels because those messages precede
    every dealing commitment;
@@ -416,8 +437,9 @@ serialize its x-coordinate as `ecdh_x32`. The pad context contains, in this exac
 10. sender's fresh `point33 ephemeral_pubnonce`;
 11. `u32 recipient_index` and `u32 message_index`.
 
-For a cross-configuration operation, both descriptor pairs, the target, the
-helper array, and `params_hash` are mandatory. `target_share_epoch` comes from
+For a cross-configuration operation, the old descriptor pair, the new RPD,
+the target, the helper array, and `params_hash` are mandatory; the new KSD hash
+is absent for delta and deal channels as specified above. `target_share_epoch` comes from
 the new RPD when a single target exists and is zero otherwise. For initial DKG,
 `old_rpd_hash` is the current RPD hash, the other descriptor hashes are absent,
 all counters and target fields are zero or their sentinel values, and the helper
@@ -427,10 +449,20 @@ messages from that sender to that recipient for this operation.
 
 Every dealer generates one single-use 32-byte dealer seed and derives its
 ephemeral secret nonce and every polynomial coefficient from that seed using
-`Confederation/<operation>/dealer_seed` with distinct labels. Reusing a seed
-therefore always produces the same polynomial, never a different polynomial
-under the same context. Transport pads provide confidentiality only; they do not
+`Confederation/<operation>/dealer_seed`. The layout is `seed || label`, where
+`label` is `"nonce"`, `"outer/" || u32(k)`, `"inner/" || u32(group_id) ||
+u32(coefficient_index)`, `"delta/" || role_id(source) || role_id(destination)`,
+or `"deal/" || u32(group_id) || u32(coefficient_index)`. The same nonce is used
+for the delta and deal channels and is included in the signed row and dealing
+records. Reusing a seed therefore always produces the same polynomial, never a
+different polynomial under the same context. Dealer seeds are erased after
+record submission and are included in the post-install and abandoned-attempt
+erasure lists. Transport pads provide confidentiality only; they do not
 authenticate the sender or approve the public parameters.
+
+A self-recipient exists only within one RPD when sender and recipient have the
+same `role_id` and host key. Across two configurations, every delivery uses
+ECDH, even when old and new roles have the same `entity_id`.
 
 Because pads depend on long-term host keys, a host-secret compromise exposes
 that role's recorded traffic in every epoch where the key was registered.
@@ -533,9 +565,10 @@ ciphertext matrix.
 Every role `d` performs these steps after choosing its ephemeral nonce and
 fresh polynomial randomness:
 
-1. Choose a random outer polynomial `F_d` of degree at most `T-1`.
-2. For every group `g`, choose random nonconstant inner coefficients and set
-   `f_{d,g}(0) = F_d(alpha_g)`.
+1. Derive an outer polynomial `F_d` of degree at most `T-1` from the single-use
+   dealer seed in section 6.2.
+2. For every group `g`, derive nonconstant inner coefficients from the same
+   seed and set `f_{d,g}(0) = F_d(alpha_g)`.
 3. Compute every outer coefficient commitment `A_{d,k}` and every nonconstant
    inner coefficient commitment `B_{d,g,l}`, `l >= 1`. The inner constant
    commitment is never transmitted.
@@ -668,9 +701,11 @@ RPD/KSD pair and the transcript-derived operation session identifier. It then:
    defined in section 4.2. The coordinator broadcasts every authorization.
 2. Verifies every role's authorization for the identical transition hash.
 3. Stores its own opaque share, the public ephemeral nonces needed to reproduce
-   its pads, the summed ciphertext, the broadcast and investigation hashes, and
-   the recovery pre-commitment data. No RecoveryPackage is issued before a
-   validated transition hash exists.
+   its pads, the summed ciphertext, the complete CoordinatorBroadcast and
+   investigation messages needed to recompute the KSD, their hashes, and the
+   recovery pre-commitment data. That pre-commitment data is the RPD, session
+   seed, signed dealer records, aggregate commitments, and public nonces. No
+   RecoveryPackage is issued before a validated transition hash exists.
 4. Marks the signed session **pending**, then produces its **acknowledgment**
    signature. Acknowledgment therefore means that the share and recovery data
    are durably stored, not merely that the public key looked valid. Once a role
@@ -1004,23 +1039,35 @@ params_hash = TH("Confederation/outer-enroll/params",
                  || old_RPD_hash || old_KSD_hash || new_RPD_hash
                  || u32(target_group_id) || u32(target_coordinate)
                  || ser(ordered helper array U)
-                 || operation_session_id)
+                 || proposal_session_id)
 ```
 
-`target_coordinate` is `alpha_h`. Every helper independently recomputes this
-hash from the old descriptors, complete new RPD, helper array, and session. It
-checks the operation, target, roster, thresholds, host keys, entity attestation,
-and helper set against its own policy, then signs `params_hash` with its host
-key. A helper sends no delta until it has verified every other helper's
-signature on the same `params_hash`. A signed proposal is approval of those
-parameters, not approval of a later KSD.
+`target_coordinate` is `alpha_h`. `proposal_session_id` is fresh randomness and
+is rejected if seen before. Every helper independently recomputes this hash
+from the old descriptors, complete new RPD, helper array, and proposal session.
+It checks the operation, target, roster, thresholds, host keys, entity
+attestation, helper set, public interpolation, and attempted-roster access
+analysis against its own policy. The new KSD's `operation_session_id` is
+`params_hash`.
 
-Each helper persists its proposal and permits exactly one proposal signature,
-one delta row, one matrix confirmation, and one dealing record for that
-parameter hash. It rejects a second or different record for the same hash and
-rejects a reused session identifier across restarts. The application serializes
-proposals before this first signature; helpers do not sign competing parameter
-hashes for one predecessor.
+Every old RPD role then signs, with its old host key:
+
+```
+TH("Confederation/outer-enroll/proposal", params_hash || role_id)
+```
+
+Proposal signatures are not included in `params_hash`, so there is no circular
+preimage. A helper sends no delta until it has verified a proposal signature
+from every old RPD role on the same `params_hash`. This provides a global
+countersignature set even when the dealing helpers are disjoint. A signed
+proposal is approval of those parameters, not approval of a later KSD.
+
+Each helper records the outer-epoch key and permits exactly one proposal
+signature, one delta row, one matrix confirmation, and one dealing record for
+that parameter hash. It rejects a second or different record for the same hash
+and rejects a reused proposal session identifier across restarts. Helpers do
+not sign competing parameter hashes for one outer epoch unless the first
+attempt has been abandoned or resolved as specified in section 14.
 
 ### 11.2 Signed delta rows and matrix confirmation
 
@@ -1043,7 +1090,8 @@ For each source row `u`, the source signs:
 
 ```
 row_hash = TH("Confederation/outer-enroll/row",
-              params_hash || source_role_id || ser(D_{0,u} || ... || D_{m-1,u}))
+              params_hash || source_role_id || ephemeral_pubnonce
+              || ser(D_{0,u} || ... || D_{m-1,u}))
 ```
 
 with its host key, where `m = |U|`. Each recipient verifies its decrypted scalar
@@ -1055,6 +1103,11 @@ sum_(v in U) D_{v,u} = W_u * P_{g,i}
 ```
 
 The complete matrix is canonical in source-row then destination-column order.
+It is encoded as `u32 source_count` followed by that many rows, each encoded as
+`u32 destination_count` followed by exactly `source_count` `point_ext33`
+commitments. Every evaluation-hash array is encoded as `u32 count` followed by
+exactly the new-RPD role count of 32-byte hashes in flattened role order.
+
 Its hash and each helper's confirmation are:
 
 ```
@@ -1087,7 +1140,7 @@ host signature on:
 
 ```
 TH("Confederation/outer-enroll/dealing",
-   params_hash || matrix_hash || role_id
+   params_hash || matrix_hash || role_id || ephemeral_pubnonce
    || ser(Q_{v,h} nonconstant commitments)
    || ser(evaluation_hash array))
 ```
@@ -1102,8 +1155,11 @@ Each new admin `j` privately receives `q_{v,h,j} = Q_{v,h}(beta_{h,j})` through
 the `outer-enroll-deal` channel with `params_hash`. Before using an evaluation,
 the recipient verifies the signed proposal and every matrix confirmation, the
 dealing-record signature, its own evaluation hash, and the derived constant
-commitment. Its authentic old RPD and KSD come from installed state, never from
-the coordinator. It then checks:
+commitment. The channel's `ephemeral_pubnonce` must equal the signed row or
+dealing record's nonce. Existing admins use their installed old RPD and KSD.
+A newly enrolled admin authenticates the old descriptors from the complete
+signed proposal evidence plus an independently trusted source, never from the
+coordinator alone. It then checks:
 
 ```
 q_{v,h,j} * G = sum_l (beta_{h,j})^l * Q_{v,h,l}
@@ -1139,7 +1195,10 @@ section 12 and the security claims. Every new share receives a RecoveryPackage.
 ## 12. General nested resharing
 
 General resharing replaces the outer and inner polynomials while preserving X.
-It supports rotation, removal, replacement, and threshold changes.
+It supports rotation, removal, replacement, and threshold changes. The helper
+checks of section 11.1, the one-record-per-parameter-hash rule, and the
+recipient checks and privacy condition of section 11.3 apply to resharing as
+well as to outer enrollment and rebuild.
 
 Define the new configuration with `T' >= 2`, new contiguous groups and roles,
 and new thresholds `t'_h >= 2`. Every remaining role generates a fresh host key
@@ -1165,11 +1224,32 @@ new_host_signature = Sign_new_host(
     TH("Confederation/reshare/host-proof", rotation_hash))
 ```
 
+A **continuing entity** is one whose `entity_id` occurs in both RPDs. A
+**remaining role** is a role in the new RPD; helpers are old-RPD roles selected
+by the proposal, whether or not they remain. For every rotation record, every
+helper checks all of the following:
+
+- `old_RPD_hash` and `operation_session_id` equal the proposal's old RPD hash
+  and `proposal_session_id`;
+- the old role exists in the old RPD, and each old and new role appears at most
+  once across all records;
+- old and new `entity_id` values are equal;
+- `new_host_pubkey` equals the host key of `new_role_id` in the new RPD;
+- every new role without a record has an `entity_id` absent from the old RPD;
+- every old role without a record has an `entity_id` absent from the new RPD.
+
+Thus every continuing entity has exactly one record and cannot be removed or
+replaced by omission. Every new role without a record is genuinely new to the
+configuration. A role may hold several distinct role IDs, each with its own
+record.
+
 Every helper verifies both signatures for every record, checks the entity map
 and the old/new role assignment against its own policy, and verifies that its
 own entry contains the fresh key it generated. A continuing non-helper's key
 therefore has the same old-key authorization as a helper's key. The old host key
-authorizes the transition; the new key acknowledges receipt.
+authorizes the transition; the new key acknowledges receipt. Rotation signed by
+an exposed old key does not heal that exposure: healing is limited to
+unexposed old keys unless the entity is re-attested outside the protocol.
 
 The reshare parameter hash is:
 
@@ -1180,10 +1260,14 @@ params_hash = TH("Confederation/reshare/params",
                  || ser(all HostRotationRecords in old flattened role order)
                  || u32(UINT32_MAX) || u32(0)
                  || ser(ordered helper array U)
-                 || operation_session_id)
+                 || proposal_session_id)
 ```
 
-No rotation record is valid for another predecessor or session.
+No rotation record is valid for another predecessor or session. The new KSD's
+`operation_session_id` is `params_hash`. Every old RPD role signs
+`TH("Confederation/reshare/proposal", params_hash || role_id)` with its old
+host key, and no delta is sent until every old role's proposal signature has
+been verified.
 
 Choose an old authorized coalition and define, for every old helper `u = (g,i)`:
 
@@ -1195,8 +1279,8 @@ w_u = W_u * s_{g,i}
 so `sum_u w_u = x`. The reshare parameter hash uses
 `Confederation/reshare/params`, operation `reshare`, `target_group_id =
 UINT32_MAX`, and `target_coordinate = 0`; the new RPD commits to every target
-group and threshold. Every helper signs that hash and collects every other
-helper's signature before sending deltas.
+group and threshold. Every old RPD role countersigns that hash before any
+delta is sent.
 
 Mask the weighted values using the signed rows and matrix confirmation in
 section 11.2, replacing the domains with `Confederation/reshare/row`,
@@ -1221,12 +1305,20 @@ Every old helper `v` then generates:
    ```
 
 The dealing record contains `v`'s outer commitments, every group's nonconstant
-inner commitments, `matrix_hash`, and the flattened new-RPD evaluation-hash
-array. Each evaluation hash uses `Confederation/reshare/evaluation` over
-`params_hash`, the dealer and recipient roles, and the ciphertext. The host
-signature over `Confederation/reshare/dealing` covers `params_hash`,
-`matrix_hash`, `role_id`, and all of those vectors and hashes. The outer
-constant commitment is checked against the delta commitments:
+inner commitments, `matrix_hash`, `ephemeral_pubnonce`, and the flattened new-RPD
+evaluation-hash array. Each evaluation hash uses
+`Confederation/reshare/evaluation` over `params_hash`, the dealer and recipient
+roles, and the ciphertext. The host signature is computed over:
+
+```
+TH("Confederation/reshare/dealing",
+   params_hash || matrix_hash || role_id || ephemeral_pubnonce
+   || ser(outer nonconstant commitments)
+   || ser(every group's inner nonconstant commitments)
+   || ser(evaluation_hash array))
+```
+
+The outer constant commitment is checked against the delta commitments:
 
 ```
 F_v(0) * G = sum_(u in U) D_{v,u}
@@ -1358,20 +1450,35 @@ operation-specific rules then differ:
   acknowledgment requires a different RPD hash, and the application must retain
   every pending certificate candidate.
 - **Outer enrollment, rebuild, and general resharing (operations 4 to 6):**
-  after any evaluation is released, the attempt counts as disclosed to the
-  attempted roster. Enrollment and rebuild may retry only with the identical
-  new RPD hash and target group; resharing may retry only with the identical
-  new RPD hash. The same rule applies to the losing candidate of a conflict.
-  Each helper durably records every open or disclosed attempt per predecessor
-  RPD/KSD pair and refuses to sign, confirm, or deal while a different successor
-  or target is open or disclosed. The application serializes all masked
-  proposals before any delta is sent, including proposals from disjoint helper
-  coalitions.
+  attempts are keyed by `outer_epoch` and the hash of the outer commitments,
+  never merely by an RPD/KSD pair. Admin enrollment, repair, and group refresh
+  (operations 1 to 3) never clear that record; only a reshare installation
+  starts a new outer epoch, and even then disclosure history is retained.
+  Helpers use explicit states: `signed`, `confirmed`, `dealt`, and `abandoned`.
+  Before any evaluation is dealt, a helper may mark an attempt abandoned,
+  because its own delta still hides its masked sum. After the first evaluation,
+  the attempt is disclosed for the outer epoch and cannot be abandoned.
+  A disclosed enrollment or rebuild may be retried with the same target and
+  roster or replaced by a general reshare. A disclosed reshare may be replaced
+  by any reshare. This provides an exit even when a new admin never
+  acknowledges.
+- Before signing a proposal, every helper performs the section 5 access
+  analysis over every open, disclosed, and proposed roster in the current
+  outer epoch. It rejects the proposal if any coalition could assemble an
+  authorized outer set from those attempted rosters without being authorized
+  in the proposed configuration. This is a mandatory helper check, not only an
+  application duty.
+- Every old RPD role must countersign the proposal before any delta is sent.
+  Thus any two valid proposal-evidence sets share every old role, including
+  proposals from otherwise disjoint helper coalitions. A helper refuses a
+  second or different proposal while the first is not abandoned or resolved.
+  Version 1 deliberately requires full-roster availability for masked
+  proposals rather than depending on a serializer trusted by the coordinator.
 
-A pending session has no timeout-based clean exit. Installation closes an
-attempt only after its certificate is validated and its disclosure is recorded;
-application resolution must preserve the pending-certificate and disclosure
-history rather than authorize erasure of a possibly completable genesis.
+Installation closes an attempt only after its certificate is validated and its
+disclosure is recorded; application resolution must preserve the pending-
+certificate and disclosure history rather than authorize erasure of a possibly
+completable genesis.
 
 After a verified final state is installed, each role erases superseded leaf
 shares, RecoveryPackages, deltas, masked sums, dealer polynomials, secret

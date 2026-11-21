@@ -1,11 +1,11 @@
 # Confederation independent review package
 
-**Status: a reviewer is assigned and all five M0 scopes have a decision
-(section 17, 2026-11-21, commit `4b61922a`). Four are accepted with
-limitations: the initial DKG, the confidential channel, Option A signing, and
-transitions and recovery. Full masking still requires changes (F-31, High,
-closed in part; F-34, Medium, closed in part), so M0 has not exited. F-26,
-F-27, F-32, and F-33 are closed. No signed sign-off has been recorded.**
+**Status: a reviewer is assigned and all five M0 scopes have a decision.
+Four are accepted with limitations. Full-masking remediation for cross-session
+disclosure, rotation evidence, channel definitions, and recipient-side models
+is recorded in section 18 and awaits reviewer confirmation, so M0 has not
+exited. F-26, F-27, F-32, and F-33 are closed. No signed sign-off has been
+recorded.**
 This document is an intake
 and acceptance record
 for the gates in `src/modules/confederation/security.md`. Blank, unchecked, or
@@ -232,6 +232,10 @@ marking M0 complete. Completed records:
 - [Section 16](#16-full-masking-remediation-record): protocol-owner
   remediation for full masking and related findings, with the reviewer's
   closure column filled in on 2026-11-21. This is not a review decision.
+- [Section 18](#18-cross-session-masking-remediation-record-reviewer-closure-pending):
+  protocol-owner remediation for cross-session disclosure, rotation evidence,
+  channel definitions, and recipient-side models. This is not a revised review
+  decision.
 - [Section 17](#17-re-review-of-the-full-masking-remediation-2026-11-21):
   re-review of that remediation, 2026-11-21. Full masking: changes required.
   The other four scopes stay accepted with limitations. M0 has not exited.
@@ -2563,3 +2567,29 @@ The initial DKG, the confidential channel, Option A signing, and transitions
 and recovery remain accepted with limitations. Their required follow-up is
 F-35 and F-30 for the DKG and the channel, F-24 and F-25 for signing, and the
 remaining part of F-14 for the M1 code.
+
+
+## 18. Cross-session masking remediation record (reviewer closure pending)
+
+The protocol owner records the following changes for the remaining cross-session
+masking scope and its related rotation, channel, and model findings. These
+entries do not revise the section 17 decisions. Full masking must be re-reviewed
+before its C protocol implementation begins.
+
+| Finding | Remediation | Executable evidence | Reviewer closure |
+| --- | --- | --- | --- |
+| F-31 | Attempts are keyed by outer epoch and outer commitments, with `signed`, `confirmed`, `dealt`, and `abandoned` states. Operations 1 to 3 never clear the record; only reshare installation advances the epoch. Before dealing, a helper performs mandatory attempted-roster access analysis. Disclosed enrollment/rebuild permits the same roster or a general reshare; disclosed resharing permits any reshare. Full-roster proposal countersignatures make disjoint evidence sets share every old role. | The proposal ledger accepts an identical attempt and rejects a different successor before dealing. All old roles sign the proposal evidence. | Pending |
+| F-34 | Rotation checks now require matching old-RPD hash and proposal session, existing old roles, unique old/new roles, equal entity IDs, new-RPD host equality, and completeness in both directions. Certificates carry proposal sessions, all rotation records, and all old-role proposal signatures. Exposed old keys do not heal without external re-attestation. | Python accepts complete records and rejects substituted keys and each bad signature. C rejects mismapped hosts, bad rotation signatures, and incomplete proposal evidence. | Pending |
+| F-30 | The model now uses real encrypted delta channels and independent recipient pads, signed channel nonces, per-dealer constant commitments, evaluation hashes, and recipient-side enrollment/reshare checks. Substituted broadcasts are passed to the actual recipient function, and investigation hashes are computed. Result flags are derived from executed checks. | Recipient-only broadcast verification rejects altered and validly resigned records. Enrollment and reshare controls pass with real ciphertexts and negative signature cases. | Pending |
+| F-35 | DKG old-RPD fields no longer contradict the cross-configuration rule. Dealer-seed labels, delta nonces, erasure, self-recipient semantics, row/matrix counts, reshare dealing formulas, new-KSD session IDs, and helper checks before transition authorization are defined. The M1 strict-helper call uses a literal. | Exact encodings round-trip through C and Python, including a 1,804-byte genesis certificate and maximum-size writer checks. | Pending |
+
+Verification after these changes:
+
+- 470 of 470 CMake tests and all 10 Autotools test groups pass.
+- MemorySanitizer and the Valgrind constant-time harness pass.
+- The revised model passes DKG, encrypted enrollment and reshare, Option A,
+  transition, recovery, and BIP340 checks with deterministic output.
+- All 4,096 honest-but-curious coalition cases still pass.
+
+Reviewer confirmation is pending for every row. These changes do not constitute
+M0 acceptance and do not authorize Phase 2 protocol code.

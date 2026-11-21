@@ -31,16 +31,14 @@ current decisions are:
   by the specified checks;
 - the confidential channel, Option A signing, and transitions and recovery
   remain **accepted with limitations**;
-- full masking still **requires changes** (review package section 17, commit
-  `4b61922a`). A single masked session is now sound: the helper checks of
-  protocol section 11.1 fix the dealt total, so finding F-26 is closed. Two
-  gaps remain. The record that stops a helper from joining a second masked
-  attempt is keyed to the predecessor state, so it lapses when any other
-  operation installs, and a disclosed attempt has no exit (F-31). The checks
-  that tie a host rotation record to the new RPD are not written (F-34).
+- full masking still **requires re-review**. Section 18 binds attempts to the
+  outer epoch, adds explicit abandoned/disclosed states and reshare exits,
+  requires full-roster proposal countersignatures, and validates complete
+  rotation evidence in certificates. Those changes await independent
+  confirmation.
 
-The open findings are listed in section 17.4 of the review package. M0 has not
-exited.
+The section 18 remediation and its open findings await reviewer confirmation.
+M0 has not exited.
 
 This document separates expected algebraic properties from security claims that
 still require proof and review. Passing tests must not be used to upgrade these
@@ -276,11 +274,10 @@ The following candidate evidence has been generated:
   and 10 Autotools test groups) and confirmed the F-06 and F-17 through F-21
   remediation closed in review-package section 13;
 - the coalition model remains honest-but-curious. The Python reference model
-  now implements the revised pad context, a recipient-side DKG check from the
-  broadcast alone, and the masking and resharing algebra with real weights,
-  signed rows, dealing, and rotation records. Sections 11 and 12 are still
-  modelled from the sender's side only, and several of its controls are hash
-  comparisons or constants (finding F-30);
+  now implements the revised pad context, recipient-side DKG checks from the
+  broadcast alone, encrypted delta channels, independent recipient pads,
+  weighted rows, dealing, and complete rotation evidence, including negative
+  signature and substituted-broadcast controls (finding F-30);
 - the reviewer reproduced the test results on commit `4b61922a` in
   review-package section 17.2;
 - malformed-message, coordinator-fault, and secret-erasure tests for the
@@ -307,9 +304,9 @@ exists.
 
 | Role | Current assignee | Status |
 | --- | --- | --- |
-| Protocol owner | Kgothatso Ngako | Specification and models updated for F-26 through F-34. F-26, F-27, F-32, and F-33 are closed. Open against the protocol: the remaining parts of F-31 (High) and F-34 on full masking; F-35 (wording); and F-24 and F-25 on signing |
-| Independent security reviewer | Claude (Claude Fable 5.2, AI model, Anthropic) | Re-reviewed the full-masking changes at `4b61922a` (review package section 17). Initial DKG, confidential channel, Option A signing, and transitions and recovery: accepted with limitations. Full masking: changes required. Protocol sections 9 and 10 are in no M0 scope and were not reviewed |
-| Test owner | Kgothatso Ngako | Full M1 C tests, MemorySanitizer, memcheck, and the constant-time harness pass. The reference model covers the DKG recipient side and the masking algebra; recipient-side masking, rebuild, and real negative controls are still missing (F-30) |
+| Protocol owner | Kgothatso Ngako | Specification, certificate evidence, and models updated for F-31 through F-35; section 18 remediation awaits reviewer confirmation. F-24 and F-25 remain on signing |
+| Independent security reviewer | Claude (Claude Fable 5.2, AI model, Anthropic) | Four scopes accepted with limitations. Full masking requires re-review of section 18. Protocol sections 9 and 10 remain outside the reviewed scopes |
+| Test owner | Kgothatso Ngako | Full M1 C tests, MemorySanitizer, memcheck, and constant-time harness pass. Recipient-side enrollment and reshare models, encrypted deltas, and negative signature controls pass; independent closure of F-30 remains pending |
 | Release owner | Kgothatso Ngako | Accepted the re-review's decision on transitions and recovery on 2026-11-21 and assigned the same reviewer to the remaining scopes (review package sections 11.1 and 11.2). No M0 exit, merge, or release decision |
 
 The independent security reviewer is an AI model assigned by the release owner.
@@ -323,8 +320,8 @@ accepted.
 ### 6.1 Limitations from the 2026-11-21 full-masking re-review
 
 These are the enforceable limitations of the "accepted with limitations"
-decisions in review-package section 17. They apply at commit `4b61922a` and
-must be repeated in the experimental API documentation.
+decisions and the section 18 remediation awaiting review. They must be repeated
+in the experimental API documentation.
 
 1. `secp256k1_confederation_transition_validate` checks who signed and that the
    successor is a change the protocol permits for that operation. It does not
@@ -352,9 +349,9 @@ must be repeated in the experimental API documentation.
 7. Outer enrollment, outer rebuild, and general resharing in protocol sections
    11 and 12 must not be implemented or used until findings F-31 and F-34 are
    fixed and re-reviewed.
-8. The reference vectors for masking and resharing must not be used to test
-   protocol code until the model has recipient-side functions for sections 11
-   and 12 (finding F-30).
+8. The reference model now has recipient-side enrollment and reshare functions,
+   but those functions and their vectors have not been independently re-reviewed
+   and must not be treated as approval for protocol code.
 9. A signing implementation must keep each secret nonce in volatile memory
    only, sign at most one confirmation per nonce state, release a partial only
    under the hash it confirmed, and start every new attempt with a new session
@@ -368,8 +365,9 @@ must be repeated in the experimental API documentation.
 11. Group refresh, outer enrollment, and outer rebuild do not change the outer
     polynomial. A group share that was exposed stays exposed until a general
     reshare, and rebuild does not revoke a replaced roster (finding F-29).
-12. Masked proposals must be serialized by a party the helpers trust. The
-    protocol does not provide that party (finding F-31).
+12. Masked proposals require countersignatures from every old RPD role before
+    any delta is sent, so version 1 requires full-roster availability. This is a
+    liveness limitation, not a trusted-serializer assumption.
 13. Signing security for the nested access structure has no proof, and no
     unforgeability claim is made.
 14. The decisions are a reading of the specification and code by an AI

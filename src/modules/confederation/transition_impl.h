@@ -52,6 +52,26 @@ static int secp256k1_confederation_read_epochs(secp256k1_confederation_reader *r
     return 1;
 }
 
+static int secp256k1_confederation_write_rotation(secp256k1_confederation_writer *writer, const secp256k1_confederation_rotation *rotation) {
+    return secp256k1_confederation_write_role(writer, rotation->old_role)
+        && secp256k1_confederation_write_role(writer, rotation->new_role)
+        && secp256k1_confederation_write(writer, rotation->old_rpd_hash, 32)
+        && secp256k1_confederation_write(writer, rotation->new_host_pubkey, 33)
+        && secp256k1_confederation_write(writer, rotation->session_id, 32)
+        && secp256k1_confederation_write(writer, rotation->old_signature, 64)
+        && secp256k1_confederation_write(writer, rotation->new_signature, 64);
+}
+
+static int secp256k1_confederation_read_rotation(secp256k1_confederation_reader *reader, secp256k1_confederation_rotation *rotation) {
+    return secp256k1_confederation_read_role(reader, &rotation->old_role)
+        && secp256k1_confederation_read_role(reader, &rotation->new_role)
+        && secp256k1_confederation_read(reader, rotation->old_rpd_hash, 32)
+        && secp256k1_confederation_read(reader, rotation->new_host_pubkey, 33)
+        && secp256k1_confederation_read(reader, rotation->session_id, 32)
+        && secp256k1_confederation_read(reader, rotation->old_signature, 64)
+        && secp256k1_confederation_read(reader, rotation->new_signature, 64);
+}
+
 static int secp256k1_confederation_write_roles(secp256k1_confederation_writer *writer, const secp256k1_confederation_role_id *roles, uint32_t count) {
     uint32_t i;
     if (!secp256k1_confederation_write_u32(writer, count)) {
@@ -97,7 +117,25 @@ static int secp256k1_confederation_transition_write(const secp256k1_confederatio
             || !secp256k1_confederation_write(writer, transition->session_id, 32)
             || !secp256k1_confederation_write(writer, include_signatures ? transition->transcript_hash : zeros, 32)
             || !secp256k1_confederation_write(writer, transition->attestation_ref, 32)
-            || !secp256k1_confederation_write_roles(writer, transition->helpers, transition->helper_count)
+            || !secp256k1_confederation_write(writer, transition->proposal_session_id, 32)
+            || !secp256k1_confederation_write_u32(writer, transition->rotation_count)) {
+        return 0;
+    }
+    for (i = 0; i < transition->rotation_count; i++) {
+        if (!secp256k1_confederation_write_rotation(writer, &transition->rotations[i])) {
+            return 0;
+        }
+    }
+    if (!secp256k1_confederation_write_u32(writer, transition->proposal_signature_count)) {
+        return 0;
+    }
+    for (i = 0; i < transition->proposal_signature_count; i++) {
+        if (!secp256k1_confederation_write_role(writer, transition->proposal_signatures[i].role)
+                || !secp256k1_confederation_write(writer, transition->proposal_signatures[i].signature, 64)) {
+            return 0;
+        }
+    }
+    if (!secp256k1_confederation_write_roles(writer, transition->helpers, transition->helper_count)
             || !secp256k1_confederation_write_roles(writer, transition->recipients, transition->recipient_count)) {
         return 0;
     }
@@ -117,7 +155,9 @@ static int secp256k1_confederation_transition_write(const secp256k1_confederatio
 }
 
 static size_t secp256k1_confederation_transition_size(const secp256k1_confederation_transition_internal *transition, int include_signatures) {
-    size_t size = 4 + 4 + 4 + 4 * 32 + 4 * 8 + 2 * 4 + 3 * 32 + 3 * 4;
+    size_t size = 4 + 4 + 4 + 4 * 32 + 4 * 8 + 2 * 4 + 4 * 32 + 5 * 4;
+    size += (size_t)transition->rotation_count * SECP256K1_CONFEDERATION_ROTATION_SIZE;
+    size += (size_t)transition->proposal_signature_count * 72;
     size += (size_t)(transition->old_epoch_count + transition->new_epoch_count) * 12;
     size += (size_t)(transition->helper_count + transition->recipient_count) * 8;
     if (include_signatures) {
@@ -138,10 +178,12 @@ int secp256k1_confederation_transition_hash(const secp256k1_context *ctx, unsign
             || transition->new_epoch_count > SECP256K1_CONFEDERATION_MAX_EPOCH_RECORDS
             || transition->helper_count > SECP256K1_CONFEDERATION_MAX_ROLES
             || transition->recipient_count > SECP256K1_CONFEDERATION_MAX_ROLES
-            || transition->signature_count > SECP256K1_CONFEDERATION_MAX_SIGNATURES) {
+            || transition->signature_count > SECP256K1_CONFEDERATION_MAX_SIGNATURES
+            || transition->rotation_count > SECP256K1_CONFEDERATION_MAX_ROLES
+            || transition->proposal_signature_count > SECP256K1_CONFEDERATION_MAX_ROLES) {
         return 0;
     }
-    STATIC_ASSERT(SECP256K1_CONFEDERATION_TRANSITION_UNSIGNED_SIZE == 3872);
+    STATIC_ASSERT(SECP256K1_CONFEDERATION_TRANSITION_UNSIGNED_SIZE == 43976);
     writer.p = buf;
     writer.end = buf + sizeof(buf);
     if (!secp256k1_confederation_transition_write(transition, &writer, 0)) {
@@ -535,8 +577,168 @@ static int secp256k1_confederation_transition_sequence_valid(const secp256k1_con
     return 1;
 }
 
+static int secp256k1_confederation_params_hash(const secp256k1_context *ctx, unsigned char *out32, const secp256k1_confederation_transition_internal *t) {
+    unsigned char buf[SECP256K1_CONFEDERATION_PARAMS_MAX_SIZE];
+    secp256k1_confederation_writer writer;
+    uint32_t i;
+    const char *tag = t->operation == 6 ? "Confederation/reshare/params" : "Confederation/outer-enroll/params";
+    if (t->recipient_count == 0) {
+        return 0;
+    }
+    writer.p = buf;
+    writer.end = buf + sizeof(buf);
+    if (!secp256k1_confederation_write_u32(&writer, SECP256K1_CONFEDERATION_DESCRIPTOR_VERSION)
+            || !secp256k1_confederation_write_u32(&writer, t->operation)
+            || !secp256k1_confederation_write(&writer, t->old_rpd_hash, 32)
+            || !secp256k1_confederation_write(&writer, t->old_ksd_hash, 32)
+            || !secp256k1_confederation_write(&writer, t->new_rpd_hash, 32)) {
+        return 0;
+    }
+    if (t->operation == 6) {
+        if (!secp256k1_confederation_write_u32(&writer, t->rotation_count)) {
+            return 0;
+        }
+        for (i = 0; i < t->rotation_count; i++) {
+            if (!secp256k1_confederation_write_rotation(&writer, &t->rotations[i])) {
+                return 0;
+            }
+        }
+    }
+    if (!secp256k1_confederation_write_u32(&writer, t->operation == 6 ? UINT32_MAX : t->recipients[0].group_id)
+            || !secp256k1_confederation_write_u32(&writer, t->operation == 6 ? 0 : t->recipients[0].group_id + 1)
+            || !secp256k1_confederation_write_roles(&writer, t->helpers, t->helper_count)
+            || !secp256k1_confederation_write(&writer, t->proposal_session_id, 32)) {
+        return 0;
+    }
+    secp256k1_confederation_hash_tagged(ctx, tag, buf, (size_t)(writer.p - buf), out32);
+    return 1;
+}
+
+static int secp256k1_confederation_verify_raw_host_signature(const secp256k1_context *ctx, const unsigned char *host_pubkey, const unsigned char *signature, const unsigned char *hash32) {
+    secp256k1_xonly_pubkey host;
+    return secp256k1_xonly_pubkey_parse(ctx, &host, host_pubkey + 1)
+        && secp256k1_schnorrsig_verify(ctx, signature, hash32, 32, &host);
+}
+
+static void secp256k1_confederation_rotation_hash(const secp256k1_context *ctx, unsigned char *out32, const secp256k1_confederation_rotation *rotation, const unsigned char *proposal_session_id) {
+    unsigned char preimage[113];
+    memcpy(preimage, rotation->old_rpd_hash, 32);
+    secp256k1_write_be32(preimage + 32, rotation->old_role.group_id);
+    secp256k1_write_be32(preimage + 36, rotation->old_role.admin_id);
+    secp256k1_write_be32(preimage + 40, rotation->new_role.group_id);
+    secp256k1_write_be32(preimage + 44, rotation->new_role.admin_id);
+    memcpy(preimage + 48, rotation->new_host_pubkey, 33);
+    memcpy(preimage + 81, proposal_session_id, 32);
+    secp256k1_confederation_hash_tagged(ctx, "Confederation/reshare/host-rotation", preimage, sizeof(preimage), out32);
+}
+
+static int secp256k1_confederation_rotation_records_valid(const secp256k1_context *ctx, const secp256k1_confederation_transition_internal *t, const secp256k1_confederation_rpd_internal *old_rpd, const secp256k1_confederation_rpd_internal *new_rpd) {
+    uint32_t i, j;
+    uint32_t old_count = secp256k1_confederation_rpd_role_count(old_rpd);
+    uint32_t new_count = secp256k1_confederation_rpd_role_count(new_rpd);
+    if (t->rotation_count != old_count) {
+        return 0;
+    }
+    for (i = 0; i < t->rotation_count; i++) {
+        const secp256k1_confederation_rotation *rotation = &t->rotations[i];
+        uint32_t old_index, new_index;
+        unsigned char rotation_hash[32], proof_hash[32];
+        if (secp256k1_memcmp_var(rotation->old_rpd_hash, t->old_rpd_hash, 32) != 0
+                || secp256k1_memcmp_var(rotation->session_id, t->proposal_session_id, 32) != 0
+                || !secp256k1_confederation_role_index(old_rpd, rotation->old_role, &old_index)
+                || !secp256k1_confederation_role_index(new_rpd, rotation->new_role, &new_index)
+                || secp256k1_memcmp_var(old_rpd->roles[old_index].entity_id, new_rpd->roles[new_index].entity_id, 32) != 0
+                || secp256k1_memcmp_var(rotation->new_host_pubkey, new_rpd->roles[new_index].host_pubkey, 33) != 0) {
+            return 0;
+        }
+        for (j = 0; j < i; j++) {
+            if ((rotation->old_role.group_id == t->rotations[j].old_role.group_id
+                    && rotation->old_role.admin_id == t->rotations[j].old_role.admin_id)
+                    || (rotation->new_role.group_id == t->rotations[j].new_role.group_id
+                    && rotation->new_role.admin_id == t->rotations[j].new_role.admin_id)) {
+                return 0;
+            }
+        }
+        secp256k1_confederation_rotation_hash(ctx, rotation_hash, rotation, t->proposal_session_id);
+        secp256k1_confederation_hash_tagged(ctx, "Confederation/reshare/host-proof", rotation_hash, 32, proof_hash);
+        if (!secp256k1_confederation_verify_raw_host_signature(ctx, old_rpd->roles[old_index].host_pubkey, rotation->old_signature, rotation_hash)
+                || !secp256k1_confederation_verify_raw_host_signature(ctx, new_rpd->roles[new_index].host_pubkey, rotation->new_signature, proof_hash)) {
+            return 0;
+        }
+    }
+    for (i = 0; i < old_count; i++) {
+        int found = 0;
+        for (j = 0; j < t->rotation_count; j++) {
+            if (old_rpd->roles[i].group_id == t->rotations[j].old_role.group_id
+                    && old_rpd->roles[i].admin_id == t->rotations[j].old_role.admin_id) {
+                found = 1;
+                break;
+            }
+        }
+        if (!found) {
+            for (j = 0; j < new_count; j++) {
+                if (secp256k1_memcmp_var(old_rpd->roles[i].entity_id, new_rpd->roles[j].entity_id, 32) == 0) {
+                    return 0;
+                }
+            }
+        }
+    }
+    for (i = 0; i < new_count; i++) {
+        int found = 0;
+        for (j = 0; j < t->rotation_count; j++) {
+            if (new_rpd->roles[i].group_id == t->rotations[j].new_role.group_id
+                    && new_rpd->roles[i].admin_id == t->rotations[j].new_role.admin_id) {
+                found = 1;
+                break;
+            }
+        }
+        if (!found) {
+            for (j = 0; j < old_count; j++) {
+                if (secp256k1_memcmp_var(new_rpd->roles[i].entity_id, old_rpd->roles[j].entity_id, 32) == 0) {
+                    return 0;
+                }
+            }
+        }
+    }
+    return 1;
+}
+
+static int secp256k1_confederation_masked_evidence_valid(const secp256k1_context *ctx, const secp256k1_confederation_transition_internal *t, const secp256k1_confederation_rpd_internal *old_rpd, const secp256k1_confederation_rpd_internal *new_rpd) {
+    static const unsigned char zeros[32] = {0};
+    unsigned char params_hash[32];
+    uint32_t i;
+    uint32_t old_count;
+    if (t->operation < 4 || t->operation > 6) {
+        return secp256k1_memcmp_var(t->proposal_session_id, zeros, 32) == 0
+            && t->rotation_count == 0 && t->proposal_signature_count == 0;
+    }
+    old_count = secp256k1_confederation_rpd_role_count(old_rpd);
+    if (secp256k1_is_zero_array(t->proposal_session_id, 32)
+            || t->proposal_signature_count != old_count
+            || (t->operation == 6 && t->rotation_count != old_count)
+            || (t->operation != 6 && t->rotation_count != 0)
+            || !secp256k1_confederation_params_hash(ctx, params_hash, t)
+            || secp256k1_memcmp_var(params_hash, t->session_id, 32) != 0) {
+        return 0;
+    }
+    for (i = 0; i < old_count; i++) {
+        const char *tag = t->operation == 6 ? "Confederation/reshare/proposal" : "Confederation/outer-enroll/proposal";
+        secp256k1_confederation_role_id role;
+        role.group_id = old_rpd->roles[i].group_id;
+        role.admin_id = old_rpd->roles[i].admin_id;
+        if (secp256k1_memcmp_var(&t->proposal_signatures[i].role, &role, sizeof(role)) != 0
+                || !secp256k1_confederation_verify_host_signature(ctx, old_rpd, role, t->proposal_signatures[i].signature, params_hash, tag)) {
+            return 0;
+        }
+    }
+    return t->operation != 6 || secp256k1_confederation_rotation_records_valid(ctx, t, old_rpd, new_rpd);
+}
+
 static int secp256k1_confederation_transition_evidence_valid(const secp256k1_context *ctx, const secp256k1_confederation_transition_internal *t, const secp256k1_confederation_rpd_internal *old_rpd, const secp256k1_confederation_rpd_internal *new_rpd) {
     uint32_t i;
+    if (!secp256k1_confederation_masked_evidence_valid(ctx, t, old_rpd, new_rpd)) {
+        return 0;
+    }
     if (t->signature_count != t->helper_count + t->recipient_count) {
         return 0;
     }
@@ -603,7 +805,7 @@ static int secp256k1_confederation_transition_evidence_valid(const secp256k1_con
                 }
             }
         }
-        return secp256k1_confederation_roles_are_authorized(old_rpd, t->helpers, t->helper_count, t->operation != 7)
+        return secp256k1_confederation_roles_are_authorized(old_rpd, t->helpers, t->helper_count, 1)
             && secp256k1_confederation_roles_cover_group(new_rpd, target, t->recipients, t->recipient_count);
     }
     if (t->operation == 6 || t->operation == 7) {
@@ -627,7 +829,9 @@ int secp256k1_confederation_transition_validate(const secp256k1_context *ctx, co
             || t->new_epoch_count > SECP256K1_CONFEDERATION_MAX_EPOCH_RECORDS
             || t->helper_count > SECP256K1_CONFEDERATION_MAX_ROLES
             || t->recipient_count > SECP256K1_CONFEDERATION_MAX_ROLES
-            || t->signature_count > SECP256K1_CONFEDERATION_MAX_SIGNATURES) {
+            || t->signature_count > SECP256K1_CONFEDERATION_MAX_SIGNATURES
+            || t->rotation_count > SECP256K1_CONFEDERATION_MAX_ROLES
+            || t->proposal_signature_count > SECP256K1_CONFEDERATION_MAX_ROLES) {
         return 0;
     }
     if (t->operation != 0 && (old_rpd_pub == NULL || old_ksd_pub == NULL)) {
@@ -711,7 +915,27 @@ int secp256k1_confederation_transition_parse(const secp256k1_context *ctx, secp2
             || !secp256k1_confederation_read(&reader, t->session_id, 32)
             || !secp256k1_confederation_read(&reader, t->transcript_hash, 32)
             || !secp256k1_confederation_read(&reader, t->attestation_ref, 32)
-            || !secp256k1_confederation_read_roles(&reader, t->helpers, &t->helper_count)
+            || !secp256k1_confederation_read(&reader, t->proposal_session_id, 32)
+            || !secp256k1_confederation_read_u32(&reader, &t->rotation_count)
+            || t->rotation_count > SECP256K1_CONFEDERATION_MAX_ROLES) {
+        goto fail;
+    }
+    for (i = 0; i < t->rotation_count; i++) {
+        if (!secp256k1_confederation_read_rotation(&reader, &t->rotations[i])) {
+            goto fail;
+        }
+    }
+    if (!secp256k1_confederation_read_u32(&reader, &t->proposal_signature_count)
+            || t->proposal_signature_count > SECP256K1_CONFEDERATION_MAX_ROLES) {
+        goto fail;
+    }
+    for (i = 0; i < t->proposal_signature_count; i++) {
+        if (!secp256k1_confederation_read_role(&reader, &t->proposal_signatures[i].role)
+                || !secp256k1_confederation_read(&reader, t->proposal_signatures[i].signature, 64)) {
+            goto fail;
+        }
+    }
+    if (!secp256k1_confederation_read_roles(&reader, t->helpers, &t->helper_count)
             || !secp256k1_confederation_read_roles(&reader, t->recipients, &t->recipient_count)
             || !secp256k1_confederation_read_u32(&reader, &t->signature_count)) {
         goto fail;
@@ -790,6 +1014,10 @@ int secp256k1_confederation_transition_conflicts(const secp256k1_context *ctx, c
             || b->helper_count > SECP256K1_CONFEDERATION_MAX_ROLES
             || a->recipient_count > SECP256K1_CONFEDERATION_MAX_ROLES
             || b->recipient_count > SECP256K1_CONFEDERATION_MAX_ROLES
+            || a->rotation_count > SECP256K1_CONFEDERATION_MAX_ROLES
+            || b->rotation_count > SECP256K1_CONFEDERATION_MAX_ROLES
+            || a->proposal_signature_count > SECP256K1_CONFEDERATION_MAX_ROLES
+            || b->proposal_signature_count > SECP256K1_CONFEDERATION_MAX_ROLES
             || a->signature_count != a->helper_count + a->recipient_count
             || b->signature_count != b->helper_count + b->recipient_count
             || a->new_config_seq != b->new_config_seq
@@ -814,7 +1042,9 @@ int secp256k1_confederation_transition_check_successor(const secp256k1_context *
             || t->new_epoch_count > SECP256K1_CONFEDERATION_MAX_EPOCH_RECORDS
             || t->helper_count > SECP256K1_CONFEDERATION_MAX_ROLES
             || t->recipient_count > SECP256K1_CONFEDERATION_MAX_ROLES
-            || t->signature_count > SECP256K1_CONFEDERATION_MAX_SIGNATURES) {
+            || t->signature_count > SECP256K1_CONFEDERATION_MAX_SIGNATURES
+            || t->rotation_count > SECP256K1_CONFEDERATION_MAX_ROLES
+            || t->proposal_signature_count > SECP256K1_CONFEDERATION_MAX_ROLES) {
         return 0;
     }
     if (!secp256k1_confederation_rpd_hash(ctx, expected_rpd, current_rpd)

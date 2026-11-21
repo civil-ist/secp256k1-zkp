@@ -13,7 +13,9 @@
 #define SECP256K1_CONFEDERATION_ANALYSIS_MAX_ROLES 16
 #define SECP256K1_CONFEDERATION_MAX_EPOCH_RECORDS SECP256K1_CONFEDERATION_MAX_GROUPS
 #define SECP256K1_CONFEDERATION_MAX_SIGNATURES (2 * SECP256K1_CONFEDERATION_MAX_ROLES)
-#define SECP256K1_CONFEDERATION_TRANSITION_UNSIGNED_SIZE (288 + 24 * SECP256K1_CONFEDERATION_MAX_EPOCH_RECORDS + 16 * SECP256K1_CONFEDERATION_MAX_ROLES)
+#define SECP256K1_CONFEDERATION_ROTATION_SIZE 241
+#define SECP256K1_CONFEDERATION_PARAMS_MAX_SIZE 32020
+#define SECP256K1_CONFEDERATION_TRANSITION_UNSIGNED_SIZE (328 + 24 * SECP256K1_CONFEDERATION_MAX_EPOCH_RECORDS + 16 * SECP256K1_CONFEDERATION_MAX_ROLES + SECP256K1_CONFEDERATION_ROTATION_SIZE * SECP256K1_CONFEDERATION_MAX_ROLES + 72 * SECP256K1_CONFEDERATION_MAX_ROLES)
 #define SECP256K1_CONFEDERATION_TRANSITION_MAX_SIZE (SECP256K1_CONFEDERATION_TRANSITION_UNSIGNED_SIZE + 72 * SECP256K1_CONFEDERATION_MAX_SIGNATURES)
 
 typedef struct {
@@ -30,6 +32,16 @@ typedef struct {
     secp256k1_confederation_role_id role;
     unsigned char signature[64];
 } secp256k1_confederation_signature;
+
+typedef struct {
+    secp256k1_confederation_role_id old_role;
+    secp256k1_confederation_role_id new_role;
+    unsigned char old_rpd_hash[32];
+    unsigned char new_host_pubkey[33];
+    unsigned char session_id[32];
+    unsigned char old_signature[64];
+    unsigned char new_signature[64];
+} secp256k1_confederation_rotation;
 
 typedef struct {
     uint32_t magic;
@@ -49,6 +61,11 @@ typedef struct {
     unsigned char session_id[32];
     unsigned char transcript_hash[32];
     unsigned char attestation_ref[32];
+    unsigned char proposal_session_id[32];
+    uint32_t rotation_count;
+    secp256k1_confederation_rotation rotations[SECP256K1_CONFEDERATION_MAX_ROLES];
+    uint32_t proposal_signature_count;
+    secp256k1_confederation_signature proposal_signatures[SECP256K1_CONFEDERATION_MAX_ROLES];
     uint32_t helper_count;
     secp256k1_confederation_role_id helpers[SECP256K1_CONFEDERATION_MAX_ROLES];
     uint32_t recipient_count;

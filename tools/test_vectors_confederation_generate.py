@@ -640,8 +640,8 @@ def run_dkg(rpd, dealer_seeds=None, deterministic_signatures=False):
             break
     assert fault_found == investigation_dealer["role"]
 
-    investigation_vector = b"".join(dealer["evaluations"][investigation_recipient][2].to_bytes(32, "big")
-                                   for dealer in dealers)
+    investigation_vector = b"".join(investigation_dealer["evaluations"][role][2].to_bytes(32, "big")
+                                   for role in all_roles)
     investigation_hash = th("Confederation/dkg/investigation",
                             rpd["hash"] + session_seed + encode_role(investigation_dealer["role"])
                             + ser32(len(dealers)) + investigation_vector)
@@ -681,6 +681,7 @@ def run_dkg(rpd, dealer_seeds=None, deterministic_signatures=False):
             "session_seed": session_seed, "broadcast": broadcast,
             "substitution_rejected": substitution_rejected,
             "investigation_fault_role": fault_found,
+            "investigation_response": investigation_hash + investigation_vector,
             "investigation_fault_type": "coordinator",
             "coordinator_fault": coordinator_fault,
             "dealer_fault": dealer_fault}
@@ -856,7 +857,7 @@ def transition_evidence_hash(purpose, transition_hash, role):
     return th(f"Confederation/transition/{purpose}", transition_hash + encode_role(role))
 
 
-def run_genesis_transition(rpd, ksd):
+def run_genesis_transition(rpd, ksd, deterministic_signatures=False):
     all_roles = roles(rpd)
     cert = {
         "operation": 0,
@@ -885,7 +886,7 @@ def run_genesis_transition(rpd, ksd):
         for role in role_list:
             evidence_hash = transition_evidence_hash(purpose, transition_hash, role)
             hostsec = role_record(rpd, role)["hostsec"]
-            signature = bip340_sign(hostsec, evidence_hash, rnd32())
+            signature = bip340_sign(hostsec, evidence_hash, ZERO32 if deterministic_signatures else rnd32())
             assert bip340_verify(point_mul(G, hostsec), signature, evidence_hash)
             cert["signatures"].append((role, signature))
     encoded = encode_transition(cert, True)
@@ -1399,9 +1400,9 @@ def run_masking_controls(rpd, ksd, shares):
     }
 
 
-def run_recovery(rpd, ksd, shares, transition_hash):
+def run_recovery(rpd, ksd, shares, transition_hash, nonce32=None):
     role = (0, 0)
-    nonce = rnd32()
+    nonce = rnd32() if nonce32 is None else nonce32
     package = {
         "role": role,
         "rpd_hash": rpd["hash"],
@@ -1536,6 +1537,14 @@ def main():
     output["dkg_fixed_ksd"] = encode_ksd(fixed_dkg["ksd"]).hex()
     output["dkg_fixed_shares"] = b"".join(
         fixed_dkg["shares"][role].to_bytes(32, "big") for role in roles(rpd)).hex()
+    output["dkg_investigation_response"] = dkg["investigation_response"].hex()
+    fixed_transition = run_genesis_transition(rpd, fixed_dkg["ksd"], True)
+    output["dkg_fixed_transition"] = fixed_transition["certificate"].hex()
+    output["dkg_fixed_transition_hash"] = fixed_transition["transition_hash"].hex()
+    fixed_recovery = run_recovery(rpd, fixed_dkg["ksd"], fixed_dkg["shares"],
+                                  fixed_transition["transition_hash"], bytes([0x42]) + bytes(30) + bytes([1]))
+    output["dkg_fixed_recovery"] = fixed_recovery["package"].hex()
+    output["dkg_fixed_recovery_nonce"] = fixed_recovery["nonce"].hex()
     root = Path(__file__).resolve().parents[1]
     (root / "doc/confederation-vectors.json").write_text(json.dumps(output, indent=2) + "\n")
 
@@ -1567,6 +1576,11 @@ def main():
                             ("dkg_fixed_ciphertexts", output["dkg_fixed_ciphertexts"]),
                             ("dkg_fixed_ksd", output["dkg_fixed_ksd"]),
                             ("dkg_fixed_shares", output["dkg_fixed_shares"]),
+                            ("dkg_investigation_response", output["dkg_investigation_response"]),
+                            ("dkg_fixed_transition", output["dkg_fixed_transition"]),
+                            ("dkg_fixed_transition_hash", output["dkg_fixed_transition_hash"]),
+                            ("dkg_fixed_recovery", output["dkg_fixed_recovery"]),
+                            ("dkg_fixed_recovery_nonce", output["dkg_fixed_recovery_nonce"]),
                             ("masking_params_hash", output["masking_params_hash"]),
                             ("masking_matrix_hash", output["masking_matrix_hash"])):
         header.append(c_array(f"confederation_vec_{name}", bytes.fromhex(hex_value)))

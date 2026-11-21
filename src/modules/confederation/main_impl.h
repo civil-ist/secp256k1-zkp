@@ -18,6 +18,7 @@
 #include "dkg_api_impl.h"
 #include "sign_impl.h"
 #include "sign_partial_impl.h"
+#include "sign_api_impl.h"
 #include "enroll_impl.h"
 #include "channel_impl.h"
 #include "refresh_impl.h"

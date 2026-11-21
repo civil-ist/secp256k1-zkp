@@ -157,14 +157,18 @@ cleanup:
     return ret;
 }
 
-int secp256k1_confederation_sign(const secp256k1_context *ctx, unsigned char *sig64, const secp256k1_confederation_rpd *rpd, const secp256k1_confederation_ksd *ksd, const secp256k1_confederation_share *shares, const unsigned char *hostseckeys32, const unsigned char *signing_session_id32, const uint32_t *group_ids, uint32_t outer_count, const uint32_t *inner_counts, const uint32_t *admin_ids, uint32_t signer_count, const unsigned char *tweak_sequence, size_t tweak_sequence_len, const unsigned char *message32) {
+/* The one-process signing attempt, through the public distributed steps
+ * (implementation plan section 3.8). Each signer's nonce randomness comes from
+ * the caller: deriving it from the session identifier would make two attempts
+ * under one identifier reuse a nonce. */
+int secp256k1_confederation_sign(const secp256k1_context *ctx, unsigned char *sig64, const secp256k1_confederation_rpd *rpd, const secp256k1_confederation_ksd *ksd, const secp256k1_confederation_share *shares, const unsigned char *hostseckeys32, const unsigned char *signing_session_id32, const uint32_t *group_ids, uint32_t outer_count, const uint32_t *inner_counts, const uint32_t *admin_ids, uint32_t signer_count, const unsigned char *tweak_sequence, size_t tweak_sequence_len, const unsigned char *message32, unsigned char *nonce_secrands32) {
     secp256k1_confederation_sign_session session;
     secp256k1_confederation_signer signers[SECP256K1_CONFEDERATION_MAX_ROLES];
-    const secp256k1_frost_pubnonce *pubnonces[SECP256K1_CONFEDERATION_MAX_ROLES];
-    const unsigned char *confirmations[SECP256K1_CONFEDERATION_MAX_ROLES];
-    secp256k1_frost_partial_sig partials[SECP256K1_CONFEDERATION_MAX_ROLES];
-    const secp256k1_frost_partial_sig *group_ptrs[SECP256K1_CONFEDERATION_MAX_ROLES];
-    secp256k1_confederation_group_partial group_partials[SECP256K1_CONFEDERATION_MAX_GROUPS];
+    unsigned char pubnonces[SECP256K1_CONFEDERATION_MAX_ROLES][66];
+    unsigned char confirmations[SECP256K1_CONFEDERATION_MAX_ROLES][64];
+    unsigned char partials[SECP256K1_CONFEDERATION_MAX_ROLES][32];
+    const unsigned char *pointers[SECP256K1_CONFEDERATION_MAX_ROLES];
+    unsigned char group_partials[SECP256K1_CONFEDERATION_MAX_GROUPS * SECP256K1_CONFEDERATION_GROUP_PARTIAL_SIZE];
     unsigned char d_sign[SECP256K1_CONFEDERATION_MAX_D_SIGN_SIZE];
     unsigned char transcript[SECP256K1_CONFEDERATION_MAX_NONCE_TRANSCRIPT_SIZE];
     unsigned char certificate[SECP256K1_CONFEDERATION_MAX_CONFIRMATION_SIZE];
@@ -175,6 +179,7 @@ int secp256k1_confederation_sign(const secp256k1_context *ctx, unsigned char *si
     int ret = 0;
     VERIFY_CHECK(ctx != NULL);
     ARG_CHECK(sig64 != NULL);
+    memset(sig64, 0, 64);
     ARG_CHECK(rpd != NULL);
     ARG_CHECK(ksd != NULL);
     ARG_CHECK(shares != NULL);
@@ -185,53 +190,46 @@ int secp256k1_confederation_sign(const secp256k1_context *ctx, unsigned char *si
     ARG_CHECK(admin_ids != NULL);
     ARG_CHECK(tweak_sequence != NULL);
     ARG_CHECK(message32 != NULL);
-    memset(sig64, 0, 64);
+    ARG_CHECK(nonce_secrands32 != NULL);
     memset(signers, 0, sizeof(signers));
-    memset(pubnonces, 0, sizeof(pubnonces));
-    memset(confirmations, 0, sizeof(confirmations));
-    memset(group_partials, 0, sizeof(group_partials));
-    if (!secp256k1_confederation_sign_session_init(ctx, &session, d_sign, &d_sign_len, rpd, ksd, signing_session_id32, group_ids, outer_count, inner_counts, admin_ids, signer_count, tweak_sequence, tweak_sequence_len)) {
-        return 0;
+    if (signer_count > SECP256K1_CONFEDERATION_MAX_ROLES
+            || !secp256k1_confederation_sign_session_init(ctx, &session, d_sign, &d_sign_len, rpd, ksd, signing_session_id32, group_ids, outer_count, inner_counts, admin_ids, signer_count, tweak_sequence, tweak_sequence_len)
+            || !secp256k1_confederation_sign_session_check(ctx, &session, rpd, ksd, d_sign, d_sign_len)) {
+        goto cleanup;
     }
     for (i = 0; i < signer_count; i++) {
-        unsigned char randomness[32], role_bytes[4];
-        uint32_t role_index = session.role_indices[i];
-        memcpy(randomness, signing_session_id32, 32);
-        secp256k1_write_be32(role_bytes, role_index);
-        secp256k1_confederation_sign_sha256(ctx, randomness, randomness, 32);
-        for (g = 0; g < 4; g++) {
-            randomness[g] ^= role_bytes[g];
-        }
-        if (!secp256k1_confederation_signer_nonce_gen(ctx, &signers[i], &session, rpd, ksd, &shares[role_index], d_sign, d_sign_len, randomness)) {
+        uint32_t role_index = secp256k1_confederation_sign_session_get(&session)->role_indices[i];
+        if (!secp256k1_confederation_signer_nonce_gen(ctx, &signers[i], pubnonces[i], &session, rpd, ksd, &shares[role_index], d_sign, d_sign_len, nonce_secrands32 + 32 * (size_t)i)) {
             goto cleanup;
         }
-        pubnonces[i] = &signers[i].pubnonce;
-        confirmations[i] = signers[i].confirmation_signature;
+        pointers[i] = pubnonces[i];
     }
     transcript_len = sizeof(transcript);
-    if (!secp256k1_confederation_nonce_transcript_write(ctx, transcript, &transcript_len, &session, pubnonces)) {
+    if (!secp256k1_confederation_nonce_transcript_write(ctx, transcript, &transcript_len, &session, pointers)) {
         goto cleanup;
     }
     for (i = 0; i < signer_count; i++) {
-        uint32_t role_index = session.role_indices[i];
-        if (!secp256k1_confederation_signer_confirm(ctx, &signers[i], &session, rpd, ksd, d_sign, d_sign_len, transcript, transcript_len, message32, hostseckeys32 + 32 * role_index)) {
+        uint32_t role_index = secp256k1_confederation_sign_session_get(&session)->role_indices[i];
+        if (!secp256k1_confederation_signer_confirm(ctx, &signers[i], confirmations[i], &session, rpd, ksd, d_sign, d_sign_len, transcript, transcript_len, message32, hostseckeys32 + 32 * (size_t)role_index)) {
             goto cleanup;
         }
+        pointers[i] = confirmations[i];
     }
     certificate_len = sizeof(certificate);
-    if (!secp256k1_confederation_confirmation_certificate_write(ctx, certificate, &certificate_len, &session, d_sign, d_sign_len, transcript, transcript_len, message32, confirmations)) {
+    if (!secp256k1_confederation_confirmation_certificate_write(ctx, certificate, &certificate_len, &session, d_sign, d_sign_len, transcript, transcript_len, message32, pointers)) {
         goto cleanup;
     }
     for (i = 0; i < signer_count; i++) {
-        if (!secp256k1_confederation_signer_partial(ctx, &partials[i], &signers[i], &session, rpd, ksd, &shares[session.role_indices[i]], d_sign, d_sign_len, transcript, transcript_len, message32, certificate, certificate_len)) {
+        uint32_t role_index = secp256k1_confederation_sign_session_get(&session)->role_indices[i];
+        if (!secp256k1_confederation_signer_partial(ctx, partials[i], &signers[i], &session, rpd, ksd, &shares[role_index], d_sign, d_sign_len, transcript, transcript_len, message32, certificate, certificate_len)) {
             goto cleanup;
         }
     }
     for (g = 0; g < outer_count; g++) {
         for (i = 0; i < inner_counts[g]; i++) {
-            group_ptrs[i] = &partials[offset + i];
+            pointers[i] = partials[offset + i];
         }
-        if (!secp256k1_confederation_group_partial_aggregate(ctx, &group_partials[g], &session, rpd, ksd, d_sign, d_sign_len, transcript, transcript_len, message32, certificate, certificate_len, g, group_ptrs)) {
+        if (!secp256k1_confederation_group_partial_aggregate(ctx, group_partials + SECP256K1_CONFEDERATION_GROUP_PARTIAL_SIZE * (size_t)g, &session, rpd, ksd, d_sign, d_sign_len, transcript, transcript_len, message32, certificate, certificate_len, g, pointers)) {
             goto cleanup;
         }
         offset += inner_counts[g];
@@ -241,9 +239,13 @@ int secp256k1_confederation_sign(const secp256k1_context *ctx, unsigned char *si
     }
     ret = 1;
 cleanup:
-    for (i = 0; i < signer_count; i++) {
-        secp256k1_confederation_signer_abort(&signers[i]);
+    for (i = 0; i < SECP256K1_CONFEDERATION_MAX_ROLES; i++) {
+        secp256k1_memclear_explicit(&signers[i], sizeof(signers[i]));
     }
+    if (signer_count <= SECP256K1_CONFEDERATION_MAX_ROLES) {
+        secp256k1_memclear_explicit(nonce_secrands32, 32 * (size_t)signer_count);
+    }
+    secp256k1_memclear_explicit(partials, sizeof(partials));
     if (!ret) {
         memset(sig64, 0, 64);
     }

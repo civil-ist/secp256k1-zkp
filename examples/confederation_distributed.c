@@ -18,6 +18,7 @@
 #include <string.h>
 
 #include <secp256k1_confederation.h>
+#include <secp256k1_schnorrsig.h>
 
 #include "examples_util.h"
 #include "../src/modules/confederation/vectors.h"
@@ -85,6 +86,75 @@ static int role_finalize(const secp256k1_context *ctx, role_device *role, const 
         && memcmp(hash, role->transition_hash, 32) == 0
         && secp256k1_confederation_transition_parse(ctx, &transition, certificate, certificate_len, NULL, NULL, rpd, &ksd)
         && secp256k1_confederation_dkg_participant_finalize(ctx, &role->share, &role->recovery, &transition, rpd, &ksd, role->group_id, role->admin_id, role->hostseckey, role->record, sizes->record, broadcast, sizes->broadcast, role->recovery_nonce);
+}
+
+/* Option A signing by groups 0 and 1, two admins each; group 2 is offline.
+ * Each signer's state stays on its own device and is never copied. */
+static int distributed_sign(const secp256k1_context *ctx, role_device *roles, const secp256k1_confederation_rpd *rpd, const secp256k1_confederation_ksd *ksd) {
+    static const uint32_t groups[2] = {0, 1};
+    static const uint32_t counts[2] = {2, 2};
+    static const uint32_t admins[4] = {0, 1, 0, 1};
+    static const size_t role_of[4] = {0, 1, 3, 4};
+    secp256k1_confederation_sign_session session;
+    secp256k1_confederation_signer signers[4];
+    secp256k1_xonly_pubkey key;
+    unsigned char session_id[32] = {0}, message[32] = {0}, no_tweaks[4] = {0};
+    unsigned char d_sign[4096], transcript[1024], certificate[1024];
+    unsigned char pubnonces[4][66], confirmations[4][64], partials[4][32], group_partials[2 * 36];
+    unsigned char secrand[32], sig[64];
+    const unsigned char *pointers[4];
+    size_t d_sign_len = sizeof(d_sign), transcript_len = sizeof(transcript), certificate_len = sizeof(certificate), i;
+    int ok = 0;
+    memset(signers, 0, sizeof(signers));
+    if (!fill_random(session_id, sizeof(session_id))) {
+        return 0;
+    }
+    message[0] = 0xB2;
+    /* Every signer builds the session itself; the coordinator's copy is checked. */
+    if (!secp256k1_confederation_sign_session_init(ctx, &session, d_sign, &d_sign_len, rpd, ksd, session_id, groups, 2, counts, admins, 4, no_tweaks, sizeof(no_tweaks))
+            || !secp256k1_confederation_sign_session_check(ctx, &session, rpd, ksd, d_sign, d_sign_len)) {
+        goto cleanup;
+    }
+    for (i = 0; i < 4; i++) {
+        if (!fill_random(secrand, sizeof(secrand))
+                || !secp256k1_confederation_signer_nonce_gen(ctx, &signers[i], pubnonces[i], &session, rpd, ksd, &roles[role_of[i]].share, d_sign, d_sign_len, secrand)) {
+            goto cleanup;
+        }
+        pointers[i] = pubnonces[i];
+    }
+    if (!secp256k1_confederation_nonce_transcript_write(ctx, transcript, &transcript_len, &session, pointers)) {
+        goto cleanup;
+    }
+    for (i = 0; i < 4; i++) {
+        if (!secp256k1_confederation_signer_confirm(ctx, &signers[i], confirmations[i], &session, rpd, ksd, d_sign, d_sign_len, transcript, transcript_len, message, roles[role_of[i]].hostseckey)) {
+            goto cleanup;
+        }
+        pointers[i] = confirmations[i];
+    }
+    if (!secp256k1_confederation_confirmation_certificate_write(ctx, certificate, &certificate_len, &session, d_sign, d_sign_len, transcript, transcript_len, message, pointers)) {
+        goto cleanup;
+    }
+    for (i = 0; i < 4; i++) {
+        if (!secp256k1_confederation_signer_partial(ctx, partials[i], &signers[i], &session, rpd, ksd, &roles[role_of[i]].share, d_sign, d_sign_len, transcript, transcript_len, message, certificate, certificate_len)) {
+            goto cleanup;
+        }
+    }
+    for (i = 0; i < 2; i++) {
+        pointers[0] = partials[2 * i];
+        pointers[1] = partials[2 * i + 1];
+        if (!secp256k1_confederation_group_partial_aggregate(ctx, group_partials + 36 * i, &session, rpd, ksd, d_sign, d_sign_len, transcript, transcript_len, message, certificate, certificate_len, (uint32_t)i, pointers)) {
+            goto cleanup;
+        }
+    }
+    ok = secp256k1_confederation_outer_aggregate(ctx, sig, &session, rpd, ksd, d_sign, d_sign_len, transcript, transcript_len, message, certificate, certificate_len, group_partials)
+        && secp256k1_confederation_ksd_pubkey_get(ctx, &key, ksd, rpd)
+        && secp256k1_schnorrsig_verify(ctx, sig, message, sizeof(message), &key);
+cleanup:
+    for (i = 0; i < 4; i++) {
+        secp256k1_confederation_signer_abort(ctx, &signers[i]);
+    }
+    secure_erase(secrand, sizeof(secrand));
+    return ok;
 }
 
 int main(void) {
@@ -157,7 +227,8 @@ int main(void) {
         CHECK_CALL(role_finalize(ctx, &roles[i], &rpd, &sizes, broadcast, certificate, certificate_len));
         CHECK_CALL(secp256k1_confederation_share_validate(ctx, &roles[i].share, &coordinator_ksd, &rpd));
     }
-    printf("Confederation DKG run role by role: 9 roles hold shares of one key.\n");
+    CHECK_CALL(distributed_sign(ctx, roles, &rpd, &coordinator_ksd));
+    printf("Confederation DKG and signing run role by role: groups A and B signed, C was offline.\n");
     ok = 1;
 cleanup:
     for (i = 0; i < ROLES; i++) {

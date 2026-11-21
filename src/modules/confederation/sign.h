@@ -40,7 +40,7 @@ typedef struct {
     uint32_t role_indices[SECP256K1_CONFEDERATION_MAX_ROLES];
     size_t d_sign_len;
     unsigned char d_sign_hash[32];
-} secp256k1_confederation_sign_session;
+} secp256k1_confederation_sign_session_internal;
 
 typedef struct {
     uint32_t magic;
@@ -51,7 +51,7 @@ typedef struct {
     unsigned char d_sign_hash[32];
     unsigned char confirmation_hash[32];
     unsigned char confirmation_signature[64];
-} secp256k1_confederation_signer;
+} secp256k1_confederation_signer_internal;
 
 typedef struct {
     uint32_t group_id;

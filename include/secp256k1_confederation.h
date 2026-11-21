@@ -593,13 +593,271 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_dkg(
     size_t *worklen
 ) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4) SECP256K1_ARG_NONNULL(5) SECP256K1_ARG_NONNULL(6) SECP256K1_ARG_NONNULL(7) SECP256K1_ARG_NONNULL(8) SECP256K1_ARG_NONNULL(12);
 
-/** Run a complete Option A nested signing attempt in one process. shares is an
- *  array of role-count opaque shares and hostseckeys32 the corresponding host
- *  secrets. group_ids and inner_counts select outer groups; admin_ids is the
- *  flattened, canonically ordered selection. tweak_sequence is the exact
- *  section 8 encoding (four zero bytes for no tweaks). message32 is exactly 32
- *  bytes. Secret nonces are consumed on every attempt. Network attempt records,
- *  timeout handling, and coordinator aggregation are the application's job. */
+/** Distributed Option A signing: one signer per device.
+ *
+ *  The steps secp256k1_confederation_sign calls, callable by each party
+ *  (doc/confederation-implementation-plan.md section 3.8; protocol section 8):
+ *
+ *   1. Every party:      sign_session_init         -> session, D_sign
+ *                        (each signer builds D_sign itself and compares the
+ *                        coordinator's with sign_session_check)
+ *   2. Every signer:     signer_nonce_gen          -> signer state, public nonce
+ *   3. Outer coordinator: nonce_transcript_write   -> transcript
+ *   4. Every signer:     signer_confirm            -> confirmation signature
+ *   5. Outer coordinator: confirmation_certificate_write -> certificate
+ *   6. Every signer:     signer_partial            -> member partial (32 bytes)
+ *   7. Group coordinator: group_partial_aggregate  -> group partial (36 bytes)
+ *   8. Outer coordinator: outer_aggregate          -> BIP 340 signature
+ *
+ *  The session is public: it holds no secret and is recomputed from its inputs.
+ *  The signer state holds a secret nonce. It MUST NOT be copied, serialized,
+ *  persisted or restored: doing so can reuse a nonce and reveal the share. It
+ *  confirms at most once, is consumed before a partial is computed, and is wiped
+ *  on every failure. A restart abandons the attempt; retry with a new session
+ *  identifier and fresh randomness. Which selected admin is a group coordinator
+ *  is the application's choice. Unreviewed and experimental, like the rest of
+ *  this module. */
+typedef union secp256k1_confederation_sign_session {
+    unsigned char data[4096];
+    long double align;
+} secp256k1_confederation_sign_session;
+
+typedef union secp256k1_confederation_signer {
+    unsigned char data[512];
+    long double align;
+} secp256k1_confederation_signer;
+
+#define SECP256K1_CONFEDERATION_GROUP_PARTIAL_SIZE 36
+
+/** Build the session and its D_sign from the installed RPD and KSD, the
+ *  selection and the tweak sequence (section 8.1). Every signer calls this
+ *  itself; d_sign_out receives the canonical encoding, and a short buffer
+ *  receives its length. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_sign_session_init(
+    const secp256k1_context *ctx,
+    secp256k1_confederation_sign_session *out,
+    unsigned char *d_sign_out,
+    size_t *d_sign_outlen,
+    const secp256k1_confederation_rpd *rpd,
+    const secp256k1_confederation_ksd *ksd,
+    const unsigned char *session_id32,
+    const uint32_t *group_ids,
+    uint32_t outer_count,
+    const uint32_t *inner_counts,
+    const uint32_t *admin_ids,
+    uint32_t signer_count,
+    const unsigned char *tweak_sequence,
+    size_t tweak_sequence_len
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(4) SECP256K1_ARG_NONNULL(5) SECP256K1_ARG_NONNULL(6) SECP256K1_ARG_NONNULL(7) SECP256K1_ARG_NONNULL(8) SECP256K1_ARG_NONNULL(10) SECP256K1_ARG_NONNULL(11) SECP256K1_ARG_NONNULL(13);
+
+/** Whether d_sign, as the coordinator sent it, is exactly the D_sign this
+ *  session encodes. A signer reveals no nonce until it is. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_sign_session_check(
+    const secp256k1_context *ctx,
+    const secp256k1_confederation_sign_session *session,
+    const secp256k1_confederation_rpd *rpd,
+    const secp256k1_confederation_ksd *ksd,
+    const unsigned char *d_sign,
+    size_t d_sign_len
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4) SECP256K1_ARG_NONNULL(5);
+
+/** The lengths of this session's D_sign, nonce transcript and confirmation
+ *  certificate. Each out-parameter may be NULL. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_sign_message_sizes(
+    const secp256k1_context *ctx,
+    const secp256k1_confederation_sign_session *session,
+    size_t *d_sign_len,
+    size_t *nonce_transcript_len,
+    size_t *certificate_len
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2);
+
+/** Section 8.2: a fresh signer state and its 66-byte public nonce. out is
+ *  overwritten. session_secrand32 MUST be fresh secret randomness, unique to
+ *  this call; it is never derived from public data, and it is wiped. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_signer_nonce_gen(
+    const secp256k1_context *ctx,
+    secp256k1_confederation_signer *out,
+    unsigned char *pubnonce66,
+    const secp256k1_confederation_sign_session *session,
+    const secp256k1_confederation_rpd *rpd,
+    const secp256k1_confederation_ksd *ksd,
+    const secp256k1_confederation_share *share,
+    const unsigned char *d_sign,
+    size_t d_sign_len,
+    unsigned char *session_secrand32
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4) SECP256K1_ARG_NONNULL(5) SECP256K1_ARG_NONNULL(6) SECP256K1_ARG_NONNULL(7) SECP256K1_ARG_NONNULL(8) SECP256K1_ARG_NONNULL(10);
+
+/** Wipe a signer state: on timeout, restart or a superseded attempt. */
+SECP256K1_API void secp256k1_confederation_signer_abort(
+    const secp256k1_context *ctx,
+    secp256k1_confederation_signer *signer
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2);
+
+/** Outer coordinator: the nonce transcript from every selected signer's
+ *  66-byte public nonce, in the flattened selection order. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_nonce_transcript_write(
+    const secp256k1_context *ctx,
+    unsigned char *out,
+    size_t *outlen,
+    const secp256k1_confederation_sign_session *session,
+    const unsigned char *const *pubnonces66
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4) SECP256K1_ARG_NONNULL(5);
+
+/** Section 8.3: check the transcript holds this signer's nonce, host-sign the
+ *  confirmation hash, and move the state to confirmed. At most once per state;
+ *  any failure wipes it. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_signer_confirm(
+    const secp256k1_context *ctx,
+    secp256k1_confederation_signer *signer,
+    unsigned char *confirmation64,
+    const secp256k1_confederation_sign_session *session,
+    const secp256k1_confederation_rpd *rpd,
+    const secp256k1_confederation_ksd *ksd,
+    const unsigned char *d_sign,
+    size_t d_sign_len,
+    const unsigned char *nonce_transcript,
+    size_t nonce_transcript_len,
+    const unsigned char *message32,
+    const unsigned char *hostseckey32
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4) SECP256K1_ARG_NONNULL(5) SECP256K1_ARG_NONNULL(6) SECP256K1_ARG_NONNULL(7) SECP256K1_ARG_NONNULL(9) SECP256K1_ARG_NONNULL(11) SECP256K1_ARG_NONNULL(12);
+
+/** Outer coordinator: the confirmation certificate from every selected
+ *  signer's 64-byte confirmation, in selection order. It does not verify them;
+ *  confirmation_verify does. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_confirmation_certificate_write(
+    const secp256k1_context *ctx,
+    unsigned char *out,
+    size_t *outlen,
+    const secp256k1_confederation_sign_session *session,
+    const unsigned char *d_sign,
+    size_t d_sign_len,
+    const unsigned char *nonce_transcript,
+    size_t nonce_transcript_len,
+    const unsigned char *message32,
+    const unsigned char *const *confirmations64
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4) SECP256K1_ARG_NONNULL(5) SECP256K1_ARG_NONNULL(7) SECP256K1_ARG_NONNULL(9) SECP256K1_ARG_NONNULL(10);
+
+/** Verify a confirmation certificate against the session and its messages. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_confirmation_verify(
+    const secp256k1_context *ctx,
+    const secp256k1_confederation_sign_session *session,
+    const secp256k1_confederation_rpd *rpd,
+    const secp256k1_confederation_ksd *ksd,
+    const unsigned char *d_sign,
+    size_t d_sign_len,
+    const unsigned char *nonce_transcript,
+    size_t nonce_transcript_len,
+    const unsigned char *message32,
+    const unsigned char *certificate,
+    size_t certificate_len
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4) SECP256K1_ARG_NONNULL(5) SECP256K1_ARG_NONNULL(7) SECP256K1_ARG_NONNULL(9) SECP256K1_ARG_NONNULL(10);
+
+/** Section 8.5: the signer's 32-byte member partial, under a valid certificate
+ *  for the hash it confirmed. The state is consumed before the partial is
+ *  computed and wiped either way. A partial may be cached and resent, never
+ *  recomputed. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_signer_partial(
+    const secp256k1_context *ctx,
+    unsigned char *partial32,
+    secp256k1_confederation_signer *signer,
+    const secp256k1_confederation_sign_session *session,
+    const secp256k1_confederation_rpd *rpd,
+    const secp256k1_confederation_ksd *ksd,
+    const secp256k1_confederation_share *share,
+    const unsigned char *d_sign,
+    size_t d_sign_len,
+    const unsigned char *nonce_transcript,
+    size_t nonce_transcript_len,
+    const unsigned char *message32,
+    const unsigned char *certificate,
+    size_t certificate_len
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4) SECP256K1_ARG_NONNULL(5) SECP256K1_ARG_NONNULL(6) SECP256K1_ARG_NONNULL(7) SECP256K1_ARG_NONNULL(8) SECP256K1_ARG_NONNULL(10) SECP256K1_ARG_NONNULL(12) SECP256K1_ARG_NONNULL(13);
+
+/** Group coordinator: verify one member partial; selected_index is the
+ *  signer's position in the flattened selection. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_member_partial_verify(
+    const secp256k1_context *ctx,
+    const unsigned char *partial32,
+    const secp256k1_confederation_sign_session *session,
+    const secp256k1_confederation_rpd *rpd,
+    const secp256k1_confederation_ksd *ksd,
+    const unsigned char *d_sign,
+    size_t d_sign_len,
+    const unsigned char *nonce_transcript,
+    size_t nonce_transcript_len,
+    const unsigned char *message32,
+    const unsigned char *certificate,
+    size_t certificate_len,
+    uint32_t selected_index
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4) SECP256K1_ARG_NONNULL(5) SECP256K1_ARG_NONNULL(6) SECP256K1_ARG_NONNULL(8) SECP256K1_ARG_NONNULL(10) SECP256K1_ARG_NONNULL(11);
+
+/** Group coordinator: sum one group's member partials, in selection order,
+ *  into its 36-byte group partial (u32 group_id || scalar32). Each member
+ *  partial is verified first. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_group_partial_aggregate(
+    const secp256k1_context *ctx,
+    unsigned char *group_partial36,
+    const secp256k1_confederation_sign_session *session,
+    const secp256k1_confederation_rpd *rpd,
+    const secp256k1_confederation_ksd *ksd,
+    const unsigned char *d_sign,
+    size_t d_sign_len,
+    const unsigned char *nonce_transcript,
+    size_t nonce_transcript_len,
+    const unsigned char *message32,
+    const unsigned char *certificate,
+    size_t certificate_len,
+    uint32_t outer_index,
+    const unsigned char *const *partials32
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4) SECP256K1_ARG_NONNULL(5) SECP256K1_ARG_NONNULL(6) SECP256K1_ARG_NONNULL(8) SECP256K1_ARG_NONNULL(10) SECP256K1_ARG_NONNULL(11) SECP256K1_ARG_NONNULL(14);
+
+/** Outer coordinator: verify one group partial; outer_index is the group's
+ *  position in the selection. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_group_partial_verify(
+    const secp256k1_context *ctx,
+    const unsigned char *group_partial36,
+    const secp256k1_confederation_sign_session *session,
+    const secp256k1_confederation_rpd *rpd,
+    const secp256k1_confederation_ksd *ksd,
+    const unsigned char *d_sign,
+    size_t d_sign_len,
+    const unsigned char *nonce_transcript,
+    size_t nonce_transcript_len,
+    const unsigned char *message32,
+    const unsigned char *certificate,
+    size_t certificate_len,
+    uint32_t outer_index
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4) SECP256K1_ARG_NONNULL(5) SECP256K1_ARG_NONNULL(6) SECP256K1_ARG_NONNULL(8) SECP256K1_ARG_NONNULL(10) SECP256K1_ARG_NONNULL(11);
+
+/** Outer coordinator: the BIP 340 signature under the tweaked key, from every
+ *  group's 36-byte partial concatenated in selection order. It is verified
+ *  before it is returned. */
+SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_outer_aggregate(
+    const secp256k1_context *ctx,
+    unsigned char *sig64,
+    const secp256k1_confederation_sign_session *session,
+    const secp256k1_confederation_rpd *rpd,
+    const secp256k1_confederation_ksd *ksd,
+    const unsigned char *d_sign,
+    size_t d_sign_len,
+    const unsigned char *nonce_transcript,
+    size_t nonce_transcript_len,
+    const unsigned char *message32,
+    const unsigned char *certificate,
+    size_t certificate_len,
+    const unsigned char *group_partials36
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4) SECP256K1_ARG_NONNULL(5) SECP256K1_ARG_NONNULL(6) SECP256K1_ARG_NONNULL(8) SECP256K1_ARG_NONNULL(10) SECP256K1_ARG_NONNULL(11) SECP256K1_ARG_NONNULL(13);
+
+/** Run a complete Option A nested signing attempt in one process, through the
+ *  distributed steps above. shares is an array of role-count opaque shares and
+ *  hostseckeys32 the corresponding host secrets. group_ids and inner_counts
+ *  select outer groups; admin_ids is the flattened, canonically ordered
+ *  selection. tweak_sequence is the exact section 8 encoding (four zero bytes
+ *  for no tweaks). message32 is exactly 32 bytes. nonce_secrands32 holds one
+ *  fresh 32-byte secret per selected signer, in selection order; it MUST NOT be
+ *  derived from public data such as the session identifier, and it is wiped.
+ *  Network attempt records, timeout handling, and coordinator aggregation are
+ *  the application's job. */
 SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_sign(
     const secp256k1_context *ctx,
     unsigned char *sig64,
@@ -615,8 +873,9 @@ SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_sign(
     uint32_t signer_count,
     const unsigned char *tweak_sequence,
     size_t tweak_sequence_len,
-    const unsigned char *message32
-) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4) SECP256K1_ARG_NONNULL(5) SECP256K1_ARG_NONNULL(6) SECP256K1_ARG_NONNULL(7) SECP256K1_ARG_NONNULL(8) SECP256K1_ARG_NONNULL(10) SECP256K1_ARG_NONNULL(11) SECP256K1_ARG_NONNULL(13) SECP256K1_ARG_NONNULL(15);
+    const unsigned char *message32,
+    unsigned char *nonce_secrands32
+) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4) SECP256K1_ARG_NONNULL(5) SECP256K1_ARG_NONNULL(6) SECP256K1_ARG_NONNULL(7) SECP256K1_ARG_NONNULL(8) SECP256K1_ARG_NONNULL(10) SECP256K1_ARG_NONNULL(11) SECP256K1_ARG_NONNULL(13) SECP256K1_ARG_NONNULL(15) SECP256K1_ARG_NONNULL(16);
 
 /** Return the supergroup key as an even-Y x-only public key. */
 SECP256K1_API SECP256K1_WARN_UNUSED_RESULT int secp256k1_confederation_ksd_pubkey_get(

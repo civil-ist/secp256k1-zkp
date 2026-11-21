@@ -9,6 +9,7 @@ noinst_HEADERS += src/modules/confederation/dkg_participant_impl.h
 noinst_HEADERS += src/modules/confederation/dkg_ceremony_impl.h
 noinst_HEADERS += src/modules/confederation/dkg_finalization_impl.h
 noinst_HEADERS += src/modules/confederation/dkg_api_impl.h
+noinst_HEADERS += src/modules/confederation/sign_api_impl.h
 noinst_HEADERS += src/modules/confederation/sign.h
 noinst_HEADERS += src/modules/confederation/sign_impl.h
 noinst_HEADERS += src/modules/confederation/sign_partial_impl.h

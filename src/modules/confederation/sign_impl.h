@@ -20,7 +20,7 @@ static void secp256k1_confederation_sign_sha256(const secp256k1_context *ctx, un
     secp256k1_sha256_finalize(secp256k1_get_hash_context(ctx), &sha, out32);
 }
 
-static int secp256k1_confederation_d_sign_write(const secp256k1_confederation_sign_session *session, unsigned char *out, size_t *outlen) {
+static int secp256k1_confederation_d_sign_write(const secp256k1_confederation_sign_session_internal *session, unsigned char *out, size_t *outlen) {
     secp256k1_confederation_writer writer = {NULL, NULL, NULL, NULL};
     uint32_t i, j;
     uint32_t offset = 0;
@@ -76,7 +76,7 @@ static size_t secp256k1_confederation_d_sign_size(const secp256k1_confederation_
         + 4 * (size_t)outer_count + 4 + 8 * (size_t)outer_count + 4 * (size_t)signer_count;
 }
 
-static int secp256k1_confederation_sign_selection_valid(const secp256k1_confederation_sign_session *session, const secp256k1_confederation_rpd_internal *rpd) {
+static int secp256k1_confederation_sign_selection_valid(const secp256k1_confederation_sign_session_internal *session, const secp256k1_confederation_rpd_internal *rpd) {
     uint32_t offset = 0;
     uint32_t i, j;
     if (session->outer_count != session->inner_count
@@ -108,7 +108,7 @@ static int secp256k1_confederation_sign_selection_valid(const secp256k1_confeder
     return offset == session->signer_count && offset <= SECP256K1_CONFEDERATION_MAX_ROLES;
 }
 
-static int secp256k1_confederation_sign_session_init(const secp256k1_context *ctx, secp256k1_confederation_sign_session *out, unsigned char *d_sign_out, size_t *d_sign_outlen, const secp256k1_confederation_rpd *rpd_pub, const secp256k1_confederation_ksd *ksd_pub, const unsigned char *session_id32, const uint32_t *group_ids, uint32_t outer_count, const uint32_t *inner_counts, const uint32_t *admin_ids, uint32_t signer_count, const unsigned char *tweak_sequence, size_t tweak_sequence_len) {
+static int secp256k1_confederation_sign_session_init_internal(const secp256k1_context *ctx, secp256k1_confederation_sign_session_internal *out, unsigned char *d_sign_out, size_t *d_sign_outlen, const secp256k1_confederation_rpd *rpd_pub, const secp256k1_confederation_ksd *ksd_pub, const unsigned char *session_id32, const uint32_t *group_ids, uint32_t outer_count, const uint32_t *inner_counts, const uint32_t *admin_ids, uint32_t signer_count, const unsigned char *tweak_sequence, size_t tweak_sequence_len) {
     const secp256k1_confederation_rpd_internal *rpd = secp256k1_confederation_rpd_get(rpd_pub);
     const secp256k1_confederation_ksd_internal *ksd = secp256k1_confederation_ksd_get(ksd_pub);
     secp256k1_frost_tweak_cache cache;
@@ -215,7 +215,7 @@ fail:
     return 0;
 }
 
-static int secp256k1_confederation_sign_session_valid(const secp256k1_context *ctx, const secp256k1_confederation_sign_session *session, const secp256k1_confederation_rpd *rpd_pub, const secp256k1_confederation_ksd *ksd_pub) {
+static int secp256k1_confederation_sign_session_valid(const secp256k1_context *ctx, const secp256k1_confederation_sign_session_internal *session, const secp256k1_confederation_rpd *rpd_pub, const secp256k1_confederation_ksd *ksd_pub) {
     const secp256k1_confederation_rpd_internal *rpd = secp256k1_confederation_rpd_get(rpd_pub);
     const secp256k1_confederation_ksd_internal *ksd = secp256k1_confederation_ksd_get(ksd_pub);
     unsigned char rpd_hash[32], ksd_hash[32];
@@ -241,7 +241,7 @@ static int secp256k1_confederation_sign_session_valid(const secp256k1_context *c
         && secp256k1_memcmp_var(session->ksd_hash, ksd_hash, 32) == 0;
 }
 
-static int secp256k1_confederation_d_sign_check(const secp256k1_context *ctx, const secp256k1_confederation_sign_session *session, const secp256k1_confederation_rpd *rpd, const secp256k1_confederation_ksd *ksd, const unsigned char *d_sign, size_t d_sign_len) {
+static int secp256k1_confederation_d_sign_check(const secp256k1_context *ctx, const secp256k1_confederation_sign_session_internal *session, const secp256k1_confederation_rpd *rpd, const secp256k1_confederation_ksd *ksd, const unsigned char *d_sign, size_t d_sign_len) {
     unsigned char expected[SECP256K1_CONFEDERATION_MAX_D_SIGN_SIZE];
     unsigned char expected_hash[32];
     size_t expected_len = sizeof(expected);
@@ -256,7 +256,7 @@ static int secp256k1_confederation_d_sign_check(const secp256k1_context *ctx, co
     return secp256k1_memcmp_var(expected_hash, session->d_sign_hash, 32) == 0;
 }
 
-static int secp256k1_confederation_nonce_transcript_write(const secp256k1_context *ctx, unsigned char *out, size_t *outlen, const secp256k1_confederation_sign_session *session, const secp256k1_frost_pubnonce *const *pubnonces) {
+static int secp256k1_confederation_nonce_transcript_write_internal(const secp256k1_context *ctx, unsigned char *out, size_t *outlen, const secp256k1_confederation_sign_session_internal *session, const secp256k1_frost_pubnonce *const *pubnonces) {
     secp256k1_confederation_writer writer = {NULL, NULL, NULL, NULL};
     size_t required = 12 + 74 * (size_t)session->signer_count;
     uint32_t i;
@@ -300,7 +300,7 @@ static int secp256k1_confederation_nonce_transcript_write(const secp256k1_contex
     return *outlen == required;
 }
 
-static int secp256k1_confederation_nonce_transcript_parse(const secp256k1_context *ctx, secp256k1_ge *nonces, const secp256k1_confederation_sign_session *session, const unsigned char *in, size_t inlen) {
+static int secp256k1_confederation_nonce_transcript_parse(const secp256k1_context *ctx, secp256k1_ge *nonces, const secp256k1_confederation_sign_session_internal *session, const unsigned char *in, size_t inlen) {
     secp256k1_confederation_reader reader;
     uint32_t version, count;
     uint32_t offset = 0;
@@ -350,11 +350,11 @@ static void secp256k1_confederation_sign_confirmation_hash(const secp256k1_conte
     secp256k1_sha256_finalize(secp256k1_get_hash_context(ctx), &sha, out32);
 }
 
-static void secp256k1_confederation_signer_abort(secp256k1_confederation_signer *signer) {
+static void secp256k1_confederation_signer_abort_internal(secp256k1_confederation_signer_internal *signer) {
     secp256k1_memzero_explicit(signer, sizeof(*signer));
 }
 
-static int secp256k1_confederation_signer_nonce_gen(const secp256k1_context *ctx, secp256k1_confederation_signer *out, const secp256k1_confederation_sign_session *session, const secp256k1_confederation_rpd *rpd_pub, const secp256k1_confederation_ksd *ksd_pub, const secp256k1_confederation_share *share, const unsigned char *d_sign, size_t d_sign_len, unsigned char *session_secrand32) {
+static int secp256k1_confederation_signer_nonce_gen_internal(const secp256k1_context *ctx, secp256k1_confederation_signer_internal *out, const secp256k1_confederation_sign_session_internal *session, const secp256k1_confederation_rpd *rpd_pub, const secp256k1_confederation_ksd *ksd_pub, const secp256k1_confederation_share *share, const unsigned char *d_sign, size_t d_sign_len, unsigned char *session_secrand32) {
     const secp256k1_confederation_rpd_internal *rpd = secp256k1_confederation_rpd_get(rpd_pub);
     const secp256k1_confederation_ksd_internal *ksd = secp256k1_confederation_ksd_get(ksd_pub);
     const secp256k1_confederation_share_internal *share_internal = secp256k1_confederation_share_get(share);
@@ -364,7 +364,7 @@ static int secp256k1_confederation_signer_nonce_gen(const secp256k1_context *ctx
     uint32_t i;
     int selected = 0;
     if (out->magic != 0) {
-        secp256k1_confederation_signer_abort(out);
+        secp256k1_confederation_signer_abort_internal(out);
         secp256k1_memzero_explicit(session_secrand32, 32);
         return 0;
     }
@@ -398,7 +398,7 @@ static int secp256k1_confederation_signer_nonce_gen(const secp256k1_context *ctx
     out->state = SECP256K1_CONFEDERATION_SIGNER_ISSUED;
     memcpy(out->d_sign_hash, session->d_sign_hash, 32);
     if (!secp256k1_frost_nonce_gen(ctx, &out->secnonce, &out->pubnonce, session_secrand32, share_internal->scalar, &pubshare, q32, session->d_sign_hash, 32, NULL, 0)) {
-        secp256k1_confederation_signer_abort(out);
+        secp256k1_confederation_signer_abort_internal(out);
         return 0;
     }
     secp256k1_declassify(ctx, &out->pubnonce, sizeof(out->pubnonce));
@@ -424,7 +424,7 @@ static int secp256k1_confederation_sign_raw_host(const secp256k1_context *ctx, u
     return ret;
 }
 
-static int secp256k1_confederation_signer_confirm(const secp256k1_context *ctx, secp256k1_confederation_signer *signer, const secp256k1_confederation_sign_session *session, const secp256k1_confederation_rpd *rpd_pub, const secp256k1_confederation_ksd *ksd_pub, const unsigned char *d_sign, size_t d_sign_len, const unsigned char *nonce_transcript, size_t nonce_transcript_len, const unsigned char *message32, const unsigned char *hostseckey32) {
+static int secp256k1_confederation_signer_confirm_internal(const secp256k1_context *ctx, secp256k1_confederation_signer_internal *signer, const secp256k1_confederation_sign_session_internal *session, const secp256k1_confederation_rpd *rpd_pub, const secp256k1_confederation_ksd *ksd_pub, const unsigned char *d_sign, size_t d_sign_len, const unsigned char *nonce_transcript, size_t nonce_transcript_len, const unsigned char *message32, const unsigned char *hostseckey32) {
     const secp256k1_confederation_rpd_internal *rpd = secp256k1_confederation_rpd_get(rpd_pub);
     secp256k1_ge nonces[2 * SECP256K1_CONFEDERATION_MAX_ROLES];
     secp256k1_ge own[2];
@@ -438,7 +438,7 @@ static int secp256k1_confederation_signer_confirm(const secp256k1_context *ctx, 
             || secp256k1_memcmp_var(signer->d_sign_hash, session->d_sign_hash, 32) != 0
             || !secp256k1_confederation_nonce_transcript_parse(ctx, nonces, session, nonce_transcript, nonce_transcript_len)
             || !secp256k1_frost_pubnonce_load(ctx, own, &signer->pubnonce)) {
-        secp256k1_confederation_signer_abort(signer);
+        secp256k1_confederation_signer_abort_internal(signer);
         return 0;
     }
     role.group_id = rpd->roles[signer->role_index].group_id;
@@ -451,12 +451,12 @@ static int secp256k1_confederation_signer_confirm(const secp256k1_context *ctx, 
     if (i == session->signer_count
             || !secp256k1_ge_eq_var(&own[0], &nonces[2 * i])
             || !secp256k1_ge_eq_var(&own[1], &nonces[2 * i + 1])) {
-        secp256k1_confederation_signer_abort(signer);
+        secp256k1_confederation_signer_abort_internal(signer);
         return 0;
     }
     secp256k1_confederation_sign_confirmation_hash(ctx, confirmation_hash, d_sign, d_sign_len, nonce_transcript, nonce_transcript_len, message32);
     if (!secp256k1_confederation_sign_raw_host(ctx, signer->confirmation_signature, rpd, role, hostseckey32, confirmation_hash)) {
-        secp256k1_confederation_signer_abort(signer);
+        secp256k1_confederation_signer_abort_internal(signer);
         return 0;
     }
     memcpy(signer->confirmation_hash, confirmation_hash, 32);
@@ -464,7 +464,7 @@ static int secp256k1_confederation_signer_confirm(const secp256k1_context *ctx, 
     return 1;
 }
 
-static int secp256k1_confederation_confirmation_certificate_write(const secp256k1_context *ctx, unsigned char *out, size_t *outlen, const secp256k1_confederation_sign_session *session, const unsigned char *d_sign, size_t d_sign_len, const unsigned char *nonce_transcript, size_t nonce_transcript_len, const unsigned char *message32, const unsigned char *const *signatures64) {
+static int secp256k1_confederation_confirmation_certificate_write_internal(const secp256k1_context *ctx, unsigned char *out, size_t *outlen, const secp256k1_confederation_sign_session_internal *session, const unsigned char *d_sign, size_t d_sign_len, const unsigned char *nonce_transcript, size_t nonce_transcript_len, const unsigned char *message32, const unsigned char *const *signatures64) {
     secp256k1_confederation_writer writer = {NULL, NULL, NULL, NULL};
     unsigned char confirmation_hash[32];
     size_t required = 44 + 72 * (size_t)session->signer_count;
@@ -499,7 +499,7 @@ static int secp256k1_confederation_confirmation_certificate_write(const secp256k
     return *outlen == required;
 }
 
-static int secp256k1_confederation_confirmation_verify(const secp256k1_context *ctx, const secp256k1_confederation_sign_session *session, const secp256k1_confederation_rpd *rpd_pub, const secp256k1_confederation_ksd *ksd_pub, const unsigned char *d_sign, size_t d_sign_len, const unsigned char *nonce_transcript, size_t nonce_transcript_len, const unsigned char *message32, const unsigned char *certificate, size_t certificate_len) {
+static int secp256k1_confederation_confirmation_verify_internal(const secp256k1_context *ctx, const secp256k1_confederation_sign_session_internal *session, const secp256k1_confederation_rpd *rpd_pub, const secp256k1_confederation_ksd *ksd_pub, const unsigned char *d_sign, size_t d_sign_len, const unsigned char *nonce_transcript, size_t nonce_transcript_len, const unsigned char *message32, const unsigned char *certificate, size_t certificate_len) {
     const secp256k1_confederation_rpd_internal *rpd = secp256k1_confederation_rpd_get(rpd_pub);
     secp256k1_confederation_reader reader;
     unsigned char expected_hash[32], certificate_hash[32];

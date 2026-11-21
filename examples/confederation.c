@@ -75,10 +75,13 @@ int main(void) {
         unsigned char message[32] = {0};
         unsigned char tweak_sequence[4] = {0};
         unsigned char signature[64];
+        unsigned char secrands[4 * 32];
         secp256k1_xonly_pubkey supergroup;
         signing_session[0] = 0xB1;
         message[0] = 0xB2;
-        CHECK_CALL(secp256k1_confederation_sign(ctx, signature, &rpd, &ksd, shares, hostsec, signing_session, groups, 2, inner_counts, admins, 4, tweak_sequence, sizeof(tweak_sequence), message) == 1);
+        /* One fresh secret per signer. */
+        CHECK_CALL(fill_random(secrands, sizeof(secrands)));
+        CHECK_CALL(secp256k1_confederation_sign(ctx, signature, &rpd, &ksd, shares, hostsec, signing_session, groups, 2, inner_counts, admins, 4, tweak_sequence, sizeof(tweak_sequence), message, secrands) == 1);
         CHECK_CALL(secp256k1_confederation_ksd_pubkey_get(ctx, &supergroup, &ksd, &rpd) == 1);
         CHECK_CALL(secp256k1_schnorrsig_verify(ctx, signature, message, sizeof(message), &supergroup) == 1);
     }

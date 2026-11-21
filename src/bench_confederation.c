@@ -65,11 +65,19 @@ static void bench_confederation_sign_run(void *arg, int iters) {
     unsigned char message[32] = {0};
     unsigned char session[32] = {0};
     unsigned char signature[64];
-    int i;
+    unsigned char secrands[4 * 32];
+    int i, j;
     message[0] = 0xB2;
     for (i = 0; i < iters; i++) {
         secp256k1_write_be32(session, ++data->attempt);
-        if (!secp256k1_confederation_sign(data->ctx, signature, &data->rpd, &data->ksd, data->shares, data->hostsec, session, groups, 2, inner_counts, admins, 4, tweak_sequence, sizeof(tweak_sequence), message)) {
+        /* Benchmark randomness, distinct per attempt and signer; an application
+         * draws these from a secure source. */
+        for (j = 0; j < 4; j++) {
+            memset(secrands + 32 * j, 0x5A, 32);
+            secp256k1_write_be32(secrands + 32 * j, data->attempt);
+            secrands[32 * j + 31] = (unsigned char)j;
+        }
+        if (!secp256k1_confederation_sign(data->ctx, signature, &data->rpd, &data->ksd, data->shares, data->hostsec, session, groups, 2, inner_counts, admins, 4, tweak_sequence, sizeof(tweak_sequence), message, secrands)) {
             abort();
         }
     }

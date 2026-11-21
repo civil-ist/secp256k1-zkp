@@ -46,11 +46,19 @@ protocol section 7.6 step 3 lists before that acknowledgment. The one-process
 `examples/confederation_distributed.c` runs them with nothing but bytes between
 roles.
 
+Option A signing is exposed the same way
+(`secp256k1_confederation_sign_session_init` and the functions after it). The
+session is public and recomputable. The signer state carries the secret nonce:
+it must not be copied, serialized or restored, confirms at most once, is
+consumed before a partial is computed, and is wiped on every failure, so a
+restart abandons the attempt. Nonce generation takes fresh caller randomness,
+and so does the one-process `secp256k1_confederation_sign`.
+
 The lower-level round-step state machines for enrollment, refresh, masking, and
 resharing are internal at present. There is no public lifecycle orchestration
 API. The high-level signing API accepts only an already installed RPD/KSD pair
 and opaque shares, and requires the selected signers' host secrets for the
-confirmation round.
+confirmation round and one fresh secret per signer for the nonces.
 
 ## Implemented protocol behavior
 

@@ -83,6 +83,7 @@ Confederation/sign/noncecoef
 Confederation/sign/confirmation
 Confederation/sign/tweak_cache
 Confederation/enroll/params
+Confederation/enroll/request
 Confederation/enroll/epoch-consent
 Confederation/enroll/abandon
 Confederation/outer-enroll/params
@@ -1028,6 +1029,22 @@ The confederation wrapper calls the existing reduced FROST enrollment API with
 public-share table. The fresh `session_id32` is bound to a signed request that
 also commits to the RPD/KSD hashes, operation, target, helper set, and entity
 attestation.
+
+The request hash is:
+
+```
+request_hash = TH("Confederation/enroll/params",
+    u32(version) || u32(operation) || old_RPD_hash || old_KSD_hash
+    || new_RPD_hash || target_role_id || target_entity_id
+    || target_host_pubkey || session_id32 || ser(ordered helper array))
+```
+
+The target signs `TH("Confederation/enroll/request", request_hash || role_id)`
+with the target host key. Every helper and consent signer independently
+recomputes the request hash and validates the target signature, old descriptor
+pair, new RPD, target metadata, and canonical helper array. The consent
+signatures use the epoch-consent domain of section 14; they are not included in
+the transition certificate.
 
 Every helper checks the request and its own authorization policy, and applies
 the admin-enrollment rule of section 14, including the epoch-consent

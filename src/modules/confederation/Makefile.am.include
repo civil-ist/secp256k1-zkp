@@ -11,6 +11,7 @@ noinst_HEADERS += src/modules/confederation/dkg_finalization_impl.h
 noinst_HEADERS += src/modules/confederation/sign.h
 noinst_HEADERS += src/modules/confederation/sign_impl.h
 noinst_HEADERS += src/modules/confederation/sign_partial_impl.h
+noinst_HEADERS += src/modules/confederation/enroll_impl.h
 noinst_HEADERS += src/modules/confederation/transition.h
 noinst_HEADERS += src/modules/confederation/transition_impl.h
 noinst_HEADERS += src/modules/confederation/share_impl.h

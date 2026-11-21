@@ -17,6 +17,7 @@
 #include "dkg_finalization_impl.h"
 #include "sign_impl.h"
 #include "sign_partial_impl.h"
+#include "enroll_impl.h"
 #include "access_impl.h"
 
 #endif /* SECP256K1_MODULE_CONFEDERATION_MAIN_H */
